@@ -143,7 +143,7 @@ impl Banco {
         con.create_scalar_function(
             "dobra",
             1,
-            FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+            FunctionFlags::SQLITE_UTF8.union(FunctionFlags::SQLITE_DETERMINISTIC),
             |argumentos| {
                 let texto: Option<String> = argumentos.get(0)?;
                 Ok(texto.map(|t| dobrar(&t)))
