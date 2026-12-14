@@ -8,6 +8,7 @@ import '../formatos.dart';
 import '../nucleo.dart';
 import '../pecas.dart';
 import '../sessao.dart';
+import '../tema.dart';
 import '../textos.dart';
 import 'contas.dart';
 

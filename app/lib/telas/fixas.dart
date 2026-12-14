@@ -439,7 +439,9 @@ class _EstadoDaFixa extends State<TelaFixa> {
                   _entrada = e.first;
                   if (categoria != null &&
                       categoria.dados.natureza !=
-                          (_entrada ? NaturezaDaCategoria.receita : .despesa)) {
+                          (_entrada
+                              ? NaturezaDaCategoria.receita
+                              : NaturezaDaCategoria.despesa)) {
                     _categoria = null;
                   }
                 }),

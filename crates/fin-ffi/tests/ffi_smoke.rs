@@ -80,6 +80,10 @@ fn conta_de(nome: &str, tipo: TipoDeConta, saldo_inicial: i64) -> DadosDaConta {
         arquivada: false,
         cor: None,
         icone: None,
+        dia_fechamento: None,
+        dia_vencimento: None,
+        limite: None,
+        conta_pagamento: None,
     }
 }
 
@@ -924,6 +928,10 @@ fn alterar_grava_so_o_que_mudou_e_nada_quando_nada_mudou() {
         arquivada: true,
         cor: Some("azul".to_string()),
         icone: Some("cofre".to_string()),
+        dia_fechamento: None,
+        dia_vencimento: None,
+        limite: None,
+        conta_pagamento: None,
     };
     let mudada =
         salvar_conta(casa.clone(), Some(carteira.id.clone()), toda.clone()).expect("alterar");

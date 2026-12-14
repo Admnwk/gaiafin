@@ -964,7 +964,9 @@ pub fn excluir(tipo: TipoDeRegistro, id: String) -> Result<(), Falha> {
             TipoDeRegistro::Lancamento => drop(banco.excluir::<tipos::Lancamento>(id)?),
             TipoDeRegistro::Transferencia => drop(banco.excluir::<tipos::Transferencia>(id)?),
             TipoDeRegistro::ContaFixa => drop(banco.excluir::<tipos::Recorrencia>(id)?),
-            TipoDeRegistro::Pulo => drop(banco.excluir::<tipos::Pulo>(id)?),
+            TipoDeRegistro::Pulo => {
+                banco.excluir::<tipos::Pulo>(id)?;
+            }
         }
         Ok(())
     })
@@ -983,7 +985,9 @@ pub fn restaurar(tipo: TipoDeRegistro, id: String) -> Result<(), Falha> {
             TipoDeRegistro::Lancamento => drop(banco.restaurar::<tipos::Lancamento>(id)?),
             TipoDeRegistro::Transferencia => drop(banco.restaurar::<tipos::Transferencia>(id)?),
             TipoDeRegistro::ContaFixa => drop(banco.restaurar::<tipos::Recorrencia>(id)?),
-            TipoDeRegistro::Pulo => drop(banco.restaurar::<tipos::Pulo>(id)?),
+            TipoDeRegistro::Pulo => {
+                banco.restaurar::<tipos::Pulo>(id)?;
+            }
         }
         Ok(())
     })
