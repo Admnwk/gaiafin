@@ -730,6 +730,21 @@ fn sugestao_no_limite_das_folgas() {
     ] {
         lancar(&mut b.banco, d, -1000, data);
     }
+    // em volta do mes: 28, 30 e 2 estao a 5 dias e entram; 27, 30 e 2 estao a 6 e nao
+    for (data, d) in [
+        ("2026-10-28", "G"),
+        ("2026-11-30", "G"),
+        ("2026-12-02", "G"),
+    ] {
+        lancar(&mut b.banco, d, -1000, data);
+    }
+    for (data, d) in [
+        ("2026-10-27", "H"),
+        ("2026-11-30", "H"),
+        ("2026-12-02", "H"),
+    ] {
+        lancar(&mut b.banco, d, -1000, data);
+    }
     // 15% da mediana entra; mais que isso nao (mediana 10000: 8500 e 11500 entram, 11501 nao)
     for (data, v) in [
         ("2026-10-05", -8500),
@@ -770,7 +785,7 @@ fn sugestao_no_limite_das_folgas() {
         .into_iter()
         .map(|s| s.descricao)
         .collect();
-    assert_eq!(nomes, ["C", "A", "F"]);
+    assert_eq!(nomes, ["C", "A", "F", "G"]);
 }
 
 #[test]

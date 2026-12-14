@@ -230,9 +230,18 @@ fn sugerir(mensais: Vec<Lancamento>) -> Option<Sugestao> {
     {
         return None;
     }
-    let dias = mensais.iter().map(|l| l.data.dia());
-    let (menor, maior) = (dias.clone().min()?, dias.max()?);
-    if maior - menor > Sugestao::FOLGA_DIAS {
+    // o dia conta em volta do mes: 28, 30 e 2 estao a 5 dias (a conta que vence no fim do mes e' paga no comeco
+    // do seguinte). O menor arco que cobre os dias e' a volta inteira menos o maior vao entre dois vizinhos.
+    const VOLTA: u8 = 31;
+    let mut dias: Vec<u8> = mensais.iter().map(|l| l.data.dia()).collect();
+    dias.sort_unstable();
+    let virada = dias.first()? + VOLTA - dias.last()?;
+    let maior_vao = dias
+        .windows(2)
+        .map(|par| par[1] - par[0])
+        .chain([virada])
+        .max()?;
+    if VOLTA - maior_vao > Sugestao::FOLGA_DIAS {
         return None;
     }
     let mut valores: Vec<i64> = mensais.iter().map(|l| l.valor.centavos().abs()).collect();
