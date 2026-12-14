@@ -41,6 +41,12 @@ pub enum Invalido {
     /// A origem e o destino da transferencia sao a mesma conta.
     #[error("origem e destino sao a mesma conta")]
     MesmaConta,
+    /// Os dias do cartao estao fora de 1 a 31 ou sao o mesmo.
+    #[error("dias de fechamento e vencimento do cartao fora do aceito")]
+    Ciclo,
+    /// A regra da conta fixa nao fecha: intervalo, dia ou fim fora do aceito.
+    #[error("regra da conta fixa fora do aceito")]
+    Recorrencia,
 }
 
 impl Invalido {
@@ -59,6 +65,8 @@ impl Invalido {
             Self::ValorNaoPositivo => "transferencia.valor",
             Self::ForaDoLimite => "valor.fora_do_limite",
             Self::MesmaConta => "transferencia.mesma_conta",
+            Self::Ciclo => "cartao.ciclo",
+            Self::Recorrencia => "recorrencia.regra",
         }
     }
 }
