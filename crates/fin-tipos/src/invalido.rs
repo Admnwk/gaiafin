@@ -1,0 +1,64 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! O valor ou a regra recusada. Nunca leva o valor recusado: so' o que aconteceu.
+
+/// O que os tipos de valor e os registros recusam.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum Invalido {
+    /// O texto nao e' um valor em dinheiro.
+    #[error("o texto nao e' um valor em dinheiro")]
+    Dinheiro,
+    /// A conta passou do maior valor que o programa guarda.
+    #[error("a conta passou do maior valor que o programa guarda")]
+    Estouro,
+    /// Divisao por zero, por numero negativo ou em partes demais.
+    #[error("divisor fora do aceito")]
+    Divisor,
+    /// A data nao existe no calendario ou esta' fora dos anos aceitos.
+    #[error("a data nao existe no calendario")]
+    Data,
+    /// O identificador nao tem o formato esperado.
+    #[error("o identificador nao tem o formato esperado")]
+    Id,
+    /// Texto vazio onde nao pode, longo demais ou com caractere de controle.
+    #[error("texto vazio, longo demais ou com caractere de controle")]
+    Texto,
+    /// Falta um campo obrigatorio para criar o registro.
+    #[error("falta campo obrigatorio para criar o registro")]
+    Incompleto,
+    /// Lancamento de valor zero.
+    #[error("lancamento de valor zero")]
+    ValorZero,
+    /// Transferencia de valor zero ou negativo.
+    #[error("a transferencia precisa de valor positivo")]
+    ValorNaoPositivo,
+    /// Valor acima do limite de um registro.
+    #[error("valor acima do limite de um registro")]
+    ForaDoLimite,
+    /// A origem e o destino da transferencia sao a mesma conta.
+    #[error("origem e destino sao a mesma conta")]
+    MesmaConta,
+}
+
+impl Invalido {
+    /// O codigo estavel da recusa, para quem mostra escolher o texto.
+    #[must_use]
+    pub const fn codigo(&self) -> &'static str {
+        match self {
+            Self::Dinheiro => "valor.ilegivel",
+            Self::Estouro => "valor.estouro",
+            Self::Divisor => "valor.divisor",
+            Self::Data => "data.invalida",
+            Self::Id => "id.invalido",
+            Self::Texto => "texto.invalido",
+            Self::Incompleto => "registro.incompleto",
+            Self::ValorZero => "lancamento.valor_zero",
+            Self::ValorNaoPositivo => "transferencia.valor",
+            Self::ForaDoLimite => "valor.fora_do_limite",
+            Self::MesmaConta => "transferencia.mesma_conta",
+        }
+    }
+}
