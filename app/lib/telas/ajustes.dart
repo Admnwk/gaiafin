@@ -8,6 +8,7 @@ import '../nucleo.dart';
 import '../pecas.dart';
 import '../sessao.dart';
 import '../textos.dart';
+import 'categorias.dart';
 import 'frase.dart';
 import 'segredo.dart';
 import 'tela_autoteste.dart';
@@ -65,6 +66,27 @@ class TelaAjustes extends StatelessWidget {
               ],
               selected: {preferencias.modo},
               onSelectionChanged: (e) => preferencias.escolherModo(e.first),
+            ),
+          ),
+          titulo('Organizar'),
+          ListTile(
+            key: const Key('abrir_categorias'),
+            contentPadding: const .symmetric(horizontal: 20),
+            leading: const Icon(Icons.label_outline),
+            title: const Text('Categorias'),
+            subtitle: const Text('Para onde o dinheiro vai e de onde vem.'),
+            onTap: () => _abrir(
+              context,
+              Scaffold(
+                appBar: AppBar(),
+                // a rota nao e' reconstruida pela casca: escuta a sessao para ver a categoria nova
+                body: SafeArea(
+                  child: ListenableBuilder(
+                    listenable: sessao,
+                    builder: (_, _) => TelaCategorias(sessao: sessao),
+                  ),
+                ),
+              ),
             ),
           ),
           titulo('Privacidade'),

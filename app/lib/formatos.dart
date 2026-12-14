@@ -98,3 +98,21 @@ String diaCurto(String dataIso, DateTime hoje) {
   if (distancia == 1) return 'Ontem';
   return '${_dois(dia.day)}/${_dois(dia.month)}/${dia.year}';
 }
+
+/// `janeiro de 2027` a partir de `2027-01`.
+String mesDaFatura(String mes) =>
+    '${_meses[int.parse(mes.substring(5, 7)) - 1]} de ${mes.substring(0, 4)}';
+
+/// `jan` a partir de `2027-01`; com o ano (`jan 27`) quando nao e' o de hoje.
+String mesCurto(String mes, DateTime hoje) {
+  final nome = _meses[int.parse(mes.substring(5, 7)) - 1].substring(0, 3);
+  final ano = int.parse(mes.substring(0, 4));
+  return ano == hoje.year ? nome : '$nome ${mes.substring(2, 4)}';
+}
+
+/// `05/01` a partir de `2027-01-05`.
+String diaEMes(String dataIso) =>
+    '${dataIso.substring(8, 10)}/${dataIso.substring(5, 7)}';
+
+/// O mes `AAAA-MM` do dia.
+String mesIso(DateTime dia) => paraIso(dia).substring(0, 7);

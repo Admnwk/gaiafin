@@ -51,7 +51,12 @@ void avisarMovimento(
 ) {
   final registro = _registroDe(movimento);
   final nome = movimento.transferencia ? 'Transferência' : 'Lançamento';
+  final grupo = movimento.grupo;
   final (texto, desfazer) = switch (feito) {
+    Feito.criado when grupo != null => (
+      'Compra em ${movimento.parcelas}x de ${dinheiro(movimento.valor.abs())} salva',
+      () => sessao.nucleo.excluirCompra(grupo),
+    ),
     Feito.criado => (
       '$nome de ${dinheiro(movimento.valor.abs())} ${movimento.transferencia ? 'salva' : 'salvo'}',
       () => sessao.nucleo.excluir(registro, movimento.id),
@@ -124,6 +129,9 @@ class _EstadoDeLancar extends State<TelaLancar> {
   bool _categoriaEscolhida = false;
   bool _ocupado = false;
   String? _aviso;
+
+  /// Em quantas parcelas a despesa vai: 1 e' a vista.
+  int _parcelas = 1;
 
   Sessao get _sessao => widget.sessao;
   bool get _alterando => widget.movimento != null;
@@ -292,6 +300,19 @@ class _EstadoDeLancar extends State<TelaLancar> {
             descricao: _descricao,
           ),
         );
+      } else if (_parcelas > 1 && _tipo == .despesa && !_alterando) {
+        final parcelas = await _sessao.nucleo.parcelar(
+          _sessao.espaco,
+          DadosDoLancamento(
+            conta: conta,
+            categoria: _categoria,
+            valor: -_centavos,
+            data: _data,
+            descricao: _descricao,
+          ),
+          _parcelas,
+        );
+        salvo = parcelas.first;
       } else {
         salvo = await _sessao.nucleo.salvarLancamento(
           _sessao.espaco,
@@ -584,6 +605,42 @@ class _EstadoDeLancar extends State<TelaLancar> {
                         onSelected: (_) => _escolherData(),
                       ),
                     ]),
+                    if (_tipo == .despesa && !_alterando) ...[
+                      titulo(
+                        _parcelas == 1 || _centavos == 0
+                            ? 'Parcelas'
+                            : 'Parcelas: ${_parcelas}x de ${dinheiro((_centavos + _parcelas - 1) ~/ _parcelas)}',
+                      ),
+                      fila([
+                        for (final n in const [1, 2, 3, 4, 5, 6, 10, 12])
+                          ChoiceChip(
+                            key: Key('parcelas_$n'),
+                            showCheckmark: false,
+                            label: Text(n == 1 ? 'À vista' : '${n}x'),
+                            selected: _parcelas == n,
+                            onSelected: (_) => setState(() => _parcelas = n),
+                          ),
+                        ActionChip(
+                          key: const Key('outras_parcelas'),
+                          label: Text(
+                            const [1, 2, 3, 4, 5, 6, 10, 12].contains(_parcelas)
+                                ? 'Outro'
+                                : '${_parcelas}x',
+                          ),
+                          onPressed: () async {
+                            final opcoes = [for (var n = 2; n <= 48; n++) n];
+                            final i = await escolherOpcao(
+                              context,
+                              'Parcelas',
+                              [for (final n in opcoes) '${n}x'],
+                            );
+                            if (i != null && mounted) {
+                              setState(() => _parcelas = opcoes[i]);
+                            }
+                          },
+                        ),
+                      ]),
+                    ],
                   ],
                 ),
               ),

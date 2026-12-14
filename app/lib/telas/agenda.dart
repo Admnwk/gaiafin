@@ -1,0 +1,788 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import 'package:material_ui/material_ui.dart';
+
+import '../formatos.dart';
+import '../nucleo.dart';
+import '../pecas.dart';
+import '../sessao.dart';
+import '../tema.dart';
+import '../textos.dart';
+import 'cartao.dart';
+import 'fixas.dart';
+
+/// O que esta' marcado para um dia: uma conta fixa prevista ou uma fatura que vence.
+class ItemDaAgenda {
+  const ItemDaAgenda.prevista(Prevista this.prevista)
+    : fatura = null,
+      cartao = null;
+
+  const ItemDaAgenda.fatura(Fatura this.fatura, Conta this.cartao)
+    : prevista = null;
+
+  final Prevista? prevista;
+  final Fatura? fatura;
+  final Conta? cartao;
+
+  String get data => prevista?.data ?? fatura!.vencimento;
+
+  /// Em centavos, com sinal: a fatura e' sempre saida.
+  int get valor => prevista?.fixa.dados.valor ?? -fatura!.restante;
+
+  String get titulo {
+    final p = prevista;
+    if (p != null) {
+      return p.fixa.dados.descricao.isEmpty
+          ? 'Conta fixa'
+          : p.fixa.dados.descricao;
+    }
+    return 'Fatura ${cartao!.dados.nome}';
+  }
+}
+
+/// Le, para o mes, as previstas (com as atrasadas, quando o mes e' o de hoje) e as faturas que vencem nele.
+Future<List<ItemDaAgenda>> lerAgenda(
+  Sessao sessao,
+  DateTime primeiroDia,
+  DateTime ultimoDia,
+) async {
+  final hoje = sessao.agora();
+  final mesDeHoje = DateTime(hoje.year, hoje.month);
+  // no mes de hoje, as atrasadas do mes anterior tambem aparecem: ainda podem ser confirmadas
+  final de = primeiroDia == mesDeHoje
+      ? DateTime(primeiroDia.year, primeiroDia.month - 1)
+      : primeiroDia;
+  final previstas = await sessao.nucleo.previstas(
+    sessao.espaco,
+    paraIso(de),
+    paraIso(ultimoDia),
+    sessao.hoje,
+  );
+  final itens = [for (final p in previstas) ItemDaAgenda.prevista(p)];
+  for (final conta in sessao.contasEmUso) {
+    if (conta.dados.tipo != .cartao ||
+        conta.dados.diaFechamento == null ||
+        conta.dados.diaVencimento == null) {
+      continue;
+    }
+    final cartao = await sessao.nucleo.cartao(conta.id, sessao.hoje);
+    for (final f in cartao.faturas) {
+      final vence = deIso(f.vencimento);
+      final noMes = !vence.isBefore(primeiroDia) && !vence.isAfter(ultimoDia);
+      final vencidaNoMesDeHoje =
+          primeiroDia == mesDeHoje && f.situacao == .vencida;
+      if (f.restante > 0 && (noMes || vencidaNoMesDeHoje)) {
+        itens.add(ItemDaAgenda.fatura(f, conta));
+      }
+    }
+  }
+  itens.sort((a, b) => a.data.compareTo(b.data));
+  return itens;
+}
+
+/// Confirma a prevista: o valor e o dia de verdade, com o valor da conta fixa ja' preenchido.
+Future<void> confirmarPrevista(
+  BuildContext context,
+  Sessao sessao,
+  Prevista prevista,
+) async {
+  final lancou = await showModalBottomSheet<bool>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (_) => _Confirmar(sessao: sessao, prevista: prevista),
+  );
+  if (lancou == true && context.mounted) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            '"${prevista.fixa.dados.descricao.isEmpty ? 'Conta fixa' : prevista.fixa.dados.descricao}" lançada.',
+          ),
+        ),
+      );
+  }
+}
+
+/// Pula a prevista, com desfazer.
+Future<void> pularPrevista(
+  BuildContext context,
+  Sessao sessao,
+  Prevista prevista,
+) async {
+  final avisos = ScaffoldMessenger.of(context);
+  try {
+    final pulo = await sessao.nucleo.pular(
+      prevista.fixa.id,
+      prevista.competencia,
+    );
+    await sessao.recarregar();
+    avisos
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          persist: false,
+          content: const Text('Pulada desta vez.'),
+          action: SnackBarAction(
+            label: 'Desfazer',
+            onPressed: () async {
+              await sessao.nucleo.excluir(.pulo, pulo);
+              await sessao.recarregar();
+            },
+          ),
+        ),
+      );
+  } on Object catch (erro) {
+    if (context.mounted) mostrarFalha(context, erro);
+  }
+}
+
+/// O futuro do mes: o calendario com o que esta' marcado, o saldo previsto e o que falta confirmar.
+class TelaAgenda extends StatefulWidget {
+  const TelaAgenda({super.key, required this.sessao});
+
+  final Sessao sessao;
+
+  @override
+  State<TelaAgenda> createState() => _EstadoDaAgenda();
+}
+
+class _EstadoDaAgenda extends State<TelaAgenda> {
+  late DateTime _mes = _mesDeHoje;
+  DateTime? _dia;
+  List<ItemDaAgenda>? _itens;
+  List<DiaProjetado> _projecao = const [];
+  int _versaoLida = -1;
+  DateTime? _mesLido;
+
+  Sessao get _sessao => widget.sessao;
+
+  DateTime get _mesDeHoje {
+    final hoje = _sessao.agora();
+    return DateTime(hoje.year, hoje.month);
+  }
+
+  DateTime get _ultimoDia => DateTime(_mes.year, _mes.month + 1, 0);
+
+  @override
+  void initState() {
+    super.initState();
+    _sessao.addListener(_aoMudar);
+    _ler();
+  }
+
+  @override
+  void dispose() {
+    _sessao.removeListener(_aoMudar);
+    super.dispose();
+  }
+
+  void _aoMudar() {
+    if (_sessao.versao != _versaoLida) {
+      _ler();
+    } else if (mounted) {
+      setState(() {});
+    }
+  }
+
+  Future<void> _ler() async {
+    _versaoLida = _sessao.versao;
+    final mes = _mes;
+    try {
+      final itens = await lerAgenda(_sessao, mes, _ultimoDia);
+      final hoje = _sessao.agora();
+      final projecao = _ultimoDia.isBefore(DateTime(hoje.year, hoje.month, hoje.day))
+          ? const <DiaProjetado>[]
+          : await _sessao.nucleo.projecao(
+              _sessao.espaco,
+              _sessao.hoje,
+              paraIso(_ultimoDia),
+            );
+      if (!mounted || _mes != mes) return;
+      setState(() {
+        _itens = itens;
+        _projecao = projecao;
+        _mesLido = mes;
+      });
+    } on Object catch (erro) {
+      if (mounted) mostrarFalha(context, erro);
+    }
+  }
+
+  void _irPara(int meses) {
+    setState(() {
+      _mes = DateTime(_mes.year, _mes.month + meses);
+      _dia = null;
+      _itens = null;
+    });
+    _ler();
+  }
+
+  Future<void> _abrirFixas() => Navigator.of(context).push<void>(
+    MaterialPageRoute(builder: (_) => TelaFixas(sessao: _sessao)),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final tema = Theme.of(context);
+    final itens = _mesLido == _mes ? _itens : null;
+    final oculto = _sessao.preferencias.ocultarValores;
+    final hoje = _sessao.agora();
+    final doDia = _dia == null
+        ? itens
+        : itens?.where((i) => deIso(i.data) == _dia).toList();
+    return Coluna(
+      largura: 720,
+      child: ListView(
+        padding: const .only(top: 8, bottom: 96),
+        children: [
+          Padding(
+            padding: const .fromLTRB(8, 0, 12, 0),
+            child: Row(
+              children: [
+                IconButton(
+                  key: const Key('mes_anterior'),
+                  tooltip: 'Mês anterior',
+                  onPressed: () => _irPara(-1),
+                  icon: const Icon(Icons.chevron_left),
+                ),
+                Expanded(
+                  child: Text(
+                    mesPorExtenso(_mes),
+                    key: const Key('mes_da_agenda'),
+                    textAlign: .center,
+                    style: tema.textTheme.titleLarge,
+                  ),
+                ),
+                IconButton(
+                  key: const Key('mes_seguinte'),
+                  tooltip: 'Mês seguinte',
+                  onPressed: () => _irPara(1),
+                  icon: const Icon(Icons.chevron_right),
+                ),
+              ],
+            ),
+          ),
+          if (_projecao.isNotEmpty)
+            Padding(
+              padding: const .fromLTRB(20, 8, 20, 4),
+              child: _SaldoPrevisto(dias: _projecao, oculto: oculto),
+            ),
+          Padding(
+            padding: const .fromLTRB(12, 8, 12, 0),
+            child: _Calendario(
+              mes: _mes,
+              hoje: DateTime(hoje.year, hoje.month, hoje.day),
+              escolhido: _dia,
+              itens: itens ?? const [],
+              aoEscolher: (dia) =>
+                  setState(() => _dia = _dia == dia ? null : dia),
+            ),
+          ),
+          Padding(
+            padding: const .fromLTRB(20, 16, 12, 4),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    _dia == null
+                        ? 'O que vem no mês'
+                        : diaDaLista(paraIso(_dia!), hoje),
+                    style: tema.textTheme.titleMedium,
+                  ),
+                ),
+                TextButton.icon(
+                  key: const Key('abrir_fixas'),
+                  onPressed: _abrirFixas,
+                  icon: const Icon(Icons.autorenew),
+                  label: const Text('Contas fixas'),
+                ),
+              ],
+            ),
+          ),
+          if (doDia == null)
+            const Padding(
+              padding: .all(24),
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else if (doDia.isEmpty)
+            Padding(
+              padding: const .fromLTRB(20, 12, 20, 12),
+              child: Text(
+                _dia == null
+                    ? 'Nada marcado. Contas fixas e faturas de cartão aparecem aqui antes de vencer.'
+                    : 'Nada marcado neste dia.',
+                key: const Key('agenda_vazia'),
+                style: tema.textTheme.bodyMedium?.copyWith(
+                  color: tema.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            )
+          else
+            for (final item in doDia)
+              LinhaDaAgenda(
+                sessao: _sessao,
+                item: item,
+                oculto: oculto,
+              ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Uma linha do que vem: a prevista com Lancar e Pular, a fatura que abre o cartao.
+class LinhaDaAgenda extends StatelessWidget {
+  const LinhaDaAgenda({
+    super.key,
+    required this.sessao,
+    required this.item,
+    required this.oculto,
+  });
+
+  final Sessao sessao;
+  final ItemDaAgenda item;
+  final bool oculto;
+
+  @override
+  Widget build(BuildContext context) {
+    final tema = Theme.of(context);
+    final hoje = sessao.agora();
+    final prevista = item.prevista;
+    final atrasada =
+        prevista?.atrasada ?? (item.fatura?.situacao == SituacaoDaFatura.vencida);
+    final categoria = sessao.categoria(prevista?.fixa.dados.categoria);
+    final quando = diaDaLista(item.data, hoje);
+    return ListTile(
+      key: Key('agenda_${item.titulo}_${item.data}'),
+      contentPadding: const .only(left: 20, right: 8),
+      leading: prevista == null
+          ? Marca(
+              cor: item.cartao!.dados.cor,
+              icone: item.cartao!.dados.icone ?? 'cartao',
+            )
+          : Marca(
+              cor: categoria?.dados.cor,
+              icone: categoria?.dados.icone ?? 'repetir',
+            ),
+      title: Text(item.titulo, maxLines: 1, overflow: .ellipsis),
+      subtitle: Text(
+        atrasada ? '$quando · atrasada' : quando,
+        style: atrasada ? TextStyle(color: tema.colorScheme.error) : null,
+      ),
+      trailing: Row(
+        mainAxisSize: .min,
+        children: [
+          Valor(item.valor, oculto: oculto, comCor: true),
+          if (prevista != null)
+            PopupMenuButton<int>(
+              key: Key('acoes_${item.titulo}_${item.data}'),
+              tooltip: 'Mais',
+              onSelected: (escolha) => escolha == 0
+                  ? confirmarPrevista(context, sessao, prevista)
+                  : pularPrevista(context, sessao, prevista),
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 0, child: Text('Lançar')),
+                PopupMenuItem(value: 1, child: Text('Pular desta vez')),
+              ],
+            ),
+        ],
+      ),
+      onTap: prevista != null
+          ? () => confirmarPrevista(context, sessao, prevista)
+          : () => Navigator.of(context).push<void>(
+              MaterialPageRoute(
+                builder: (_) =>
+                    TelaCartao(sessao: sessao, conta: item.cartao!),
+              ),
+            ),
+    );
+  }
+}
+
+/// O mes em grade de semanas, de domingo a sabado. Cada dia mostra, embaixo do numero, um ponto para o que sai e
+/// outro para o que entra; hoje tem contorno e o dia escolhido, fundo.
+class _Calendario extends StatelessWidget {
+  const _Calendario({
+    required this.mes,
+    required this.hoje,
+    required this.escolhido,
+    required this.itens,
+    required this.aoEscolher,
+  });
+
+  final DateTime mes;
+  final DateTime hoje;
+  final DateTime? escolhido;
+  final List<ItemDaAgenda> itens;
+  final ValueChanged<DateTime> aoEscolher;
+
+  @override
+  Widget build(BuildContext context) {
+    final tema = Theme.of(context);
+    final aparencia = Aparencia.de(context);
+    final dias = DateTime(mes.year, mes.month + 1, 0).day;
+    // DateTime.weekday: segunda = 1 ... domingo = 7; a grade comeca no domingo
+    final vazios = DateTime(mes.year, mes.month).weekday % 7;
+    final marcas = <int, (bool, bool)>{};
+    for (final item in itens) {
+      final d = deIso(item.data);
+      if (d.year != mes.year || d.month != mes.month) continue;
+      final (sai, entra) = marcas[d.day] ?? (false, false);
+      marcas[d.day] = (sai || item.valor < 0, entra || item.valor > 0);
+    }
+    final celulas = <Widget>[
+      for (final letra in const ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'])
+        Center(
+          child: Text(
+            letra,
+            style: tema.textTheme.labelMedium?.copyWith(
+              color: tema.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+      for (var i = 0; i < vazios; i++) const SizedBox.shrink(),
+      for (var d = 1; d <= dias; d++)
+        _Dia(
+          dia: DateTime(mes.year, mes.month, d),
+          hoje: hoje,
+          escolhido: escolhido,
+          sai: marcas[d]?.$1 ?? false,
+          entra: marcas[d]?.$2 ?? false,
+          corDeSaida: aparencia.saida,
+          corDeEntrada: aparencia.entrada,
+          aoEscolher: aoEscolher,
+        ),
+    ];
+    return GridView.count(
+      key: const Key('calendario'),
+      crossAxisCount: 7,
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      childAspectRatio: 1,
+      children: celulas,
+    );
+  }
+}
+
+class _Dia extends StatelessWidget {
+  const _Dia({
+    required this.dia,
+    required this.hoje,
+    required this.escolhido,
+    required this.sai,
+    required this.entra,
+    required this.corDeSaida,
+    required this.corDeEntrada,
+    required this.aoEscolher,
+  });
+
+  final DateTime dia;
+  final DateTime hoje;
+  final DateTime? escolhido;
+  final bool sai;
+  final bool entra;
+  final Color corDeSaida;
+  final Color corDeEntrada;
+  final ValueChanged<DateTime> aoEscolher;
+
+  @override
+  Widget build(BuildContext context) {
+    final tema = Theme.of(context);
+    final ehHoje = dia == hoje;
+    final ehEscolhido = dia == escolhido;
+    Widget ponto(Color cor) => Container(
+      width: 6,
+      height: 6,
+      margin: const .symmetric(horizontal: 1.5),
+      decoration: BoxDecoration(color: cor, shape: .circle),
+    );
+    return Semantics(
+      button: true,
+      selected: ehEscolhido,
+      label:
+          '${dia.day}${ehHoje ? ', hoje' : ''}${sai ? ', tem saída' : ''}${entra ? ', tem entrada' : ''}',
+      child: InkWell(
+        key: Key('dia_${dia.day}'),
+        customBorder: const CircleBorder(),
+        onTap: () => aoEscolher(dia),
+        child: Container(
+          margin: const .all(3),
+          decoration: BoxDecoration(
+            shape: .circle,
+            color: ehEscolhido ? tema.colorScheme.primaryContainer : null,
+            border: ehHoje
+                ? Border.all(color: tema.colorScheme.primary, width: 2)
+                : null,
+          ),
+          child: Column(
+            mainAxisAlignment: .center,
+            children: [
+              Text(
+                '${dia.day}',
+                style: tema.textTheme.bodyMedium?.copyWith(
+                  fontWeight: ehHoje ? .w700 : null,
+                  color: dia.isBefore(hoje)
+                      ? tema.colorScheme.onSurfaceVariant
+                      : null,
+                ),
+              ),
+              SizedBox(
+                height: 8,
+                child: Row(
+                  mainAxisAlignment: .center,
+                  children: [
+                    if (sai) ponto(corDeSaida),
+                    if (entra) ponto(corDeEntrada),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// O saldo previsto ate' o fim do mes: o valor no ultimo dia, o menor ponto e a linha dia a dia.
+class _SaldoPrevisto extends StatelessWidget {
+  const _SaldoPrevisto({required this.dias, required this.oculto});
+
+  final List<DiaProjetado> dias;
+  final bool oculto;
+
+  @override
+  Widget build(BuildContext context) {
+    final tema = Theme.of(context);
+    final aparencia = Aparencia.de(context);
+    final fim = dias.last;
+    final menor = dias.reduce((a, b) => b.saldo < a.saldo ? b : a);
+    final suave = tema.textTheme.bodySmall?.copyWith(
+      color: tema.colorScheme.onSurfaceVariant,
+    );
+    return Card(
+      key: const Key('saldo_previsto'),
+      child: Padding(
+        padding: const .fromLTRB(16, 12, 16, 12),
+        child: Column(
+          crossAxisAlignment: .stretch,
+          children: [
+            Row(
+              crossAxisAlignment: .end,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: .start,
+                    children: [
+                      Text('Previsto em ${diaEMes(fim.data)}', style: suave),
+                      Valor(
+                        fim.saldo,
+                        key: const Key('saldo_no_fim'),
+                        oculto: oculto,
+                        estilo: tema.textTheme.titleLarge,
+                      ),
+                    ],
+                  ),
+                ),
+                if (menor.saldo < fim.saldo)
+                  Column(
+                    crossAxisAlignment: .end,
+                    children: [
+                      Text('Menor, em ${diaEMes(menor.data)}', style: suave),
+                      Valor(
+                        menor.saldo,
+                        key: const Key('saldo_menor'),
+                        oculto: oculto,
+                        estilo: tema.textTheme.titleMedium?.copyWith(
+                          color: menor.saldo < 0 ? aparencia.saida : null,
+                        ),
+                      ),
+                    ],
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            if (dias.length > 1)
+              SizedBox(
+                height: 48,
+                child: CustomPaint(
+                  painter: _Linha(
+                    dias: [for (final d in dias) d.saldo],
+                    cor: tema.colorScheme.primary,
+                    corDoZero: aparencia.saida,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Linha extends CustomPainter {
+  _Linha({required this.dias, required this.cor, required this.corDoZero});
+
+  final List<int> dias;
+  final Color cor;
+  final Color corDoZero;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    var maior = dias.reduce((a, b) => a > b ? a : b);
+    var menor = dias.reduce((a, b) => a < b ? a : b);
+    if (menor > 0) menor = 0;
+    if (maior == menor) maior = menor + 1;
+    double y(int v) => size.height - (v - menor) / (maior - menor) * size.height;
+    double x(int i) => i / (dias.length - 1) * size.width;
+    if (menor < 0) {
+      canvas.drawLine(
+        Offset(0, y(0)),
+        Offset(size.width, y(0)),
+        Paint()
+          ..color = corDoZero.withValues(alpha: 0.5)
+          ..strokeWidth = 1,
+      );
+    }
+    final caminho = Path()..moveTo(0, y(dias.first));
+    for (var i = 1; i < dias.length; i++) {
+      // degrau: o saldo muda no dia, nao entre os dias
+      caminho
+        ..lineTo(x(i), y(dias[i - 1]))
+        ..lineTo(x(i), y(dias[i]));
+    }
+    canvas.drawPath(
+      caminho,
+      Paint()
+        ..color = cor
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_Linha antiga) =>
+      antiga.dias != dias || antiga.cor != cor;
+}
+
+/// Lancar a prevista: o valor (ja' com o da conta fixa) e o dia.
+class _Confirmar extends StatefulWidget {
+  const _Confirmar({required this.sessao, required this.prevista});
+
+  final Sessao sessao;
+  final Prevista prevista;
+
+  @override
+  State<_Confirmar> createState() => _EstadoDeConfirmar();
+}
+
+class _EstadoDeConfirmar extends State<_Confirmar> {
+  late int _valor = widget.prevista.fixa.dados.valor.abs();
+  late String _data = widget.prevista.atrasada
+      ? widget.sessao.hoje
+      : widget.prevista.data;
+  bool _ocupado = false;
+  String? _erro;
+
+  Future<void> _lancar() async {
+    setState(() {
+      _ocupado = true;
+      _erro = null;
+    });
+    final fixa = widget.prevista.fixa.dados;
+    final valor = fixa.valor < 0 ? -_valor : _valor;
+    try {
+      await widget.sessao.nucleo.confirmar(
+        widget.prevista.fixa.id,
+        widget.prevista.competencia,
+        AjusteDaPrevista(
+          valor: valor == fixa.valor ? null : valor,
+          data: _data == widget.prevista.data ? null : _data,
+        ),
+      );
+      await widget.sessao.recarregar();
+      if (mounted) Navigator.pop(context, true);
+    } on Object catch (erro) {
+      if (mounted) {
+        setState(() {
+          _ocupado = false;
+          _erro = textoDaFalha(erro);
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tema = Theme.of(context);
+    final hoje = widget.sessao.agora();
+    final fixa = widget.prevista.fixa.dados;
+    return Padding(
+      padding: .fromLTRB(
+        20,
+        0,
+        20,
+        20 + MediaQuery.viewInsetsOf(context).bottom,
+      ),
+      child: Column(
+        mainAxisSize: .min,
+        crossAxisAlignment: .stretch,
+        children: [
+          Text(
+            fixa.descricao.isEmpty ? 'Conta fixa' : fixa.descricao,
+            style: tema.textTheme.titleLarge,
+          ),
+          Text(
+            textoDaRepeticao(fixa.frequencia, fixa.intervalo, fixa.dia),
+            style: tema.textTheme.bodyMedium?.copyWith(
+              color: tema.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 16),
+          CampoDeValor(
+            key: const Key('valor_da_prevista'),
+            centavos: _valor,
+            rotulo: fixa.valor < 0 ? 'Quanto saiu' : 'Quanto entrou',
+            aoMudar: (centavos) => setState(() => _valor = centavos),
+          ),
+          const SizedBox(height: 8),
+          ListTile(
+            key: const Key('dia_da_prevista'),
+            contentPadding: .zero,
+            leading: const Icon(Icons.event_outlined),
+            title: Text(diaDaLista(_data, hoje)),
+            onTap: () async {
+              final escolhido = await showDatePicker(
+                context: context,
+                initialDate: deIso(_data),
+                firstDate: DateTime(hoje.year - 2),
+                lastDate: DateTime(hoje.year + 2, 12, 31),
+              );
+              if (escolhido != null) {
+                setState(() => _data = paraIso(escolhido));
+              }
+            },
+          ),
+          if (_erro != null)
+            Padding(
+              padding: const .only(top: 4),
+              child: Text(
+                _erro!,
+                style: TextStyle(color: tema.colorScheme.error),
+              ),
+            ),
+          const SizedBox(height: 12),
+          FilledButton(
+            key: const Key('confirmar_prevista'),
+            onPressed: _ocupado || _valor == 0 ? null : _lancar,
+            child: const Text('Lançar'),
+          ),
+        ],
+      ),
+    );
+  }
+}

@@ -8,6 +8,7 @@ import '../nucleo.dart';
 import '../pecas.dart';
 import '../sessao.dart';
 import '../textos.dart';
+import 'cartao.dart';
 import 'escolhas.dart';
 
 /// As contas do espaco, cada uma com o saldo, e o caminho para criar e alterar.
@@ -17,9 +18,17 @@ class TelaContas extends StatelessWidget {
   final Sessao sessao;
 
   Future<void> _abrir(BuildContext context, [Conta? conta]) {
+    // o cartao com os dias abre a fatura; dali se chega a' edicao
+    final comFatura =
+        conta != null &&
+        conta.dados.tipo == .cartao &&
+        conta.dados.diaFechamento != null &&
+        conta.dados.diaVencimento != null;
     return Navigator.of(context).push<void>(
       MaterialPageRoute(
-        builder: (_) => TelaConta(sessao: sessao, conta: conta),
+        builder: (_) => comFatura
+            ? TelaCartao(sessao: sessao, conta: conta)
+            : TelaConta(sessao: sessao, conta: conta),
       ),
     );
   }
@@ -39,7 +48,7 @@ class TelaContas extends StatelessWidget {
       contentPadding: const .symmetric(horizontal: 20),
       leading: Marca(cor: conta.dados.cor, icone: conta.dados.icone),
       title: Text(conta.dados.nome),
-      subtitle: Text(nomeDoTipoDeConta(conta.dados.tipo)),
+      subtitle: Text(subtituloDaConta(conta.dados)),
       trailing: Valor(
         saldos[conta.id] ?? conta.dados.saldoInicial,
         oculto: oculto,
@@ -116,6 +125,10 @@ class _EstadoDaConta extends State<TelaConta> {
   late bool _arquivada = widget.conta?.dados.arquivada ?? false;
   late String? _cor = widget.conta?.dados.cor ?? 'azul';
   late String? _icone = widget.conta?.dados.icone ?? 'banco';
+  late int? _fechamento = widget.conta?.dados.diaFechamento;
+  late int? _vencimento = widget.conta?.dados.diaVencimento;
+  late int _limite = widget.conta?.dados.limite ?? 0;
+  late String? _pagaCom = widget.conta?.dados.contaPagamento;
   bool _ocupado = false;
   String? _erro;
 
@@ -143,20 +156,35 @@ class _EstadoDaConta extends State<TelaConta> {
     }
   }
 
-  Future<void> _salvar() => _fazer(
-    () => widget.sessao.nucleo.salvarConta(
-      widget.sessao.espaco,
-      widget.conta?.id,
-      DadosDaConta(
-        nome: _nome.text,
-        tipo: _tipo,
-        saldoInicial: _negativo ? -_saldo.abs() : _saldo.abs(),
-        arquivada: _arquivada,
-        cor: _cor,
-        icone: _icone,
+  bool get _cartao => _tipo == .cartao;
+
+  Future<void> _salvar() async {
+    if (_cartao && (_fechamento == null || _vencimento == null)) {
+      setState(
+        () => _erro = 'Escolha o dia em que a fatura fecha e o dia em que vence.',
+      );
+      return;
+    }
+    await _fazer(
+      () => widget.sessao.nucleo.salvarConta(
+        widget.sessao.espaco,
+        widget.conta?.id,
+        DadosDaConta(
+          nome: _nome.text,
+          tipo: _tipo,
+          saldoInicial: _negativo ? -_saldo.abs() : _saldo.abs(),
+          arquivada: _arquivada,
+          cor: _cor,
+          icone: _icone,
+          // campo de cartao so' vai em cartao: trocar o tipo apaga os dias e o limite
+          diaFechamento: _cartao ? _fechamento : null,
+          diaVencimento: _cartao ? _vencimento : null,
+          limite: _cartao && _limite > 0 ? _limite : null,
+          contaPagamento: _cartao ? _pagaCom : null,
+        ),
       ),
-    ),
-  );
+    );
+  }
 
   Future<void> _excluir() =>
       _fazer(() => widget.sessao.nucleo.excluir(.conta, widget.conta!.id));
@@ -209,6 +237,43 @@ class _EstadoDaConta extends State<TelaConta> {
                     ),
                 ],
               ),
+              if (_cartao) ...[
+                const SizedBox(height: 16),
+                _DiasDoCartao(
+                  fechamento: _fechamento,
+                  vencimento: _vencimento,
+                  aoMudar: (fechamento, vencimento) => setState(() {
+                    _fechamento = fechamento;
+                    _vencimento = vencimento;
+                  }),
+                ),
+                const SizedBox(height: 16),
+                CampoDeValor(
+                  key: const Key('limite'),
+                  centavos: _limite,
+                  rotulo: 'Limite (opcional)',
+                  aoMudar: (centavos) => _limite = centavos,
+                ),
+                const SizedBox(height: 16),
+                DropdownButtonFormField<String?>(
+                  key: const Key('paga_com'),
+                  initialValue: _pagaCom,
+                  decoration: const InputDecoration(
+                    labelText: 'Conta que paga a fatura',
+                  ),
+                  items: [
+                    const DropdownMenuItem(value: null, child: Text('Nenhuma')),
+                    for (final conta in widget.sessao.contasEmUso.where(
+                      (c) => c.dados.tipo != .cartao,
+                    ))
+                      DropdownMenuItem(
+                        value: conta.id,
+                        child: Text(conta.dados.nome),
+                      ),
+                  ],
+                  onChanged: (id) => setState(() => _pagaCom = id),
+                ),
+              ],
               const SizedBox(height: 16),
               CampoDeValor(
                 key: const Key('saldo_inicial'),
@@ -273,6 +338,71 @@ class _EstadoDaConta extends State<TelaConta> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// O dia do fechamento e o do vencimento, com a explicacao do melhor dia de compra.
+class _DiasDoCartao extends StatelessWidget {
+  const _DiasDoCartao({
+    required this.fechamento,
+    required this.vencimento,
+    required this.aoMudar,
+  });
+
+  final int? fechamento;
+  final int? vencimento;
+  final void Function(int? fechamento, int? vencimento) aoMudar;
+
+  @override
+  Widget build(BuildContext context) {
+    final tema = Theme.of(context);
+    final dias = [
+      for (var d = 1; d <= 31; d++)
+        DropdownMenuItem(value: d, child: Text('Dia $d')),
+    ];
+    final iguais = fechamento != null && fechamento == vencimento;
+    return Column(
+      crossAxisAlignment: .stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: DropdownButtonFormField<int>(
+                key: const Key('dia_fechamento'),
+                initialValue: fechamento,
+                decoration: const InputDecoration(labelText: 'Fecha no'),
+                items: dias,
+                onChanged: (d) => aoMudar(d, vencimento),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: DropdownButtonFormField<int>(
+                key: const Key('dia_vencimento'),
+                initialValue: vencimento,
+                decoration: const InputDecoration(labelText: 'Vence no'),
+                items: dias,
+                onChanged: (d) => aoMudar(fechamento, d),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Text(
+          iguais
+              ? 'O fechamento e o vencimento precisam ser dias diferentes.'
+              : fechamento == null
+              ? 'Está na fatura do cartão: "fechamento" e "vencimento".'
+              : 'Melhor dia de compra: dia $fechamento. O que for comprado a partir dele entra na fatura seguinte.',
+          key: const Key('ajuda_dos_dias'),
+          style: tema.textTheme.bodySmall?.copyWith(
+            color: iguais
+                ? tema.colorScheme.error
+                : tema.colorScheme.onSurfaceVariant,
+          ),
+        ),
+      ],
     );
   }
 }

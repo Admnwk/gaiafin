@@ -6,20 +6,20 @@ import 'package:material_ui/material_ui.dart';
 
 import '../pecas.dart';
 import '../sessao.dart';
+import 'agenda.dart';
 import 'ajustes.dart';
-import 'categorias.dart';
 import 'contas.dart';
 import 'inicio.dart';
 import 'lancar.dart';
 
 const List<(String, IconData, IconData)> _destinos = [
   ('Início', Icons.home_outlined, Icons.home),
+  ('Agenda', Icons.calendar_month_outlined, Icons.calendar_month),
   (
     'Contas',
     Icons.account_balance_wallet_outlined,
     Icons.account_balance_wallet,
   ),
-  ('Categorias', Icons.label_outline, Icons.label),
   ('Ajustes', Icons.settings_outlined, Icons.settings),
 ];
 
@@ -127,8 +127,8 @@ class _EstadoDaCasca extends State<Casca> {
             index: _destino,
             children: [
               TelaInicio(sessao: _sessao),
+              TelaAgenda(sessao: _sessao),
               TelaContas(sessao: _sessao),
-              TelaCategorias(sessao: _sessao),
               TelaAjustes(sessao: _sessao),
             ],
           ),
@@ -169,7 +169,7 @@ class _EstadoDaCasca extends State<Casca> {
     }
     return Scaffold(
       body: SafeArea(bottom: false, child: corpo),
-      floatingActionButton: _destino < 2 && !comTeclado ? lancar : null,
+      floatingActionButton: _destino < 3 && !comTeclado ? lancar : null,
       bottomNavigationBar: NavigationBar(
         selectedIndex: _destino,
         onDestinationSelected: (i) => setState(() => _destino = i),

@@ -12,6 +12,7 @@ import '../pecas.dart';
 import '../sessao.dart';
 import '../tema.dart';
 import '../textos.dart';
+import 'agenda.dart';
 import 'escolhas.dart';
 import 'lancar.dart';
 
@@ -188,6 +189,11 @@ class _EstadoDoInicio extends State<TelaInicio> {
               padding: const .fromLTRB(16, 8, 16, 4),
               child: _Resumo(sessao: _sessao),
             ),
+            if (!_filtrando)
+              Padding(
+                padding: const .fromLTRB(16, 8, 16, 4),
+                child: OQueVem(sessao: _sessao),
+              ),
           ]);
         }
         return Row(
@@ -199,6 +205,8 @@ class _EstadoDoInicio extends State<TelaInicio> {
                 padding: const .fromLTRB(24, 16, 8, 24),
                 children: [
                   _Resumo(sessao: _sessao),
+                  const SizedBox(height: 16),
+                  OQueVem(sessao: _sessao),
                   const SizedBox(height: 16),
                   _ContasDoResumo(sessao: _sessao),
                 ],
@@ -626,6 +634,115 @@ class _Recado extends StatelessWidget {
               color: tema.colorScheme.onSurfaceVariant,
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// O futuro proximo: o que esta' marcado para os proximos 14 dias (e o que atrasou), com o lancar de um toque.
+class OQueVem extends StatefulWidget {
+  const OQueVem({super.key, required this.sessao});
+
+  final Sessao sessao;
+
+  /// Quantos dias para a frente.
+  static const int dias = 14;
+
+  /// Quantas linhas, no maximo.
+  static const int linhas = 5;
+
+  @override
+  State<OQueVem> createState() => _EstadoDoQueVem();
+}
+
+class _EstadoDoQueVem extends State<OQueVem> {
+  List<ItemDaAgenda>? _itens;
+  int _versao = -1;
+
+  Sessao get _sessao => widget.sessao;
+
+  @override
+  void initState() {
+    super.initState();
+    _sessao.addListener(_aoMudar);
+    _aoMudar();
+  }
+
+  @override
+  void dispose() {
+    _sessao.removeListener(_aoMudar);
+    super.dispose();
+  }
+
+  void _aoMudar() {
+    if (_sessao.fase != .aberta || _sessao.versao == _versao) return;
+    _versao = _sessao.versao;
+    _ler();
+  }
+
+  Future<void> _ler() async {
+    final hoje = _sessao.agora();
+    final ate = DateTime(hoje.year, hoje.month, hoje.day + OQueVem.dias);
+    try {
+      final itens = await lerAgenda(
+        _sessao,
+        DateTime(hoje.year, hoje.month),
+        ate,
+      );
+      if (mounted) {
+        setState(
+          () => _itens = itens
+              .where((i) => !deIso(i.data).isAfter(ate))
+              .where(
+                (i) =>
+                    i.prevista?.atrasada == true ||
+                    i.fatura?.situacao == SituacaoDaFatura.vencida ||
+                    !deIso(i.data).isBefore(
+                      DateTime(hoje.year, hoje.month, hoje.day),
+                    ),
+              )
+              .toList(),
+        );
+      }
+    } on Object {
+      // o futuro e' um extra do inicio: sem ele a tela continua de pe'
+      if (mounted) setState(() => _itens = const []);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final itens = _itens;
+    if (itens == null || itens.isEmpty) return const SizedBox.shrink();
+    final tema = Theme.of(context);
+    final oculto = _sessao.preferencias.ocultarValores;
+    final sobra = itens.length - OQueVem.linhas;
+    return Card(
+      key: const Key('o_que_vem'),
+      clipBehavior: .antiAlias,
+      child: Column(
+        crossAxisAlignment: .stretch,
+        children: [
+          Padding(
+            padding: const .fromLTRB(20, 14, 20, 4),
+            child: Text(
+              'O que vem',
+              style: tema.textTheme.titleMedium,
+            ),
+          ),
+          for (final item in itens.take(OQueVem.linhas))
+            LinhaDaAgenda(sessao: _sessao, item: item, oculto: oculto),
+          if (sobra > 0)
+            Padding(
+              padding: const .fromLTRB(20, 0, 20, 12),
+              child: Text(
+                'E mais $sobra na Agenda.',
+                style: tema.textTheme.bodySmall?.copyWith(
+                  color: tema.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
         ],
       ),
     );

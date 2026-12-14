@@ -3,7 +3,14 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import 'ponte/api.dart'
-    show Falha, NaturezaDaCategoria, TipoDeConta, TipoDeSegredo;
+    show
+        DadosDaConta,
+        Falha,
+        Frequencia,
+        NaturezaDaCategoria,
+        SituacaoDaFatura,
+        TipoDeConta,
+        TipoDeSegredo;
 
 /// O nucleo devolve so' o codigo do erro; o texto de tela mora aqui.
 const Map<String, String> _erros = {
@@ -43,6 +50,15 @@ const Map<String, String> _erros = {
   'lancamento.valor_zero': 'Digite um valor diferente de zero.',
   'transferencia.valor': 'Digite um valor maior que zero.',
   'transferencia.mesma_conta': 'Escolha duas contas diferentes.',
+  'cartao.ciclo': 'O fechamento e o vencimento precisam ser dias diferentes.',
+  'cartao.campos': 'Limite e conta que paga só existem em cartão.',
+  'cartao.fatura':
+      'Informe o dia do fechamento e o do vencimento deste cartão.',
+  'lancamento.parcela': 'Escolha de 2 a 120 parcelas.',
+  'lancamento.competencia': 'Esse lançamento não pertence a essa conta fixa.',
+  'recorrencia.regra': 'Confira a repetição: a cada 1 a 12, e o fim depois do início.',
+  'recorrencia.competencia': 'Essa conta fixa não cai nesse período.',
+  'recorrencia.ja_resolvida': 'Essa já foi lançada ou pulada.',
   'cofre.cancelado': 'A biometria foi cancelada.',
   'cofre.indisponivel': 'Este aparelho não tem biometria pronta para usar.',
   'cofre.invalidado':
@@ -134,3 +150,33 @@ const List<CategoriaPadrao> categoriasPadrao = [
   CategoriaPadrao('Renda extra', 'moeda', 'azul', receita: true),
   CategoriaPadrao('Outras receitas', 'ponto', 'cinza', receita: true),
 ];
+
+/// O que a lista de contas mostra embaixo do nome: o tipo e, no cartao, os dias.
+String subtituloDaConta(DadosDaConta conta) {
+  final tipo = nomeDoTipoDeConta(conta.tipo);
+  final fechamento = conta.diaFechamento;
+  final vencimento = conta.diaVencimento;
+  if (conta.tipo != TipoDeConta.cartao) return tipo;
+  if (fechamento == null || vencimento == null) {
+    return '$tipo · sem os dias da fatura';
+  }
+  return '$tipo · fecha dia $fechamento, vence dia $vencimento';
+}
+
+String nomeDaSituacao(SituacaoDaFatura situacao) => switch (situacao) {
+  SituacaoDaFatura.aberta => 'Aberta',
+  SituacaoDaFatura.fechada => 'Fechada',
+  SituacaoDaFatura.paga => 'Paga',
+  SituacaoDaFatura.vencida => 'Vencida',
+};
+
+/// `Todo mês, dia 5`, `A cada 2 semanas`, `Todo ano`.
+String textoDaRepeticao(Frequencia frequencia, int intervalo, int? dia) {
+  final (um, varios) = switch (frequencia) {
+    Frequencia.semanal => ('Toda semana', 'semanas'),
+    Frequencia.mensal => ('Todo mês', 'meses'),
+    Frequencia.anual => ('Todo ano', 'anos'),
+  };
+  final base = intervalo == 1 ? um : 'A cada $intervalo $varios';
+  return dia == null || frequencia == Frequencia.semanal ? base : '$base, dia $dia';
+}

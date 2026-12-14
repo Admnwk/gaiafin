@@ -51,6 +51,7 @@ class Preferencias extends ChangeNotifier {
   bool _ocultarValores = false;
   bool _biometria = false;
   bool _fraseConferida = false;
+  Set<String> _dispensadas = {};
 
   ThemeMode get modo => _modo;
 
@@ -63,6 +64,9 @@ class Preferencias extends ChangeNotifier {
   /// Quem usa ja' mostrou que anotou a frase de recuperacao que esta' valendo.
   bool get fraseConferida => _fraseConferida;
 
+  /// As sugestoes de conta fixa que quem usa dispensou (conta e descricao). Ficam so' neste aparelho.
+  Set<String> get dispensadas => Set.unmodifiable(_dispensadas);
+
   Future<void> carregar() async {
     final v = await _armazem.ler();
     _modo = ThemeMode.values.firstWhere(
@@ -72,6 +76,10 @@ class Preferencias extends ChangeNotifier {
     _ocultarValores = v['ocultar_valores'] == true;
     _biometria = v['biometria'] == true;
     _fraseConferida = v['frase_conferida'] == true;
+    final dispensadas = v['sugestoes_dispensadas'];
+    _dispensadas = dispensadas is List
+        ? {for (final d in dispensadas) if (d is String) d}
+        : {};
     notifyListeners();
   }
 
@@ -83,6 +91,7 @@ class Preferencias extends ChangeNotifier {
       'ocultar_valores': _ocultarValores,
       'biometria': _biometria,
       'frase_conferida': _fraseConferida,
+      'sugestoes_dispensadas': _dispensadas.toList(),
     });
   }
 
@@ -91,6 +100,9 @@ class Preferencias extends ChangeNotifier {
   Future<void> ocultar(bool ocultar) => _mudar(() => _ocultarValores = ocultar);
 
   Future<void> usarBiometria(bool usar) => _mudar(() => _biometria = usar);
+
+  Future<void> dispensar(String sugestao) =>
+      _mudar(() => _dispensadas = {..._dispensadas, sugestao});
 
   Future<void> marcarFrase({required bool conferida}) =>
       _mudar(() => _fraseConferida = conferida);

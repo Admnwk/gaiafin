@@ -417,6 +417,10 @@ pub enum TipoDeRegistro {
     Lancamento,
     /// Uma transferencia.
     Transferencia,
+    /// Uma conta fixa.
+    ContaFixa,
+    /// Um pulo de conta fixa.
+    Pulo,
 }
 
 /// Liga cada opcao da ponte a opcao do nucleo com o mesmo nome, nos dois sentidos.
@@ -502,6 +506,14 @@ pub struct DadosDaConta {
     pub cor: Option<String>,
     /// O simbolo do icone escolhido.
     pub icone: Option<String>,
+    /// Cartao: o dia do fechamento da fatura.
+    pub dia_fechamento: Option<u8>,
+    /// Cartao: o dia do vencimento da fatura.
+    pub dia_vencimento: Option<u8>,
+    /// Cartao: o limite, em centavos.
+    pub limite: Option<i64>,
+    /// Cartao: a conta que costuma pagar a fatura.
+    pub conta_pagamento: Option<String>,
 }
 
 impl From<tipos::Conta> for Conta {
@@ -516,6 +528,10 @@ impl From<tipos::Conta> for Conta {
                 arquivada: c.arquivada,
                 cor: c.cor,
                 icone: c.icone,
+                dia_fechamento: c.dia_fechamento,
+                dia_vencimento: c.dia_vencimento,
+                limite: c.limite.map(Dinheiro::centavos),
+                conta_pagamento: c.conta_pagamento.map(|id| id.to_string()),
             },
         }
     }
@@ -615,6 +631,16 @@ pub struct Movimento {
     pub categoria: Option<String>,
     /// A conta de destino da transferencia.
     pub destino: Option<String>,
+    /// No cartao: a fatura (`AAAA-MM`, o mes do vencimento) em que o lancamento entra.
+    pub fatura: Option<String>,
+    /// Na compra parcelada: o grupo que as parcelas dividem.
+    pub grupo: Option<String>,
+    /// Na compra parcelada: qual parcela e'.
+    pub parcela: Option<u16>,
+    /// Na compra parcelada: quantas parcelas a compra tem.
+    pub parcelas: Option<u16>,
+    /// A conta fixa que o lancamento confirma.
+    pub recorrencia: Option<String>,
 }
 
 impl From<tipos::Lancamento> for Movimento {
@@ -628,6 +654,11 @@ impl From<tipos::Lancamento> for Movimento {
             conta: l.conta.to_string(),
             categoria: l.categoria.map(|id| id.to_string()),
             destino: None,
+            fatura: l.fatura.map(|f| f.to_string()),
+            grupo: l.grupo.map(|g| g.to_string()),
+            parcela: l.parcela,
+            parcelas: l.parcelas,
+            recorrencia: l.recorrencia.map(|r| r.to_string()),
         }
     }
 }
@@ -643,6 +674,11 @@ impl From<tipos::Transferencia> for Movimento {
             conta: t.origem.to_string(),
             categoria: None,
             destino: Some(t.destino.to_string()),
+            fatura: None,
+            grupo: None,
+            parcela: None,
+            parcelas: None,
+            recorrencia: None,
         }
     }
 }
@@ -723,6 +759,8 @@ pub fn salvar_conta(
     com_banco(|banco| {
         let tipo: tipos::TipoConta = dados.tipo.into();
         let saldo_inicial = Dinheiro::de_centavos(dados.saldo_inicial);
+        let limite = dados.limite.map(Dinheiro::de_centavos);
+        let conta_pagamento = id_opcional(dados.conta_pagamento.as_ref())?;
         let gravada: tipos::Conta = if let Some(id) = id {
             let id = id_de(&id)?;
             let atual: tipos::Conta = banco.obter(id)?;
@@ -733,8 +771,11 @@ pub fn salvar_conta(
                 arquivada: mudou(dados.arquivada, &atual.arquivada),
                 cor: mudou(dados.cor, &atual.cor),
                 icone: mudou(dados.icone, &atual.icone),
+                dia_fechamento: mudou(dados.dia_fechamento, &atual.dia_fechamento),
+                dia_vencimento: mudou(dados.dia_vencimento, &atual.dia_vencimento),
+                limite: mudou(limite, &atual.limite),
+                conta_pagamento: mudou(conta_pagamento, &atual.conta_pagamento),
                 excluido: None,
-                ..Default::default()
             };
             if campos == tipos::CamposConta::default() {
                 atual
@@ -749,8 +790,11 @@ pub fn salvar_conta(
                 arquivada: Some(dados.arquivada),
                 cor: Some(dados.cor),
                 icone: Some(dados.icone),
+                dia_fechamento: Some(dados.dia_fechamento),
+                dia_vencimento: Some(dados.dia_vencimento),
+                limite: Some(limite),
+                conta_pagamento: Some(conta_pagamento),
                 excluido: None,
-                ..Default::default()
             };
             banco.criar(id_de(&espaco)?, campos)?
         };
@@ -919,6 +963,8 @@ pub fn excluir(tipo: TipoDeRegistro, id: String) -> Result<(), Falha> {
             TipoDeRegistro::Categoria => drop(banco.excluir::<tipos::Categoria>(id)?),
             TipoDeRegistro::Lancamento => drop(banco.excluir::<tipos::Lancamento>(id)?),
             TipoDeRegistro::Transferencia => drop(banco.excluir::<tipos::Transferencia>(id)?),
+            TipoDeRegistro::ContaFixa => drop(banco.excluir::<tipos::Recorrencia>(id)?),
+            TipoDeRegistro::Pulo => drop(banco.excluir::<tipos::Pulo>(id)?),
         }
         Ok(())
     })
@@ -936,8 +982,448 @@ pub fn restaurar(tipo: TipoDeRegistro, id: String) -> Result<(), Falha> {
             TipoDeRegistro::Categoria => drop(banco.restaurar::<tipos::Categoria>(id)?),
             TipoDeRegistro::Lancamento => drop(banco.restaurar::<tipos::Lancamento>(id)?),
             TipoDeRegistro::Transferencia => drop(banco.restaurar::<tipos::Transferencia>(id)?),
+            TipoDeRegistro::ContaFixa => drop(banco.restaurar::<tipos::Recorrencia>(id)?),
+            TipoDeRegistro::Pulo => drop(banco.restaurar::<tipos::Pulo>(id)?),
         }
         Ok(())
+    })
+}
+
+// ---------------------------------------------------------------- cartao e compra parcelada
+
+/// Em que pe' esta' a fatura.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SituacaoDaFatura {
+    /// Ainda recebe compras.
+    Aberta,
+    /// Fechou e ainda nao venceu, com valor a pagar.
+    Fechada,
+    /// Nada a pagar.
+    Paga,
+    /// Venceu com valor a pagar.
+    Vencida,
+}
+
+mesma_opcao!(
+    SituacaoDaFatura,
+    fin_core::SituacaoDaFatura,
+    [Aberta, Fechada, Paga, Vencida]
+);
+
+/// Uma fatura do cartao, em centavos.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Fatura {
+    /// O mes do vencimento, `AAAA-MM`: o nome da fatura.
+    pub mes: String,
+    /// O dia do fechamento, `AAAA-MM-DD`.
+    pub fechamento: String,
+    /// O dia do vencimento, `AAAA-MM-DD`.
+    pub vencimento: String,
+    /// O total: compras menos estornos.
+    pub valor: i64,
+    /// Quanto dos pagamentos ficou com ela.
+    pub pago: i64,
+    /// Quanto falta pagar.
+    pub restante: i64,
+    /// Em que pe' esta'.
+    pub situacao: SituacaoDaFatura,
+}
+
+/// O cartao no dia consultado.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Cartao {
+    /// A conta do cartao.
+    pub conta: Conta,
+    /// O dia do fechamento (tambem o melhor dia de compra).
+    pub dia_fechamento: u8,
+    /// O dia do vencimento.
+    pub dia_vencimento: u8,
+    /// O limite menos o devido, parcelas futuras incluidas; vazio sem limite.
+    pub disponivel: Option<i64>,
+    /// As faturas, da mais velha para a mais nova.
+    pub faturas: Vec<Fatura>,
+}
+
+/// O cartao com as faturas e o limite disponivel no dia `hoje`.
+///
+/// # Errors
+/// `cartao.fatura` se a conta nao for cartao com os dias; ou a [`Falha`] com o codigo do erro do nucleo.
+pub fn cartao(conta: String, hoje: String) -> Result<Cartao, Falha> {
+    com_banco(|banco| {
+        let c = banco.cartao(id_de(&conta)?, data_de(&hoje)?)?;
+        Ok(Cartao {
+            dia_fechamento: c.ciclo.dia_do_fechamento(),
+            dia_vencimento: c.ciclo.dia_do_vencimento(),
+            disponivel: c.disponivel.map(Dinheiro::centavos),
+            faturas: c
+                .faturas
+                .into_iter()
+                .map(|f| Fatura {
+                    mes: f.mes.to_string(),
+                    fechamento: f.fechamento.to_string(),
+                    vencimento: f.vencimento.to_string(),
+                    valor: f.valor.centavos(),
+                    pago: f.pago.centavos(),
+                    restante: f.restante.centavos(),
+                    situacao: f.situacao.into(),
+                })
+                .collect(),
+            conta: c.conta.into(),
+        })
+    })
+}
+
+/// Os lancamentos vivos de uma fatura do cartao (`mes` = `AAAA-MM`), do dia mais recente para o mais antigo.
+///
+/// # Errors
+/// `cartao.fatura` se a conta nao for cartao com os dias; ou a [`Falha`] com o codigo do erro do nucleo.
+pub fn lancamentos_da_fatura(conta: String, mes: String) -> Result<Vec<Movimento>, Falha> {
+    com_banco(|banco| {
+        let conta: tipos::Conta = banco.obter(id_de(&conta)?)?;
+        let ciclo = conta.ciclo().ok_or(Erro::Fatura)?;
+        let mes = tipos::Mes::de_iso(&mes)?;
+        let mut da_fatura = Vec::new();
+        let todos = banco.lancamentos(
+            conta.espaco,
+            Data::nova(Data::ANO_MINIMO, 1, 1)?,
+            Data::nova(Data::ANO_MAXIMO, 12, 31)?,
+        )?;
+        for l in todos.into_iter().filter(|l| l.conta == conta.id) {
+            let fatura = match l.fatura {
+                Some(fatura) => fatura,
+                None => ciclo.fatura_da_compra(l.data)?,
+            };
+            if fatura == mes {
+                da_fatura.push(Movimento::from(l));
+            }
+        }
+        Ok(da_fatura)
+    })
+}
+
+/// Lanca uma compra em `parcelas` parcelas (de 2 a 120); devolve as parcelas, da primeira para a ultima.
+///
+/// # Errors
+/// `lancamento.parcela` com parcelas fora do aceito; ou a [`Falha`] com o codigo do erro do nucleo.
+pub fn parcelar(
+    espaco: String,
+    dados: DadosDoLancamento,
+    parcelas: u16,
+) -> Result<Vec<Movimento>, Falha> {
+    com_banco(|banco| {
+        let campos = tipos::CamposLancamento {
+            conta: Some(id_de(&dados.conta)?),
+            categoria: Some(id_opcional(dados.categoria.as_ref())?),
+            valor: Some(Dinheiro::de_centavos(dados.valor)),
+            data: Some(data_de(&dados.data)?),
+            descricao: Some(dados.descricao),
+            ..Default::default()
+        };
+        let criadas = banco.parcelar(id_de(&espaco)?, campos, parcelas)?;
+        Ok(criadas.into_iter().map(Movimento::from).collect())
+    })
+}
+
+/// Exclui as parcelas vivas da compra e devolve os identificadores delas (para desfazer com [`restaurar`]).
+///
+/// # Errors
+/// `registro.nao_encontrado` se nao houver parcela viva; ou a [`Falha`] com o codigo do erro do nucleo.
+pub fn excluir_compra(grupo: String) -> Result<Vec<String>, Falha> {
+    com_banco(|banco| {
+        let excluidas = banco.excluir_compra(id_de(&grupo)?)?;
+        Ok(excluidas.into_iter().map(|l| l.id.to_string()).collect())
+    })
+}
+
+// ---------------------------------------------------------------- contas fixas e o futuro
+
+/// De quanto em quanto tempo a conta fixa volta.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Frequencia {
+    /// Toda semana.
+    Semanal,
+    /// Todo mes.
+    Mensal,
+    /// Todo ano.
+    Anual,
+}
+
+mesma_opcao!(Frequencia, tipos::Frequencia, [Semanal, Mensal, Anual]);
+
+/// O que quem usa preenche numa conta fixa.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DadosDaContaFixa {
+    /// A conta.
+    pub conta: String,
+    /// A categoria.
+    pub categoria: Option<String>,
+    /// O valor de cada vez, em centavos: negativo e' saida, positivo e' entrada.
+    pub valor: i64,
+    /// A descricao.
+    pub descricao: String,
+    /// De quanto em quanto tempo.
+    pub frequencia: Frequencia,
+    /// A cada quantos periodos (1 a 12).
+    pub intervalo: u8,
+    /// O dia do mes (mensal e anual); vazio usa o dia do inicio.
+    pub dia: Option<u8>,
+    /// A partir de quando, `AAAA-MM-DD`.
+    pub inicio: String,
+    /// Ate' quando, `AAAA-MM-DD`; vazio e' sem fim.
+    pub fim: Option<String>,
+}
+
+/// Uma conta fixa.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContaFixa {
+    /// O identificador.
+    pub id: String,
+    /// O que quem usa preencheu.
+    pub dados: DadosDaContaFixa,
+}
+
+impl From<tipos::Recorrencia> for ContaFixa {
+    fn from(r: tipos::Recorrencia) -> Self {
+        Self {
+            id: r.id.to_string(),
+            dados: DadosDaContaFixa {
+                conta: r.conta.to_string(),
+                categoria: r.categoria.map(|id| id.to_string()),
+                valor: r.valor.centavos(),
+                descricao: r.descricao,
+                frequencia: r.frequencia.into(),
+                intervalo: r.intervalo,
+                dia: r.dia,
+                inicio: r.inicio.to_string(),
+                fim: r.fim.map(|d| d.to_string()),
+            },
+        }
+    }
+}
+
+/// As contas fixas vivas do espaco, da mais antiga para a mais nova.
+///
+/// # Errors
+/// `sessao.fechada` sem sessao aberta; ou a [`Falha`] com o codigo do erro do nucleo.
+pub fn contas_fixas(espaco: String) -> Result<Vec<ContaFixa>, Falha> {
+    com_banco(|banco| {
+        let fixas = banco.recorrencias(id_de(&espaco)?)?;
+        Ok(fixas.into_iter().map(ContaFixa::from).collect())
+    })
+}
+
+/// Grava a conta fixa: sem identificador cria uma no espaco; com identificador altera so' o que mudou.
+///
+/// # Errors
+/// `recorrencia.regra` com regra fora do aceito; ou a [`Falha`] com o codigo do erro do nucleo.
+pub fn salvar_conta_fixa(
+    espaco: String,
+    id: Option<String>,
+    dados: DadosDaContaFixa,
+) -> Result<ContaFixa, Falha> {
+    com_banco(|banco| {
+        let conta = id_de(&dados.conta)?;
+        let categoria = id_opcional(dados.categoria.as_ref())?;
+        let valor = Dinheiro::de_centavos(dados.valor);
+        let frequencia: tipos::Frequencia = dados.frequencia.into();
+        let inicio = data_de(&dados.inicio)?;
+        let fim = data_opcional(dados.fim.as_ref())?;
+        let gravada: tipos::Recorrencia = if let Some(id) = id {
+            let id = id_de(&id)?;
+            let atual: tipos::Recorrencia = banco.obter(id)?;
+            let campos = tipos::CamposRecorrencia {
+                conta: mudou(conta, &atual.conta),
+                categoria: mudou(categoria, &atual.categoria),
+                valor: mudou(valor, &atual.valor),
+                descricao: mudou(dados.descricao, &atual.descricao),
+                frequencia: mudou(frequencia, &atual.frequencia),
+                intervalo: mudou(dados.intervalo, &atual.intervalo),
+                dia: mudou(dados.dia, &atual.dia),
+                inicio: mudou(inicio, &atual.inicio),
+                fim: mudou(fim, &atual.fim),
+                excluido: None,
+            };
+            if campos == tipos::CamposRecorrencia::default() {
+                atual
+            } else {
+                banco.alterar(id, campos)?
+            }
+        } else {
+            let campos = tipos::CamposRecorrencia {
+                conta: Some(conta),
+                categoria: Some(categoria),
+                valor: Some(valor),
+                descricao: Some(dados.descricao),
+                frequencia: Some(frequencia),
+                intervalo: Some(dados.intervalo),
+                dia: Some(dados.dia),
+                inicio: Some(inicio),
+                fim: Some(fim),
+                excluido: None,
+            };
+            banco.criar(id_de(&espaco)?, campos)?
+        };
+        Ok(gravada.into())
+    })
+}
+
+/// Uma ocorrencia de conta fixa ainda nao confirmada nem pulada.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Prevista {
+    /// A conta fixa.
+    pub fixa: ContaFixa,
+    /// A competencia: `AAAA`, `AAAA-MM` ou `AAAA-MM-DD`.
+    pub competencia: String,
+    /// O dia em que cai, `AAAA-MM-DD`.
+    pub data: String,
+    /// Caiu antes de hoje.
+    pub atrasada: bool,
+}
+
+/// As previstas do espaco entre as duas datas (as duas entram), por data.
+///
+/// # Errors
+/// `sessao.fechada` sem sessao aberta; ou a [`Falha`] com o codigo do erro do nucleo.
+pub fn previstas(
+    espaco: String,
+    de: String,
+    ate: String,
+    hoje: String,
+) -> Result<Vec<Prevista>, Falha> {
+    com_banco(|banco| {
+        let previstas = banco.previstas(
+            id_de(&espaco)?,
+            data_de(&de)?,
+            data_de(&ate)?,
+            data_de(&hoje)?,
+        )?;
+        Ok(previstas
+            .into_iter()
+            .map(|p| Prevista {
+                fixa: p.recorrencia.into(),
+                competencia: p.competencia.to_string(),
+                data: p.data.to_string(),
+                atrasada: p.atrasada,
+            })
+            .collect())
+    })
+}
+
+/// O que muda ao confirmar uma prevista; o que vier vazio fica como na conta fixa.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AjusteDaPrevista {
+    /// O valor de verdade, em centavos.
+    pub valor: Option<i64>,
+    /// O dia de verdade, `AAAA-MM-DD`.
+    pub data: Option<String>,
+    /// A conta de verdade.
+    pub conta: Option<String>,
+}
+
+/// Confirma a prevista: vira lancamento.
+///
+/// # Errors
+/// `recorrencia.ja_resolvida` se a competencia ja' foi confirmada ou pulada; `recorrencia.competencia` se a conta
+/// fixa nao tem a competencia; ou a [`Falha`] com o codigo do erro do nucleo.
+pub fn confirmar(
+    fixa: String,
+    competencia: String,
+    ajuste: AjusteDaPrevista,
+) -> Result<Movimento, Falha> {
+    com_banco(|banco| {
+        let ajuste = tipos::CamposLancamento {
+            valor: ajuste.valor.map(Dinheiro::de_centavos),
+            data: data_opcional(ajuste.data.as_ref())?,
+            conta: id_opcional(ajuste.conta.as_ref())?,
+            ..Default::default()
+        };
+        let lancamento = banco.confirmar(
+            id_de(&fixa)?,
+            tipos::Competencia::de_texto(&competencia)?,
+            ajuste,
+        )?;
+        Ok(lancamento.into())
+    })
+}
+
+/// Pula a prevista e devolve o identificador do pulo (para desfazer com [`excluir`]).
+///
+/// # Errors
+/// `recorrencia.ja_resolvida` se a competencia ja' foi confirmada ou pulada; ou a [`Falha`] com o codigo do erro.
+pub fn pular(fixa: String, competencia: String) -> Result<String, Falha> {
+    com_banco(|banco| {
+        let pulo = banco.pular(id_de(&fixa)?, tipos::Competencia::de_texto(&competencia)?)?;
+        Ok(pulo.id.to_string())
+    })
+}
+
+/// Uma conta fixa que o historico sugere.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SugestaoDeFixa {
+    /// A conta.
+    pub conta: String,
+    /// A categoria do lancamento mais recente.
+    pub categoria: Option<String>,
+    /// A descricao do lancamento mais recente.
+    pub descricao: String,
+    /// O valor do lancamento mais recente, em centavos.
+    pub valor: i64,
+    /// O dia do mes do lancamento mais recente.
+    pub dia: u8,
+    /// Em quantos dos ultimos meses apareceu.
+    pub meses: u8,
+}
+
+/// As contas fixas que o historico do espaco sugere no dia `hoje`, da maior para a menor.
+///
+/// # Errors
+/// `sessao.fechada` sem sessao aberta; ou a [`Falha`] com o codigo do erro do nucleo.
+pub fn sugestoes_de_fixas(espaco: String, hoje: String) -> Result<Vec<SugestaoDeFixa>, Falha> {
+    com_banco(|banco| {
+        let sugestoes = banco.sugestoes(id_de(&espaco)?, data_de(&hoje)?)?;
+        Ok(sugestoes
+            .into_iter()
+            .map(|s| SugestaoDeFixa {
+                conta: s.conta.to_string(),
+                categoria: s.categoria.map(|id| id.to_string()),
+                descricao: s.descricao,
+                valor: s.valor.centavos(),
+                dia: s.dia,
+                meses: s.meses,
+            })
+            .collect())
+    })
+}
+
+/// Um dia do futuro, em centavos.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiaProjetado {
+    /// O dia, `AAAA-MM-DD`.
+    pub data: String,
+    /// O que entra no dia.
+    pub entradas: i64,
+    /// O que sai no dia (zero ou negativo).
+    pub saidas: i64,
+    /// O saldo das contas que nao sao cartao no fim do dia.
+    pub saldo: i64,
+}
+
+/// O saldo projetado do espaco, dia a dia, de `hoje` ate' `ate` (no maximo 400 dias).
+///
+/// # Errors
+/// `sessao.fechada` sem sessao aberta; ou a [`Falha`] com o codigo do erro do nucleo.
+pub fn projecao(espaco: String, hoje: String, ate: String) -> Result<Vec<DiaProjetado>, Falha> {
+    com_banco(|banco| {
+        let dias = banco.projecao(id_de(&espaco)?, data_de(&hoje)?, data_de(&ate)?)?;
+        Ok(dias
+            .into_iter()
+            .map(|d| DiaProjetado {
+                data: d.data.to_string(),
+                entradas: d.entradas.centavos(),
+                saidas: d.saidas.centavos(),
+                saldo: d.saldo.centavos(),
+            })
+            .collect())
     })
 }
 
