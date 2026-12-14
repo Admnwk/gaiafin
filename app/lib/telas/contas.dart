@@ -1,0 +1,278 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import 'package:material_ui/material_ui.dart';
+
+import '../nucleo.dart';
+import '../pecas.dart';
+import '../sessao.dart';
+import '../textos.dart';
+import 'escolhas.dart';
+
+/// As contas do espaco, cada uma com o saldo, e o caminho para criar e alterar.
+class TelaContas extends StatelessWidget {
+  const TelaContas({super.key, required this.sessao});
+
+  final Sessao sessao;
+
+  Future<void> _abrir(BuildContext context, [Conta? conta]) {
+    return Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => TelaConta(sessao: sessao, conta: conta),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tema = Theme.of(context);
+    final oculto = sessao.preferencias.ocultarValores;
+    final saldos = {
+      for (final s in sessao.posicao?.contas ?? const <SaldoDaConta>[])
+        s.conta.id: s.saldo,
+    };
+    final emUso = sessao.contasEmUso;
+    final arquivadas = sessao.contas.where((c) => c.dados.arquivada).toList();
+    Widget linha(Conta conta) => ListTile(
+      key: Key('conta_${conta.dados.nome}'),
+      contentPadding: const .symmetric(horizontal: 20),
+      leading: Marca(cor: conta.dados.cor, icone: conta.dados.icone),
+      title: Text(conta.dados.nome),
+      subtitle: Text(nomeDoTipoDeConta(conta.dados.tipo)),
+      trailing: Valor(
+        saldos[conta.id] ?? conta.dados.saldoInicial,
+        oculto: oculto,
+        estilo: tema.textTheme.titleMedium,
+      ),
+      onTap: () => _abrir(context, conta),
+    );
+    return Coluna(
+      largura: 720,
+      child: ListView(
+        padding: const .only(top: 8, bottom: 96),
+        children: [
+          Padding(
+            padding: const .fromLTRB(20, 8, 20, 8),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text('Contas', style: tema.textTheme.headlineSmall),
+                ),
+                FilledButton.tonalIcon(
+                  key: const Key('nova_conta'),
+                  onPressed: () => _abrir(context),
+                  icon: const Icon(Icons.add),
+                  label: const Text('Nova conta'),
+                ),
+              ],
+            ),
+          ),
+          for (final conta in emUso) linha(conta),
+          const Divider(indent: 20, endIndent: 20),
+          ListTile(
+            contentPadding: const .symmetric(horizontal: 20),
+            title: const Text('Total'),
+            trailing: Valor(
+              sessao.posicao?.total ?? 0,
+              oculto: oculto,
+              estilo: tema.textTheme.titleLarge,
+            ),
+          ),
+          if (arquivadas.isNotEmpty) ...[
+            Padding(
+              padding: const .fromLTRB(20, 24, 20, 4),
+              child: Text(
+                'Arquivadas',
+                style: tema.textTheme.labelLarge?.copyWith(
+                  color: tema.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+            for (final conta in arquivadas) linha(conta),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Criar ou alterar uma conta.
+class TelaConta extends StatefulWidget {
+  const TelaConta({super.key, required this.sessao, this.conta});
+
+  final Sessao sessao;
+  final Conta? conta;
+
+  @override
+  State<TelaConta> createState() => _EstadoDaConta();
+}
+
+class _EstadoDaConta extends State<TelaConta> {
+  late final _nome = TextEditingController(text: widget.conta?.dados.nome);
+  late TipoDeConta _tipo = widget.conta?.dados.tipo ?? .corrente;
+  late int _saldo = widget.conta?.dados.saldoInicial ?? 0;
+  late bool _negativo = _saldo < 0;
+  late bool _arquivada = widget.conta?.dados.arquivada ?? false;
+  late String? _cor = widget.conta?.dados.cor ?? 'azul';
+  late String? _icone = widget.conta?.dados.icone ?? 'banco';
+  bool _ocupado = false;
+  String? _erro;
+
+  @override
+  void dispose() {
+    _nome.dispose();
+    super.dispose();
+  }
+
+  Future<void> _fazer(Future<void> Function() acao) async {
+    setState(() {
+      _ocupado = true;
+      _erro = null;
+    });
+    try {
+      await acao();
+      await widget.sessao.recarregar();
+      if (mounted) Navigator.pop(context);
+    } on Object catch (erro) {
+      if (!mounted) return;
+      setState(() {
+        _ocupado = false;
+        _erro = textoDaFalha(erro);
+      });
+    }
+  }
+
+  Future<void> _salvar() => _fazer(
+    () => widget.sessao.nucleo.salvarConta(
+      widget.sessao.espaco,
+      widget.conta?.id,
+      DadosDaConta(
+        nome: _nome.text,
+        tipo: _tipo,
+        saldoInicial: _negativo ? -_saldo.abs() : _saldo.abs(),
+        arquivada: _arquivada,
+        cor: _cor,
+        icone: _icone,
+      ),
+    ),
+  );
+
+  Future<void> _excluir() =>
+      _fazer(() => widget.sessao.nucleo.excluir(.conta, widget.conta!.id));
+
+  @override
+  Widget build(BuildContext context) {
+    final tema = Theme.of(context);
+    final nova = widget.conta == null;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(nova ? 'Nova conta' : 'Alterar conta'),
+        actions: [
+          if (!nova)
+            IconButton(
+              key: const Key('excluir'),
+              tooltip: 'Excluir',
+              icon: const Icon(Icons.delete_outline),
+              onPressed: _ocupado ? null : _excluir,
+            ),
+        ],
+      ),
+      body: SafeArea(
+        child: Coluna(
+          child: ListView(
+            padding: const .fromLTRB(20, 8, 20, 24),
+            children: [
+              TextField(
+                key: const Key('nome'),
+                controller: _nome,
+                autofocus: nova,
+                textCapitalization: .sentences,
+                maxLength: 60,
+                decoration: const InputDecoration(
+                  labelText: 'Nome',
+                  counterText: '',
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text('Tipo', style: tema.textTheme.titleSmall),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                children: [
+                  for (final tipo in TipoDeConta.values)
+                    ChoiceChip(
+                      showCheckmark: false,
+                      label: Text(nomeDoTipoDeConta(tipo)),
+                      selected: _tipo == tipo,
+                      onSelected: (_) => setState(() => _tipo = tipo),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              CampoDeValor(
+                key: const Key('saldo_inicial'),
+                centavos: _saldo,
+                rotulo: 'Saldo ao começar',
+                aoMudar: (centavos) => _saldo = centavos,
+              ),
+              SwitchListTile(
+                contentPadding: .zero,
+                title: const Text('O saldo ao começar é uma dívida'),
+                subtitle: const Text('Conta no vermelho ou fatura em aberto.'),
+                value: _negativo,
+                onChanged: (v) => setState(() => _negativo = v),
+              ),
+              const SizedBox(height: 8),
+              EscolherAparencia(
+                cor: _cor,
+                icone: _icone,
+                aoMudarCor: (cor) => setState(() => _cor = cor),
+                aoMudarIcone: (icone) => setState(() => _icone = icone),
+              ),
+              if (!nova)
+                SwitchListTile(
+                  contentPadding: .zero,
+                  title: const Text('Arquivada'),
+                  subtitle: const Text(
+                    'Sai das listas de escolha. Os lançamentos continuam.',
+                  ),
+                  value: _arquivada,
+                  onChanged: (v) => setState(() => _arquivada = v),
+                ),
+            ],
+          ),
+        ),
+      ),
+      // fora da lista: o botao fica a' vista por mais comprido que o formulario seja
+      bottomNavigationBar: SafeArea(
+        child: Coluna(
+          justa: true,
+          child: Padding(
+            padding: const .fromLTRB(20, 8, 20, 12),
+            child: Column(
+              mainAxisSize: .min,
+              crossAxisAlignment: .stretch,
+              children: [
+                if (_erro != null)
+                  Padding(
+                    padding: const .only(bottom: 8),
+                    child: Text(
+                      _erro!,
+                      key: const Key('erro'),
+                      style: TextStyle(color: tema.colorScheme.error),
+                    ),
+                  ),
+                FilledButton(
+                  key: const Key('salvar'),
+                  onPressed: _ocupado ? null : _salvar,
+                  child: const Text('Salvar'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

@@ -2,7 +2,10 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-/// O texto de tela de cada codigo de erro do nucleo. O nucleo so' devolve o codigo.
+import 'ponte/api.dart'
+    show Falha, NaturezaDaCategoria, TipoDeConta, TipoDeSegredo;
+
+/// O nucleo devolve so' o codigo do erro; o texto de tela mora aqui.
 const Map<String, String> _erros = {
   'banco.chave_errada': 'A chave não abre este banco.',
   'banco.nao_cifrado': 'O arquivo do banco não está cifrado.',
@@ -12,8 +15,122 @@ const Map<String, String> _erros = {
   'banco.falha': 'O banco recusou a operação.',
   'arquivo.falha': 'Não foi possível ler ou gravar o arquivo.',
   'sistema.sem_sorteio': 'O aparelho não entregou números aleatórios.',
+  'guarda.segredo_errado': 'Não é esse. Tente de novo.',
+  'guarda.frase_errada': 'Essa não é a frase de recuperação deste aparelho.',
+  'guarda.aguarde': 'Muitas tentativas. Aguarde para tentar de novo.',
+  'guarda.segredo_fraco': 'Escolha um segredo mais difícil de adivinhar.',
+  'guarda.custo': 'O aparelho não aceitou a proteção pedida.',
+  'guarda.ja_existe': 'Já existe um banco neste aparelho.',
+  'guarda.ausente': 'Ainda não há banco neste aparelho.',
+  'guarda.ilegivel': 'O arquivo que guarda a chave está danificado.',
+  'sessao.fechada': 'O aplicativo está bloqueado.',
+  'sessao.demonstracao': 'Isto não existe nos dados de exemplo.',
+  'registro.nao_encontrado': 'Esse registro não existe mais.',
+  'registro.em_uso':
+      'Ainda há lançamentos usando isto. Arquive em vez de excluir.',
+  'registro.referencia': 'A conta ou a categoria escolhida não existe mais.',
+  'registro.incompleto': 'Falta preencher um campo.',
+  'categoria.nivel':
+      'Uma categoria que já é parte de outra não pode ter partes.',
+  'categoria.natureza':
+      'A parte precisa ser do mesmo lado (despesa ou receita) da categoria.',
+  'texto.invalido': 'Esse texto não pode ser usado.',
+  'valor.ilegivel': 'Não entendi esse valor.',
+  'valor.estouro': 'Esse valor é grande demais.',
+  'valor.fora_do_limite': 'Esse valor é grande demais.',
+  'data.invalida': 'Esse dia não existe.',
+  'id.invalido': 'Esse registro não existe mais.',
+  'lancamento.valor_zero': 'Digite um valor diferente de zero.',
+  'transferencia.valor': 'Digite um valor maior que zero.',
+  'transferencia.mesma_conta': 'Escolha duas contas diferentes.',
+  'cofre.cancelado': 'A biometria foi cancelada.',
+  'cofre.indisponivel': 'Este aparelho não tem biometria pronta para usar.',
+  'cofre.invalidado':
+      'A biometria do aparelho mudou. Entre com o seu segredo e ligue de novo.',
+  'cofre.falha': 'A biometria não funcionou.',
 };
 
-/// O texto do erro; codigo que a tela ainda nao conhece sai com o proprio codigo, para poder ser relatado.
 String textoDoErro(String codigo) =>
     _erros[codigo] ?? 'Algo deu errado ($codigo).';
+
+/// O texto para qualquer erro que uma tela recebe.
+String textoDaFalha(Object erro) => switch (erro) {
+  Falha(:final codigo, :final esperaS) when codigo == 'guarda.aguarde' =>
+    'Muitas tentativas. Tente de novo em ${textoDaEspera(esperaS)}.',
+  Falha(:final codigo) => textoDoErro(codigo),
+  _ => 'Algo deu errado.',
+};
+
+/// `45 s`, `2 min`, `1 h`.
+String textoDaEspera(int segundos) {
+  if (segundos < 60) return '$segundos s';
+  if (segundos < 3600) return '${(segundos / 60).ceil()} min';
+  return '${(segundos / 3600).ceil()} h';
+}
+
+String nomeDoSegredo(TipoDeSegredo tipo) => switch (tipo) {
+  TipoDeSegredo.pin => 'PIN',
+  TipoDeSegredo.senha => 'senha',
+};
+
+String nomeDoTipoDeConta(TipoDeConta tipo) => switch (tipo) {
+  TipoDeConta.corrente => 'Conta corrente',
+  TipoDeConta.poupanca => 'Poupança',
+  TipoDeConta.dinheiro => 'Dinheiro',
+  TipoDeConta.cartao => 'Cartão de crédito',
+  TipoDeConta.investimento => 'Investimento',
+};
+
+String nomeDaNatureza(NaturezaDaCategoria natureza) => switch (natureza) {
+  NaturezaDaCategoria.despesa => 'Despesa',
+  NaturezaDaCategoria.receita => 'Receita',
+};
+
+/// Uma categoria que o aplicativo cria na primeira abertura.
+class CategoriaPadrao {
+  const CategoriaPadrao(
+    this.nome,
+    this.icone,
+    this.cor, {
+    this.receita = false,
+    this.partes = const [],
+  });
+
+  final String nome;
+  final String icone;
+  final String cor;
+  final bool receita;
+  final List<String> partes;
+}
+
+/// As categorias com que o aplicativo comeca. Quem usa renomeia, arquiva e cria as suas.
+const List<CategoriaPadrao> categoriasPadrao = [
+  CategoriaPadrao(
+    'Mercado',
+    'cesta',
+    'verde',
+    partes: ['Feira', 'Padaria', 'Açougue'],
+  ),
+  CategoriaPadrao(
+    'Moradia',
+    'casa',
+    'azul',
+    partes: ['Aluguel', 'Condomínio', 'Luz', 'Água', 'Internet'],
+  ),
+  CategoriaPadrao(
+    'Transporte',
+    'carro',
+    'laranja',
+    partes: ['Combustível', 'Ônibus e metrô', 'Aplicativo'],
+  ),
+  CategoriaPadrao('Comer fora', 'talher', 'vermelho'),
+  CategoriaPadrao('Saúde', 'saude', 'rosa', partes: ['Farmácia', 'Consulta']),
+  CategoriaPadrao('Educação', 'livro', 'roxo'),
+  CategoriaPadrao('Lazer', 'lazer', 'amarelo'),
+  CategoriaPadrao('Compras', 'sacola', 'ciano'),
+  CategoriaPadrao('Assinaturas', 'repetir', 'cinza'),
+  CategoriaPadrao('Outras despesas', 'ponto', 'cinza'),
+  CategoriaPadrao('Salário', 'trabalho', 'verde', receita: true),
+  CategoriaPadrao('Renda extra', 'moeda', 'azul', receita: true),
+  CategoriaPadrao('Outras receitas', 'ponto', 'cinza', receita: true),
+];

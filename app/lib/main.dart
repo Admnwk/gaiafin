@@ -10,22 +10,30 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
 import 'package:path_provider/path_provider.dart';
 
 import 'aplicativo.dart';
-import 'ponte/api.dart' as nucleo;
+import 'cofre.dart';
+import 'nucleo.dart';
 import 'ponte/frb_generated.dart';
+import 'preferencias.dart';
+import 'sessao.dart';
 
-/// O arquivo da biblioteca do nucleo: no Windows fica ao lado do executavel; no Android, dentro do pacote.
+/// O nome do arquivo do nucleo em cada sistema.
 String nomeDaBiblioteca() =>
     Platform.isWindows ? 'fin_ffi.dll' : 'libfin_ffi.so';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await RustLib.init(externalLibrary: ExternalLibrary.open(nomeDaBiblioteca()));
-  runApp(
-    Aplicativo(
-      executarAutoteste: () async {
-        final pasta = await getTemporaryDirectory();
-        return nucleo.autoteste(pasta: pasta.path);
-      },
-    ),
+  final pasta = (await getApplicationSupportDirectory()).path;
+  final temporaria = (await getTemporaryDirectory()).path;
+  final preferencias = Preferencias(
+    ArquivoDePreferencias('$pasta${Platform.pathSeparator}preferencias.json'),
   );
+  await preferencias.carregar();
+  final sessao = Sessao(
+    nucleo: NucleoDaPonte(pasta: pasta, pastaTemporaria: temporaria),
+    cofre: const CofreDoCanal(),
+    preferencias: preferencias,
+  );
+  runApp(Aplicativo(sessao: sessao));
+  await sessao.iniciar();
 }

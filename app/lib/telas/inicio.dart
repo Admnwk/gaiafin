@@ -1,0 +1,632 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+
+import '../formatos.dart';
+import '../nucleo.dart';
+import '../pecas.dart';
+import '../sessao.dart';
+import '../tema.dart';
+import '../textos.dart';
+import 'escolhas.dart';
+import 'lancar.dart';
+
+/// Quantos movimentos a lista pede de cada vez.
+const int movimentosPorPagina = 40;
+
+/// A largura a partir da qual o inicio mostra o resumo ao lado da lista.
+const double larguraDeDoisPaineis = 1000;
+
+enum _Periodo {
+  tudo('Qualquer dia'),
+  esteMes('Este mês'),
+  mesPassado('Mês passado'),
+  seteDias('Últimos 7 dias');
+
+  const _Periodo(this.nome);
+  final String nome;
+}
+
+/// O inicio: quanto ha', o que entrou e saiu no mes e a lista de movimentos, com busca e filtro.
+class TelaInicio extends StatefulWidget {
+  const TelaInicio({super.key, required this.sessao});
+
+  final Sessao sessao;
+
+  @override
+  State<TelaInicio> createState() => _EstadoDoInicio();
+}
+
+class _EstadoDoInicio extends State<TelaInicio> {
+  final _busca = TextEditingController();
+  final _rolagem = ScrollController();
+  Timer? _pausa;
+  List<Movimento> _itens = const [];
+  bool _lendo = false;
+  bool _fim = false;
+  Object? _erro;
+  int _pedido = 0;
+  int _versao = -1;
+
+  SentidoDoMovimento? _sentido;
+  String? _conta;
+  String? _categoria;
+  _Periodo _periodo = .tudo;
+
+  Sessao get _sessao => widget.sessao;
+
+  bool get _filtrando =>
+      _busca.text.trim().isNotEmpty ||
+      _sentido != null ||
+      _conta != null ||
+      _categoria != null ||
+      _periodo != .tudo;
+
+  @override
+  void initState() {
+    super.initState();
+    _sessao.addListener(_aoMudarASessao);
+    _aoMudarASessao();
+  }
+
+  @override
+  void dispose() {
+    _sessao.removeListener(_aoMudarASessao);
+    _pausa?.cancel();
+    _busca.dispose();
+    _rolagem.dispose();
+    super.dispose();
+  }
+
+  void _aoMudarASessao() {
+    if (_sessao.fase != .aberta || _sessao.versao == _versao) return;
+    _versao = _sessao.versao;
+    _ler();
+  }
+
+  (String?, String?) _dias() {
+    final hoje = _sessao.agora();
+    return switch (_periodo) {
+      _Periodo.tudo => (null, null),
+      _Periodo.esteMes => (
+        paraIso(DateTime(hoje.year, hoje.month)),
+        paraIso(DateTime(hoje.year, hoje.month + 1, 0)),
+      ),
+      _Periodo.mesPassado => (
+        paraIso(DateTime(hoje.year, hoje.month - 1)),
+        paraIso(DateTime(hoje.year, hoje.month, 0)),
+      ),
+      _Periodo.seteDias => (
+        paraIso(DateTime(hoje.year, hoje.month, hoje.day - 6)),
+        paraIso(hoje),
+      ),
+    };
+  }
+
+  /// Le a primeira pagina ou, com [mais], a seguinte. Resposta de um pedido antigo e' jogada fora.
+  Future<void> _ler({bool mais = false}) async {
+    if (mais && (_lendo || _fim)) return;
+    final pedido = ++_pedido;
+    final ultimo = mais ? _itens.lastOrNull : null;
+    final (de, ate) = _dias();
+    final texto = _busca.text.trim();
+    setState(() {
+      _lendo = true;
+      _erro = null;
+    });
+    try {
+      final pagina = await _sessao.nucleo.movimentos(
+        _sessao.espaco,
+        FiltroDeMovimentos(
+          de: de,
+          ate: ate,
+          conta: _conta,
+          categoria: _categoria,
+          sentido: _sentido,
+          texto: texto.isEmpty ? null : texto,
+          depoisDaData: ultimo?.data,
+          depoisDoId: ultimo?.id,
+          limite: movimentosPorPagina,
+        ),
+      );
+      if (!mounted || pedido != _pedido) return;
+      setState(() {
+        _itens = mais ? [..._itens, ...pagina] : pagina;
+        _fim = pagina.length < movimentosPorPagina;
+        _lendo = false;
+      });
+    } on Object catch (erro) {
+      if (!mounted || pedido != _pedido) return;
+      setState(() {
+        _lendo = false;
+        _erro = erro;
+        _fim = true;
+      });
+    }
+  }
+
+  void _filtrar(VoidCallback mudanca) {
+    setState(mudanca);
+    if (_rolagem.hasClients) _rolagem.jumpTo(0);
+    _ler();
+  }
+
+  void _aoBuscar(String _) {
+    _pausa?.cancel();
+    _pausa = Timer(const Duration(milliseconds: 250), () => _filtrar(() {}));
+    setState(() {});
+  }
+
+  Future<void> _excluir(Movimento movimento) async {
+    final avisos = ScaffoldMessenger.of(context);
+    setState(() => _itens = _itens.where((m) => m.id != movimento.id).toList());
+    try {
+      await _sessao.nucleo.excluir(
+        movimento.transferencia ? .transferencia : .lancamento,
+        movimento.id,
+      );
+      await _sessao.recarregar();
+      avisarMovimento(avisos, _sessao, .excluido, movimento);
+    } on Object catch (erro) {
+      if (mounted) mostrarFalha(context, erro);
+      await _ler();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, espaco) {
+        final doisPaineis = espaco.maxWidth >= larguraDeDoisPaineis;
+        if (!doisPaineis) {
+          return _lista(context, [
+            Padding(
+              padding: const .fromLTRB(16, 8, 16, 4),
+              child: _Resumo(sessao: _sessao),
+            ),
+          ]);
+        }
+        return Row(
+          crossAxisAlignment: .start,
+          children: [
+            SizedBox(
+              width: 360,
+              child: ListView(
+                padding: const .fromLTRB(24, 16, 8, 24),
+                children: [
+                  _Resumo(sessao: _sessao),
+                  const SizedBox(height: 16),
+                  _ContasDoResumo(sessao: _sessao),
+                ],
+              ),
+            ),
+            Expanded(child: _lista(context, const [SizedBox(height: 8)])),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _lista(BuildContext context, List<Widget> antes) {
+    final tema = Theme.of(context);
+    final hoje = _sessao.agora();
+    final linhas = <Widget>[
+      ...antes,
+      Padding(
+        padding: const .fromLTRB(16, 8, 16, 0),
+        child: TextField(
+          key: const Key('busca'),
+          controller: _busca,
+          textInputAction: .search,
+          decoration: InputDecoration(
+            hintText: 'Buscar por descrição, categoria ou conta',
+            prefixIcon: const Icon(Icons.search),
+            suffixIcon: _busca.text.isEmpty
+                ? null
+                : IconButton(
+                    tooltip: 'Limpar a busca',
+                    icon: const Icon(Icons.close),
+                    onPressed: () {
+                      _busca.clear();
+                      _filtrar(() {});
+                    },
+                  ),
+          ),
+          onChanged: _aoBuscar,
+        ),
+      ),
+      _fichas(context),
+    ];
+    String? dia;
+    for (final movimento in _itens) {
+      if (movimento.data != dia) {
+        dia = movimento.data;
+        linhas.add(
+          Padding(
+            padding: const .fromLTRB(20, 16, 20, 4),
+            child: Text(
+              diaDaLista(movimento.data, hoje),
+              style: tema.textTheme.labelLarge?.copyWith(
+                color: tema.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+        );
+      }
+      linhas.add(
+        _Linha(
+          key: ValueKey(movimento.id),
+          sessao: _sessao,
+          movimento: movimento,
+          aoTocar: () => abrirLancar(context, _sessao, movimento: movimento),
+          aoExcluir: () => _excluir(movimento),
+        ),
+      );
+    }
+    if (_erro != null) {
+      linhas.add(
+        _Recado(icone: Icons.error_outline, texto: textoDaFalha(_erro!)),
+      );
+    } else if (_itens.isEmpty && !_lendo) {
+      linhas.add(
+        _filtrando
+            ? const _Recado(
+                icone: Icons.search_off,
+                texto: 'Nada encontrado com essa busca.',
+              )
+            : const _Recado(
+                icone: Icons.receipt_long_outlined,
+                texto: 'Nenhum lançamento ainda.\nToque em Lançar para anotar o primeiro.',
+              ),
+      );
+    }
+    return NotificationListener<ScrollNotification>(
+      onNotification: (aviso) {
+        if (aviso.metrics.extentAfter < 400) _ler(mais: true);
+        return false;
+      },
+      child: ListView.builder(
+        controller: _rolagem,
+        padding: const .only(bottom: 96),
+        itemCount: linhas.length + 1,
+        itemBuilder: (context, i) {
+          if (i < linhas.length) return linhas[i];
+          return SizedBox(
+            height: 56,
+            child: Center(
+              child: _lendo
+                  ? const SizedBox(
+                      width: 22,
+                      height: 22,
+                      child: CircularProgressIndicator(strokeWidth: 3),
+                    )
+                  : null,
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _fichas(BuildContext context) {
+    Widget sentido(String nome, SentidoDoMovimento valor) => Padding(
+      padding: const .only(right: 8),
+      child: FilterChip(
+        key: Key('filtro_${valor.name}'),
+        label: Text(nome),
+        selected: _sentido == valor,
+        onSelected: (marcou) =>
+            _filtrar(() => _sentido = marcou ? valor : null),
+      ),
+    );
+    Widget escolha({
+      required String chave,
+      required String nome,
+      required String? escolhido,
+      required Future<void> Function() aoAbrir,
+      required VoidCallback aoLimpar,
+    }) => Padding(
+      padding: const .only(right: 8),
+      child: InputChip(
+        key: Key(chave),
+        label: Text(escolhido ?? nome),
+        selected: escolhido != null,
+        showCheckmark: false,
+        onPressed: aoAbrir,
+        onDeleted: escolhido == null ? null : aoLimpar,
+        deleteButtonTooltipMessage: 'Tirar o filtro',
+      ),
+    );
+    return SizedBox(
+      height: 56,
+      child: ListView(
+        scrollDirection: .horizontal,
+        padding: const .symmetric(horizontal: 16, vertical: 8),
+        children: [
+          sentido('Entradas', .entrada),
+          sentido('Saídas', .saida),
+          sentido('Transferências', .transferencia),
+          escolha(
+            chave: 'filtro_conta',
+            nome: 'Conta',
+            escolhido: _sessao.conta(_conta)?.dados.nome,
+            aoAbrir: () async {
+              final id = await escolherConta(context, _sessao);
+              if (id != null) _filtrar(() => _conta = id);
+            },
+            aoLimpar: () => _filtrar(() => _conta = null),
+          ),
+          escolha(
+            chave: 'filtro_categoria',
+            nome: 'Categoria',
+            escolhido: _sessao.categoria(_categoria)?.dados.nome,
+            aoAbrir: () async {
+              final id = await escolherCategoria(context, _sessao);
+              if (id != null) _filtrar(() => _categoria = id);
+            },
+            aoLimpar: () => _filtrar(() => _categoria = null),
+          ),
+          escolha(
+            chave: 'filtro_periodo',
+            nome: 'Período',
+            escolhido: _periodo == .tudo ? null : _periodo.nome,
+            aoAbrir: () async {
+              final i = await escolherOpcao(context, 'Período', [
+                for (final p in _Periodo.values) p.nome,
+              ]);
+              if (i != null) _filtrar(() => _periodo = _Periodo.values[i]);
+            },
+            aoLimpar: () => _filtrar(() => _periodo = .tudo),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// O cartao do alto: o saldo de todas as contas e o que entrou e saiu no mes.
+class _Resumo extends StatelessWidget {
+  const _Resumo({required this.sessao});
+
+  final Sessao sessao;
+
+  @override
+  Widget build(BuildContext context) {
+    final tema = Theme.of(context);
+    final aparencia = Aparencia.de(context);
+    final oculto = sessao.preferencias.ocultarValores;
+    final totais = sessao.totaisDoMes;
+    final suave = tema.textTheme.bodySmall?.copyWith(
+      color: tema.colorScheme.onSurfaceVariant,
+    );
+    Widget parte(String nome, int centavos, Color cor, IconData icone) =>
+        Expanded(
+          child: Row(
+            children: [
+              Icon(icone, size: 18, color: cor),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: .start,
+                  children: [
+                    Text(nome, style: suave),
+                    FittedBox(
+                      fit: .scaleDown,
+                      alignment: .centerLeft,
+                      child: Valor(
+                        centavos,
+                        oculto: oculto,
+                        estilo: tema.textTheme.titleMedium,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+    return Card(
+      child: Padding(
+        padding: const .fromLTRB(20, 16, 12, 18),
+        child: Column(
+          crossAxisAlignment: .start,
+          children: [
+            Row(
+              children: [
+                Expanded(child: Text('Saldo de todas as contas', style: suave)),
+                IconButton(
+                  key: const Key('olho'),
+                  tooltip: oculto
+                      ? 'Mostrar os valores'
+                      : 'Esconder os valores',
+                  icon: Icon(
+                    oculto
+                        ? Icons.visibility_off_outlined
+                        : Icons.visibility_outlined,
+                  ),
+                  onPressed: () => sessao.preferencias.ocultar(!oculto),
+                ),
+              ],
+            ),
+            FittedBox(
+              fit: .scaleDown,
+              alignment: .centerLeft,
+              child: Valor(
+                sessao.posicao?.total ?? 0,
+                key: const Key('saldo'),
+                oculto: oculto,
+                estilo: tema.textTheme.displaySmall,
+              ),
+            ),
+            const SizedBox(height: 14),
+            Text('Em ${mesPorExtenso(sessao.agora())}', style: suave),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                parte(
+                  'Entrou',
+                  totais?.entradas ?? 0,
+                  aparencia.entrada,
+                  Icons.south_west,
+                ),
+                const SizedBox(width: 12),
+                parte(
+                  'Saiu',
+                  (totais?.saidas ?? 0).abs(),
+                  aparencia.saida,
+                  Icons.north_east,
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// No desenho de dois paineis: as contas em uso com o saldo de cada uma.
+class _ContasDoResumo extends StatelessWidget {
+  const _ContasDoResumo({required this.sessao});
+
+  final Sessao sessao;
+
+  @override
+  Widget build(BuildContext context) {
+    final tema = Theme.of(context);
+    final saldos = sessao.posicao?.contas ?? const <SaldoDaConta>[];
+    return Card(
+      child: Padding(
+        padding: const .symmetric(vertical: 12),
+        child: Column(
+          crossAxisAlignment: .start,
+          children: [
+            Padding(
+              padding: const .fromLTRB(20, 4, 20, 4),
+              child: Text('Contas', style: tema.textTheme.titleMedium),
+            ),
+            for (final saldo in saldos)
+              if (!saldo.conta.dados.arquivada)
+                ListTile(
+                  dense: true,
+                  contentPadding: const .symmetric(horizontal: 20),
+                  leading: Marca(
+                    cor: saldo.conta.dados.cor,
+                    icone: saldo.conta.dados.icone,
+                    tamanho: 32,
+                  ),
+                  title: Text(saldo.conta.dados.nome),
+                  trailing: Valor(
+                    saldo.saldo,
+                    oculto: sessao.preferencias.ocultarValores,
+                    estilo: tema.textTheme.bodyLarge,
+                  ),
+                ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Linha extends StatelessWidget {
+  const _Linha({
+    super.key,
+    required this.sessao,
+    required this.movimento,
+    required this.aoTocar,
+    required this.aoExcluir,
+  });
+
+  final Sessao sessao;
+  final Movimento movimento;
+  final VoidCallback aoTocar;
+  final VoidCallback aoExcluir;
+
+  @override
+  Widget build(BuildContext context) {
+    final tema = Theme.of(context);
+    final categoria = sessao.categoria(movimento.categoria);
+    final conta = sessao.conta(movimento.conta)?.dados.nome ?? '';
+    final destino = sessao.conta(movimento.destino)?.dados.nome ?? '';
+    final String titulo;
+    final String detalhe;
+    if (movimento.transferencia) {
+      titulo = movimento.descricao.isEmpty
+          ? 'Transferência'
+          : movimento.descricao;
+      detalhe = '$conta → $destino';
+    } else {
+      final nome = categoria?.dados.nome;
+      titulo = movimento.descricao.isNotEmpty
+          ? movimento.descricao
+          : (nome ?? 'Sem descrição');
+      detalhe = [
+        if (nome != null && movimento.descricao.isNotEmpty) nome,
+        conta,
+      ].join(' · ');
+    }
+    return Dismissible(
+      key: ValueKey('arrastar_${movimento.id}'),
+      direction: .endToStart,
+      background: Container(
+        color: tema.colorScheme.errorContainer,
+        alignment: .centerRight,
+        padding: const .symmetric(horizontal: 24),
+        child: Icon(
+          Icons.delete_outline,
+          color: tema.colorScheme.onErrorContainer,
+        ),
+      ),
+      onDismissed: (_) => aoExcluir(),
+      child: ListTile(
+        contentPadding: const .symmetric(horizontal: 20),
+        leading: movimento.transferencia
+            ? const Marca(cor: 'cinza', dado: Icons.swap_horiz)
+            : Marca(cor: categoria?.dados.cor, icone: categoria?.dados.icone),
+        title: Text(titulo, maxLines: 1, overflow: .ellipsis),
+        subtitle: Text(detalhe, maxLines: 1, overflow: .ellipsis),
+        trailing: Valor(
+          movimento.valor,
+          oculto: sessao.preferencias.ocultarValores,
+          comCor: !movimento.transferencia,
+          comMais: !movimento.transferencia,
+          estilo: tema.textTheme.titleMedium,
+        ),
+        onTap: aoTocar,
+      ),
+    );
+  }
+}
+
+class _Recado extends StatelessWidget {
+  const _Recado({required this.icone, required this.texto});
+
+  final IconData icone;
+  final String texto;
+
+  @override
+  Widget build(BuildContext context) {
+    final tema = Theme.of(context);
+    return Padding(
+      padding: const .fromLTRB(32, 48, 32, 16),
+      child: Column(
+        children: [
+          Icon(icone, size: 48, color: tema.colorScheme.outline),
+          const SizedBox(height: 12),
+          Text(
+            texto,
+            textAlign: .center,
+            style: tema.textTheme.bodyLarge?.copyWith(
+              color: tema.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

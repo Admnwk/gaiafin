@@ -1,0 +1,147 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import 'package:material_ui/material_ui.dart';
+
+import '../pecas.dart';
+import '../sessao.dart';
+import 'ajustes.dart';
+import 'categorias.dart';
+import 'contas.dart';
+import 'inicio.dart';
+import 'lancar.dart';
+
+const List<(String, IconData, IconData)> _destinos = [
+  ('Início', Icons.home_outlined, Icons.home),
+  (
+    'Contas',
+    Icons.account_balance_wallet_outlined,
+    Icons.account_balance_wallet,
+  ),
+  ('Categorias', Icons.label_outline, Icons.label),
+  ('Ajustes', Icons.settings_outlined, Icons.settings),
+];
+
+/// A moldura do aplicativo aberto: os quatro destinos, o botao de lancar e, nos dados de exemplo, a faixa que
+/// avisa. No bolso os destinos ficam embaixo; na janela larga, num trilho ao lado.
+class Casca extends StatefulWidget {
+  const Casca({super.key, required this.sessao});
+
+  final Sessao sessao;
+
+  @override
+  State<Casca> createState() => _EstadoDaCasca();
+}
+
+class _EstadoDaCasca extends State<Casca> {
+  int _destino = 0;
+
+  Sessao get _sessao => widget.sessao;
+
+  @override
+  Widget build(BuildContext context) {
+    final tema = Theme.of(context);
+    final larga = MediaQuery.sizeOf(context).width >= larguraDeJanela;
+    final lancar = FloatingActionButton.extended(
+      key: const Key('lancar'),
+      onPressed: () => abrirLancar(context, _sessao),
+      icon: const Icon(Icons.add),
+      label: const Text('Lançar'),
+    );
+    final corpo = Column(
+      children: [
+        if (_sessao.demonstracao)
+          Material(
+            color: tema.colorScheme.tertiaryContainer,
+            child: Padding(
+              padding: const .fromLTRB(16, 6, 8, 6),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.science_outlined,
+                    size: 20,
+                    color: tema.colorScheme.onTertiaryContainer,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      'Dados de exemplo. Nada aqui é seu, e nada fica gravado.',
+                      key: const Key('faixa_de_exemplo'),
+                      style: tema.textTheme.bodyMedium?.copyWith(
+                        color: tema.colorScheme.onTertiaryContainer,
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    key: const Key('sair_da_faixa'),
+                    onPressed: _sessao.bloquear,
+                    child: const Text('Sair'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        Expanded(
+          child: IndexedStack(
+            index: _destino,
+            children: [
+              TelaInicio(sessao: _sessao),
+              TelaContas(sessao: _sessao),
+              TelaCategorias(sessao: _sessao),
+              TelaAjustes(sessao: _sessao),
+            ],
+          ),
+        ),
+      ],
+    );
+    if (larga) {
+      return Scaffold(
+        body: SafeArea(
+          child: Row(
+            children: [
+              NavigationRail(
+                extended: MediaQuery.sizeOf(context).width >= 1200,
+                labelType: MediaQuery.sizeOf(context).width >= 1200
+                    ? .none
+                    : .all,
+                leading: Padding(
+                  padding: const .symmetric(vertical: 12),
+                  child: lancar,
+                ),
+                selectedIndex: _destino,
+                onDestinationSelected: (i) => setState(() => _destino = i),
+                destinations: [
+                  for (final (nome, icone, cheio) in _destinos)
+                    NavigationRailDestination(
+                      icon: Icon(icone),
+                      selectedIcon: Icon(cheio),
+                      label: Text(nome),
+                    ),
+                ],
+              ),
+              const VerticalDivider(width: 1),
+              Expanded(child: corpo),
+            ],
+          ),
+        ),
+      );
+    }
+    return Scaffold(
+      body: SafeArea(bottom: false, child: corpo),
+      floatingActionButton: _destino < 2 ? lancar : null,
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _destino,
+        onDestinationSelected: (i) => setState(() => _destino = i),
+        destinations: [
+          for (final (nome, icone, cheio) in _destinos)
+            NavigationDestination(
+              icon: Icon(icone),
+              selectedIcon: Icon(cheio),
+              label: nome,
+            ),
+        ],
+      ),
+    );
+  }
+}
