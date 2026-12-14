@@ -931,3 +931,24 @@ fn campo_que_o_programa_nao_conhece_e_ignorado_e_valor_ruim_e_recusado() {
         assert!(serde_json::from_str::<Mudanca>(ruim).is_err(), "{ruim}");
     }
 }
+
+#[test]
+fn cada_recusa_tem_o_seu_codigo() {
+    let codigos = [
+        (Invalido::Dinheiro, "valor.ilegivel"),
+        (Invalido::Estouro, "valor.estouro"),
+        (Invalido::Divisor, "valor.divisor"),
+        (Invalido::Data, "data.invalida"),
+        (Invalido::Id, "id.invalido"),
+        (Invalido::Texto, "texto.invalido"),
+        (Invalido::Incompleto, "registro.incompleto"),
+        (Invalido::ValorZero, "lancamento.valor_zero"),
+        (Invalido::ValorNaoPositivo, "transferencia.valor"),
+        (Invalido::ForaDoLimite, "valor.fora_do_limite"),
+        (Invalido::MesmaConta, "transferencia.mesma_conta"),
+    ];
+    for (recusa, codigo) in codigos {
+        assert_eq!(recusa.codigo(), codigo);
+        assert!(!recusa.to_string().is_empty());
+    }
+}

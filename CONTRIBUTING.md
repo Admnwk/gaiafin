@@ -14,7 +14,11 @@ higiene barra.
 Os testes não dependem de rede. Rode só o que a mudança toca:
 
 ```
+cargo test -p fin-tipos                    # dinheiro, data, identificador, relogio e as regras de cada registro
 cargo test -p fin-core --test banco        # o banco cifrado: o que abre, o que e' recusado, o que fica no disco
+cargo test -p fin-core --test registros    # criar, alterar, excluir e restaurar
+cargo test -p fin-core --test operacoes    # o registro de operacoes e o banco refeito em outro aparelho
+cargo test -p fin-core --test consultas    # listas, saldo e totais
 cargo test -p fin-core --test higiene      # o que nao pode entrar no repositorio
 cargo test -p fin-ffi --test ffi_smoke     # a ponte chamada como o aplicativo chama
 cd app && flutter test test/tela_autoteste_test.dart
