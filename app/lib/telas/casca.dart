@@ -43,6 +43,8 @@ class _EstadoDaCasca extends State<Casca> {
   Widget build(BuildContext context) {
     final tema = Theme.of(context);
     final larga = MediaQuery.sizeOf(context).width >= larguraDeJanela;
+    // com o teclado do sistema aberto o botao flutuaria por cima da lista, tapando valor
+    final comTeclado = MediaQuery.viewInsetsOf(context).bottom > 0;
     final lancar = FloatingActionButton.extended(
       key: const Key('lancar'),
       onPressed: () => abrirLancar(context, _sessao),
@@ -167,7 +169,7 @@ class _EstadoDaCasca extends State<Casca> {
     }
     return Scaffold(
       body: SafeArea(bottom: false, child: corpo),
-      floatingActionButton: _destino < 2 ? lancar : null,
+      floatingActionButton: _destino < 2 && !comTeclado ? lancar : null,
       bottomNavigationBar: NavigationBar(
         selectedIndex: _destino,
         onDestinationSelected: (i) => setState(() => _destino = i),

@@ -584,6 +584,23 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets(
+    'com o teclado do sistema aberto o botao de lancar sai da frente',
+    (tester) async {
+      await montar(tester, comBanco: true);
+      await digitar(tester, pin);
+      expect(find.byKey(const Key('lancar')), findsOneWidget);
+
+      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('lancar')), findsNothing);
+
+      tester.view.viewInsets = FakeViewPadding.zero;
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('lancar')), findsOneWidget);
+    },
+  );
+
   testWidgets('bolso estreito: nada estoura nas telas principais', (
     tester,
   ) async {
