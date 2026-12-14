@@ -1,0 +1,30 @@
+[workspace]
+resolver = "2"
+members = ["crates/fin-core", "crates/fin-ffi"]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2021"
+rust-version = "1.89"
+license = "MPL-2.0"
+authors = ["Os autores do gaiafin"]
+repository = "https://github.com/Admnwk/gaiafin"
+
+# Versoes num lugar so'.
+[workspace.dependencies]
+getrandom = "0.4.3"
+# O SQLite e' o SQLCipher: o arquivo do banco inteiro fica cifrado. O OpenSSL vem embutido (sem ele o build pede um
+# OpenSSL instalado); para apontar um ja' compilado, defina OPENSSL_NO_VENDOR=1 e as variaveis OPENSSL_* do alvo.
+rusqlite = { version = "0.44.0", default-features = false, features = ["bundled-sqlcipher-vendored-openssl"] }
+thiserror = "2.0.21"
+zeroize = "1.9.2"
+fin-core = { path = "crates/fin-core" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+unreachable_pub = "warn"
+
+[workspace.lints.clippy]
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"

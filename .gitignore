@@ -1,0 +1,10 @@
+/target
+*.pfx
+*.p12
+*.pem
+*.key
+*.jks
+*.keystore
+.env
+# a biblioteca do nucleo compilada para o aplicativo (sai do cargo, nao entra no repositorio)
+/app/android/app/src/main/jniLibs/

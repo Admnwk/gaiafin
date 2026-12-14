@@ -1,0 +1,17 @@
+# Gera a ponte entre o aplicativo e o nucleo:  flutter_rust_bridge_codegen generate
+# (a mesma versao do crate `flutter_rust_bridge` de crates/fin-ffi/Cargo.toml).
+rust_input: crate::api
+rust_root: crates/fin-ffi
+dart_output: app/lib/ponte
+dart_root: app
+web: false
+rust_preamble: |
+  // This Source Code Form is subject to the terms of the Mozilla Public
+  // License, v. 2.0. If a copy of the MPL was not distributed with this
+  // file, You can obtain one at https://mozilla.org/MPL/2.0/.
+dart_preamble: |
+  // This Source Code Form is subject to the terms of the Mozilla Public
+  // License, v. 2.0. If a copy of the MPL was not distributed with this
+  // file, You can obtain one at https://mozilla.org/MPL/2.0/.
+# o modulo gerado ja' esta' declarado em crates/fin-ffi/src/lib.rs
+add_mod_to_lib: false

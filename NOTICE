@@ -1,0 +1,5 @@
+gaiafin
+Copyright (c) Os autores do gaiafin. Licença: Mozilla Public License 2.0 (arquivo LICENSE).
+
+As bibliotecas Rust usadas pelo projeto têm licenças próprias, conferidas pelo `cargo deny` (veja deny.toml).
+Os pacotes do aplicativo (app/pubspec.yaml) têm licenças próprias, mostradas na tela de licenças do aplicativo.
