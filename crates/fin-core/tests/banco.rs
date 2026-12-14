@@ -124,6 +124,15 @@ fn chave_sorteada_nunca_repete_e_nao_aparece_no_debug() {
 }
 
 #[test]
+fn a_chave_exposta_e_a_mesma_que_entrou() {
+    let mut bytes = [0u8; 32];
+    for (i, b) in bytes.iter_mut().enumerate() {
+        *b = u8::try_from(i).expect("cabe") + 3;
+    }
+    assert_eq!(*Chave::de_bytes(bytes).expor(), bytes);
+}
+
+#[test]
 fn o_erro_do_banco_nao_leva_o_caminho() {
     let pasta = pasta();
     // uma pasta no lugar do arquivo: o banco nao consegue abrir
