@@ -7,14 +7,16 @@
 use fin_core::banco::{Banco, Chave};
 use fin_core::tipos::{CamposConta, CamposLancamento, Dinheiro, Mudanca};
 use fin_ffi::api::{
-    abrir_com_chave, abrir_com_segredo, abrir_demonstracao, autoteste, categorias,
-    chave_para_o_aparelho, completar_palavra, contas, criar_espaco, criar_guarda, espacos,
-    estado_da_sessao, excluir, fechar, habitos, interpretar, movimentos, nova_frase, posicao,
-    recuperar_com_frase, restaurar, salvar_categoria, salvar_conta, salvar_lancamento,
-    salvar_transferencia, segredo_aceito, situacao_da_guarda, totais, trocar_segredo,
-    DadosDaCategoria, DadosDaConta, DadosDaTransferencia, DadosDoLancamento, EstadoDaSessao, Falha,
-    FiltroDeMovimentos, NaturezaDaCategoria, SentidoDoMovimento, SituacaoDaGuarda, TipoDeConta,
-    TipoDeEspaco, TipoDeRegistro, TipoDeSegredo,
+    abrir_com_chave, abrir_com_segredo, abrir_demonstracao, autoteste, cartao, categorias,
+    chave_para_o_aparelho, completar_palavra, confirmar, contas, contas_fixas, criar_espaco,
+    criar_guarda, espacos, estado_da_sessao, excluir, excluir_compra, fechar, habitos, interpretar,
+    lancamentos_da_fatura, movimentos, nova_frase, parcelar, posicao, previstas, projecao, pular,
+    recuperar_com_frase, restaurar, salvar_categoria, salvar_conta, salvar_conta_fixa,
+    salvar_lancamento, salvar_transferencia, segredo_aceito, situacao_da_guarda,
+    sugestoes_de_fixas, totais, trocar_segredo, AjusteDaPrevista, DadosDaCategoria, DadosDaConta,
+    DadosDaContaFixa, DadosDaTransferencia, DadosDoLancamento, EstadoDaSessao, Falha,
+    FiltroDeMovimentos, Frequencia, NaturezaDaCategoria, SentidoDoMovimento, SituacaoDaFatura,
+    SituacaoDaGuarda, TipoDeConta, TipoDeEspaco, TipoDeRegistro, TipoDeSegredo,
 };
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -1085,4 +1087,323 @@ fn alterar_grava_so_o_que_mudou_e_nada_quando_nada_mudou() {
             ..Default::default()
         })
     );
+}
+
+// ---------------------------------------------------------------- o cartao e o futuro
+
+#[test]
+fn o_cartao_e_a_compra_parcelada_pela_ponte() {
+    let b = bancada();
+    criar_guarda(b.pasta(), PIN.to_string(), TipoDeSegredo::Pin).expect("criar");
+    let casa = criar_espaco("Casa".to_string(), TipoDeEspaco::Pessoal)
+        .expect("espaco")
+        .id;
+    let carteira = salvar_conta(
+        casa.clone(),
+        None,
+        conta_de("Carteira", TipoDeConta::Dinheiro, 100_000),
+    )
+    .expect("conta");
+    let dados_do_cartao = DadosDaConta {
+        dia_fechamento: Some(3),
+        dia_vencimento: Some(10),
+        limite: Some(500_000),
+        conta_pagamento: Some(carteira.id.clone()),
+        ..conta_de("Visa", TipoDeConta::Cartao, 0)
+    };
+    let visa = salvar_conta(casa.clone(), None, dados_do_cartao.clone()).expect("cartao");
+    assert_eq!(visa.dados, dados_do_cartao);
+
+    // limite em conta que nao e' cartao, e conta que nao e' cartao pedindo fatura
+    let corrente_com_limite = DadosDaConta {
+        limite: Some(1),
+        ..conta_de("Banco", TipoDeConta::Corrente, 0)
+    };
+    assert_eq!(
+        codigo(salvar_conta(casa.clone(), None, corrente_com_limite)),
+        "cartao.campos"
+    );
+    assert_eq!(
+        codigo(cartao(carteira.id.clone(), "2026-12-14".to_string())),
+        "cartao.fatura"
+    );
+
+    // 300,00 em 3x no dia 14/12, depois do fechamento do dia 3: a primeira parcela vence em 10/01
+    let compra = lancamento_de(&visa.id, None, -30_000, "2026-12-14", "Fone");
+    assert_eq!(
+        codigo(parcelar(casa.clone(), compra.clone(), 1)),
+        "lancamento.parcela"
+    );
+    let parcelas = parcelar(casa.clone(), compra, 3).expect("parcelar");
+    let grupo = parcelas[0].grupo.clone().expect("grupo");
+    assert_eq!(
+        parcelas
+            .iter()
+            .map(|p| (
+                p.data.as_str(),
+                p.valor,
+                p.fatura.as_deref(),
+                p.parcela,
+                p.parcelas
+            ))
+            .collect::<Vec<_>>(),
+        [
+            ("2026-12-14", -10_000, Some("2027-01"), Some(1), Some(3)),
+            ("2027-01-14", -10_000, Some("2027-02"), Some(2), Some(3)),
+            ("2027-02-14", -10_000, Some("2027-03"), Some(3), Some(3)),
+        ]
+    );
+    assert!(parcelas.iter().all(|p| p.grupo.as_deref() == Some(&*grupo)));
+
+    let hoje = cartao(visa.id.clone(), "2026-12-14".to_string()).expect("cartao");
+    assert_eq!(hoje.conta, visa);
+    assert_eq!((hoje.dia_fechamento, hoje.dia_vencimento), (3, 10));
+    assert_eq!(hoje.disponivel, Some(470_000));
+    assert_eq!(
+        hoje.faturas
+            .iter()
+            .map(|f| (f.mes.as_str(), f.valor, f.restante, f.situacao))
+            .collect::<Vec<_>>(),
+        [
+            ("2027-01", 10_000, 10_000, SituacaoDaFatura::Aberta),
+            ("2027-02", 10_000, 10_000, SituacaoDaFatura::Aberta),
+            ("2027-03", 10_000, 10_000, SituacaoDaFatura::Aberta),
+        ]
+    );
+    assert_eq!(
+        (
+            hoje.faturas[0].fechamento.as_str(),
+            hoje.faturas[0].vencimento.as_str()
+        ),
+        ("2027-01-03", "2027-01-10")
+    );
+    let de_fevereiro =
+        lancamentos_da_fatura(visa.id.clone(), "2027-02".to_string()).expect("fatura");
+    assert_eq!(
+        de_fevereiro.iter().map(|m| &m.id).collect::<Vec<_>>(),
+        [&parcelas[1].id]
+    );
+
+    // pagar a de janeiro: transferencia para o cartao; depois do fechamento ela fica paga
+    salvar_transferencia(
+        casa.clone(),
+        None,
+        DadosDaTransferencia {
+            origem: carteira.id.clone(),
+            destino: visa.id.clone(),
+            valor: 10_000,
+            data: "2026-12-20".to_string(),
+            descricao: "Fatura de janeiro".to_string(),
+        },
+    )
+    .expect("pagar");
+    let em_janeiro = cartao(visa.id.clone(), "2027-01-05".to_string()).expect("cartao");
+    let janeiro = &em_janeiro.faturas[0];
+    assert_eq!(
+        (janeiro.pago, janeiro.restante, janeiro.situacao),
+        (10_000, 0, SituacaoDaFatura::Paga)
+    );
+    let depois_do_vencimento = cartao(visa.id.clone(), "2027-02-11".to_string()).expect("cartao");
+    let fevereiro = depois_do_vencimento
+        .faturas
+        .iter()
+        .find(|f| f.mes == "2027-02")
+        .expect("fevereiro");
+    assert_eq!(fevereiro.situacao, SituacaoDaFatura::Vencida);
+
+    // excluir a compra tira as 3, uma vez so'; restaurar traz cada uma
+    let excluidas = excluir_compra(grupo.clone()).expect("excluir");
+    assert_eq!(excluidas.len(), 3);
+    assert_eq!(
+        lancamentos_da_fatura(visa.id.clone(), "2027-02".to_string()),
+        Ok(vec![])
+    );
+    assert_eq!(codigo(excluir_compra(grupo)), "registro.nao_encontrado");
+    for id in excluidas {
+        restaurar(TipoDeRegistro::Lancamento, id).expect("restaurar");
+    }
+    assert_eq!(
+        lancamentos_da_fatura(visa.id, "2027-02".to_string()).map(|l| l.len()),
+        Ok(1)
+    );
+}
+
+#[test]
+fn fixas_previstas_e_projecao_pela_ponte() {
+    let b = bancada();
+    criar_guarda(b.pasta(), PIN.to_string(), TipoDeSegredo::Pin).expect("criar");
+    let casa = criar_espaco("Casa".to_string(), TipoDeEspaco::Pessoal)
+        .expect("espaco")
+        .id;
+    let carteira = salvar_conta(
+        casa.clone(),
+        None,
+        conta_de("Carteira", TipoDeConta::Dinheiro, 200_000),
+    )
+    .expect("conta");
+
+    // dia 31 cai no ultimo dia do mes que nao tem 31
+    let aluguel = DadosDaContaFixa {
+        conta: carteira.id.clone(),
+        categoria: None,
+        valor: -150_000,
+        descricao: "Aluguel".to_string(),
+        frequencia: Frequencia::Mensal,
+        intervalo: 1,
+        dia: Some(31),
+        inicio: "2027-01-31".to_string(),
+        fim: None,
+    };
+    assert_eq!(
+        codigo(salvar_conta_fixa(
+            casa.clone(),
+            None,
+            DadosDaContaFixa {
+                intervalo: 0,
+                ..aluguel.clone()
+            }
+        )),
+        "recorrencia.regra"
+    );
+    let fixa = salvar_conta_fixa(casa.clone(), None, aluguel.clone()).expect("fixa");
+    assert_eq!(fixa.dados, aluguel);
+    assert_eq!(contas_fixas(casa.clone()), Ok(vec![fixa.clone()]));
+
+    let ate_marco = || {
+        previstas(
+            casa.clone(),
+            "2027-01-01".to_string(),
+            "2027-03-31".to_string(),
+            "2027-02-15".to_string(),
+        )
+        .expect("previstas")
+        .into_iter()
+        .map(|p| (p.competencia, p.data, p.atrasada))
+        .collect::<Vec<_>>()
+    };
+    let par = |c: &str, d: &str, a: bool| (c.to_string(), d.to_string(), a);
+    assert_eq!(
+        ate_marco(),
+        [
+            par("2027-01", "2027-01-31", true),
+            par("2027-02", "2027-02-28", false),
+            par("2027-03", "2027-03-31", false),
+        ]
+    );
+
+    // confirmar com o valor de verdade; a mesma competencia nao entra 2 vezes
+    let pago = confirmar(
+        fixa.id.clone(),
+        "2027-01".to_string(),
+        AjusteDaPrevista {
+            valor: Some(-155_000),
+            data: None,
+            conta: None,
+        },
+    )
+    .expect("confirmar");
+    assert_eq!(
+        (pago.valor, pago.data.as_str(), pago.recorrencia.as_deref()),
+        (-155_000, "2027-01-31", Some(&*fixa.id))
+    );
+    let sem_ajuste = || AjusteDaPrevista {
+        valor: None,
+        data: None,
+        conta: None,
+    };
+    assert_eq!(
+        codigo(confirmar(
+            fixa.id.clone(),
+            "2027-01".to_string(),
+            sem_ajuste()
+        )),
+        "recorrencia.ja_resolvida"
+    );
+    assert_eq!(
+        codigo(confirmar(
+            fixa.id.clone(),
+            "2027-01-15".to_string(),
+            sem_ajuste()
+        )),
+        "recorrencia.competencia"
+    );
+
+    // pular tira das previstas; excluir o pulo traz de volta
+    let pulo = pular(fixa.id.clone(), "2027-02".to_string()).expect("pular");
+    assert_eq!(ate_marco(), [par("2027-03", "2027-03-31", false)]);
+    excluir(TipoDeRegistro::Pulo, pulo).expect("desfazer o pulo");
+    assert_eq!(
+        ate_marco(),
+        [
+            par("2027-02", "2027-02-28", false),
+            par("2027-03", "2027-03-31", false),
+        ]
+    );
+
+    // 2.000,00 - 1.550,00 = 450,00 hoje; o aluguel de fevereiro e o de marco saem no dia
+    let dias = projecao(
+        casa.clone(),
+        "2027-02-15".to_string(),
+        "2027-03-31".to_string(),
+    )
+    .expect("projecao");
+    assert_eq!(dias.len(), 45);
+    assert_eq!(
+        (dias[0].data.as_str(), dias[0].saldo),
+        ("2027-02-15", 45_000)
+    );
+    let fim_de_fevereiro = dias.iter().find(|d| d.data == "2027-02-28").expect("dia");
+    assert_eq!(
+        (fim_de_fevereiro.saidas, fim_de_fevereiro.saldo),
+        (-150_000, -105_000)
+    );
+    assert_eq!(dias.last().map(|d| d.saldo), Some(-255_000));
+    assert_eq!(
+        projecao(
+            casa.clone(),
+            "2027-02-15".to_string(),
+            "2027-02-14".to_string()
+        ),
+        Ok(vec![])
+    );
+
+    // o mesmo gasto em 3 dos ultimos 4 meses vira sugestao, ate' ter conta fixa
+    for data in ["2026-10-10", "2026-11-10", "2026-12-10"] {
+        salvar_lancamento(
+            casa.clone(),
+            None,
+            lancamento_de(&carteira.id, None, -9_990, data, "Internet"),
+        )
+        .expect("lancar");
+    }
+    let sugestoes = sugestoes_de_fixas(casa.clone(), "2026-12-20".to_string()).expect("sugestoes");
+    let internet = sugestoes
+        .iter()
+        .find(|s| s.descricao == "Internet")
+        .expect("sugerida");
+    assert_eq!(
+        (
+            internet.conta.as_str(),
+            internet.valor,
+            internet.dia,
+            internet.meses
+        ),
+        (&*carteira.id, -9_990, 10, 3)
+    );
+    salvar_conta_fixa(
+        casa.clone(),
+        None,
+        DadosDaContaFixa {
+            valor: -9_990,
+            descricao: "Internet".to_string(),
+            dia: Some(10),
+            inicio: "2027-01-10".to_string(),
+            ..aluguel
+        },
+    )
+    .expect("fixa");
+    assert!(sugestoes_de_fixas(casa, "2026-12-20".to_string())
+        .expect("sugestoes")
+        .iter()
+        .all(|s| s.descricao != "Internet"));
 }
