@@ -284,6 +284,26 @@ fn as_paginas_continuam_de_onde_a_anterior_parou() {
 }
 
 #[test]
+fn a_pagina_seguinte_traz_o_dia_anterior_lancado_por_ultimo() {
+    let mut b = bancada();
+    let m = mes(&mut b.banco);
+    // lancado depois de todos, num dia antes de todos: o identificador e' o maior e o dia e' o menor
+    let atrasado = lancar(
+        &mut b.banco,
+        m.casa,
+        m.carteira,
+        None,
+        -500,
+        "2026-11-20",
+        "esquecido",
+    );
+    assert_eq!(
+        ids(&b.banco, m.casa, &depois("2026-12-01", m.l1, 3)),
+        [atrasado]
+    );
+}
+
+#[test]
 fn o_periodo_inclui_os_dois_dias() {
     let mut b = bancada();
     let m = mes(&mut b.banco);

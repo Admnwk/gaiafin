@@ -656,6 +656,24 @@ fn a_frase_nova_aposenta_a_anterior() {
 }
 
 #[test]
+fn guarda_que_nao_da_para_ler_nao_e_guarda_ausente() {
+    let b = bancada();
+    // sem o arquivo: nao ha guarda
+    assert_eq!(
+        b.guarda().abrir(PIN, AGORA).map(|c| *c.expor()),
+        Err(Erro::SemGuarda)
+    );
+    // uma pasta no lugar do arquivo: a leitura falha, e a falha nao se passa por guarda ausente
+    std::fs::create_dir(b.arquivo()).expect("pasta");
+    let erro = b
+        .guarda()
+        .abrir(PIN, AGORA)
+        .map(|c| *c.expor())
+        .expect_err("tem de falhar");
+    assert!(matches!(erro, Erro::Arquivo(_)), "{erro:?}");
+}
+
+#[test]
 fn palavra_evitada_nao_e_sugerida_nem_sorteada() {
     for palavra in EVITADAS {
         assert_eq!(completar(palavra, 5), NENHUMA, "{palavra}");
@@ -838,6 +856,17 @@ fn arquivo_estragado_e_ilegivel_e_nao_pede_memoria_sem_fim() {
             Some((lugar, dentro)) => json[lugar][dentro] = valor.clone(),
             None => json[campo] = valor.clone(),
         }
+        b.gravar_json(&json);
+        assert_eq!(
+            b.guarda().abrir(PIN, AGORA).map(|c| *c.expor()),
+            Err(Erro::GuardaIlegivel),
+            "{campo} = {valor}"
+        );
+    }
+    // custo que a conta aceitaria, mas abaixo do piso que a guarda grava, tambem e' arquivo estragado
+    for (campo, valor) in [("memoria_kib", 19_455), ("voltas", 1)] {
+        let mut json = inteiro.clone();
+        json["segredo"][campo] = valor.into();
         b.gravar_json(&json);
         assert_eq!(
             b.guarda().abrir(PIN, AGORA).map(|c| *c.expor()),

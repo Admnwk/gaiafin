@@ -404,6 +404,31 @@ fn entre_nomes_igualmente_parecidos_vale_o_usado_por_ultimo() {
 }
 
 #[test]
+fn o_nome_inteiro_ganha_de_um_nome_mais_usado_que_so_tem_a_palavra() {
+    let mut b = bancada();
+    let banco = &mut b.banco;
+    let casa = espaco(banco, "Casa").id;
+    let carteira = conta(banco, casa, "Carteira").id;
+    // o menos parecido vem antes na lista e ja' foi usado
+    let feira_livre = categoria(banco, casa, "Feira livre", None).id;
+    let livre = categoria(banco, casa, "Livre", None).id;
+    // o mais parecido vem antes na lista e nunca foi usado
+    let azul = categoria(banco, casa, "Azul", None).id;
+    let roupa_azul = categoria(banco, casa, "Roupa azul", None).id;
+    lancar(banco, casa, carteira, Some(feira_livre), "");
+    lancar(banco, casa, carteira, Some(roupa_azul), "");
+
+    assert_eq!(
+        banco.interpretar(casa, "livre 10"),
+        Ok(r(-1000, Some(carteira), Some(livre), "livre"))
+    );
+    assert_eq!(
+        banco.interpretar(casa, "azul 10"),
+        Ok(r(-1000, Some(carteira), Some(azul), "azul"))
+    );
+}
+
+#[test]
 fn sem_categoria_na_linha_vale_a_do_ultimo_lancamento_com_a_mesma_descricao() {
     let mut b = bancada();
     let k = casa(&mut b.banco);

@@ -519,13 +519,7 @@ fn sortear_frase() -> Result<(Frase, Zeroizing<[u8; 32]>), Erro> {
 /// verificacao certa.
 fn semente_da_frase(frase: &str) -> Option<Zeroizing<[u8; 32]>> {
     let dobrada = Zeroizing::new(dobrar(frase));
-    let mut limpa = Zeroizing::new(String::with_capacity(dobrada.len()));
-    for (i, palavra) in dobrada.split_whitespace().enumerate() {
-        if i > 0 {
-            limpa.push(' ');
-        }
-        limpa.push_str(palavra);
-    }
+    let limpa = Zeroizing::new(dobrada.split_whitespace().collect::<Vec<_>>().join(" "));
     let palavras = Mnemonic::parse_in_normalized(Language::Portuguese, &limpa).ok()?;
     if palavras.word_count() != PALAVRAS {
         return None;
@@ -542,10 +536,6 @@ fn semente_da_frase(frase: &str) -> Option<Zeroizing<[u8; 32]>> {
 
 /// A chave que o segredo vira, pelo Argon2id. A memoria usada na conta e' zerada no fim.
 fn derivar(segredo: &[u8], sal: &[u8], custo: Custo) -> Result<Zeroizing<[u8; 32]>, Erro> {
-    // o custo vem do arquivo: o que passa do teto e' arquivo estragado, e nao pedido de memoria
-    if custo.memoria_kib > Custo::MEMORIA_MAXIMA_KIB || custo.voltas > Custo::VOLTAS_MAXIMAS {
-        return Err(Erro::GuardaIlegivel);
-    }
     let parametros = Params::new(custo.memoria_kib, custo.voltas, 1, Some(32))
         .map_err(|_| Erro::GuardaIlegivel)?;
     let mut memoria = vec![Block::new(); parametros.block_count()];
@@ -562,10 +552,9 @@ fn desembrulhar(embrulho: &Embrulho, segredo: &[u8], lugar: Lugar) -> Result<Opt
     let sal: [u8; TAMANHO_DO_SAL] = de_hex(&embrulho.sal).ok_or(Erro::GuardaIlegivel)?;
     let nonce: [u8; TAMANHO_DO_NONCE] = de_hex(&embrulho.nonce).ok_or(Erro::GuardaIlegivel)?;
     let cifrada: [u8; TAMANHO_DO_EMBRULHO] = de_hex(&embrulho.chave).ok_or(Erro::GuardaIlegivel)?;
-    let custo = Custo {
-        memoria_kib: embrulho.memoria_kib,
-        voltas: embrulho.voltas,
-    };
+    // o custo vem do arquivo: fora da faixa que a guarda grava e' arquivo estragado, e nao pedido de memoria
+    let custo =
+        Custo::novo(embrulho.memoria_kib, embrulho.voltas).map_err(|_| Erro::GuardaIlegivel)?;
     let derivada = derivar(segredo, &sal, custo)?;
     let cifra = Aes256Gcm::new(&Key::<Aes256Gcm>::from(*derivada));
     let aberta = cifra.decrypt(
@@ -610,7 +599,7 @@ fn de_hex<const N: usize>(texto: &str) -> Option<[u8; N]> {
     let mut bytes = [0u8; N];
     let (pares, _) = texto.as_chunks::<2>();
     for (saida, [alto, baixo]) in bytes.iter_mut().zip(pares) {
-        *saida = (digito(*alto)? << 4) | digito(*baixo)?;
+        *saida = (digito(*alto)? << 4) + digito(*baixo)?;
     }
     Some(bytes)
 }

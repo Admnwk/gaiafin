@@ -80,12 +80,6 @@ fn parecido(palavra: &str, nome: &str) -> Option<Parecido> {
 
 /// O valor escrito na palavra e se ela trouxe o sinal de mais; `None` se a palavra nao for um valor.
 fn valor_da(palavra: &str) -> Option<(Dinheiro, bool)> {
-    let so_de_valor = palavra
-        .chars()
-        .all(|c| c.is_ascii_digit() || matches!(c, '+' | '-' | '.' | ',' | 'R' | 'r' | '$'));
-    if !so_de_valor || !palavra.chars().any(|c| c.is_ascii_digit()) {
-        return None;
-    }
     let texto = palavra.replace('r', "R");
     let valor = Dinheiro::de_texto(&texto).ok()?;
     Some((valor, palavra.starts_with('+')))
@@ -198,7 +192,7 @@ impl Banco {
             .filter(|v| *v != Dinheiro::ZERO)
             .map(|v| {
                 let positivo = Dinheiro::de_centavos(v.centavos().saturating_abs());
-                if com_mais || (de_receita && v > Dinheiro::ZERO) {
+                if com_mais || (de_receita && v.centavos().is_positive()) {
                     Ok(positivo)
                 } else {
                     positivo.oposto()
