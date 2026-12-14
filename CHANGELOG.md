@@ -21,7 +21,7 @@ O formato segue a ideia de um registro por versão, do mais novo para o mais ant
 - Guarda da chave do banco: PIN de 6 a 12 dígitos ou senha de 8 caracteres ou mais; PIN fraco (dígito repetido ou
   escada) é recusado. A chave fica embrulhada duas vezes, pelo segredo e por uma frase de recuperação de 24
   palavras em português. Depois do quinto erro a tentativa espera 30 segundos, e a espera dobra a cada erro, até
-  uma hora.
+  uma hora. A frase sorteada deixa de fora 12 palavras da lista que constrangem quem a lê em voz alta.
 - Aplicativo essencial: primeira abertura (criar o PIN ou a senha, anotar e conferir a frase, biometria opcional
   no Android), bloqueio ao sair da tela por um minuto, recuperação pela frase, troca do segredo e frase nova.
 - Início com o saldo de todas as contas, as entradas e saídas do mês e a lista por dia, com busca (sem ligar para

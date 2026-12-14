@@ -46,6 +46,9 @@ As proteções de cada parte estão descritas abaixo, com o limite de cada uma.
 * A frase de recuperação tem 24 palavras da lista em português do BIP-39 (256 bits sorteados). Ela aparece uma vez,
   na criação, e de novo só quando quem usa pede uma frase nova, que invalida a anterior. O aplicativo não a guarda
   em claro em lugar nenhum.
+* A frase sorteada não usa 12 das 2048 palavras da lista, as que constrangem quem a lê em voz alta ou a anota num
+  papel: frase que traga alguma é descartada e sorteada de novo. O custo é de cerca de 0,2 bit dos 256. A frase
+  continua no formato da lista, e a recuperação aceita qualquer frase válida.
 * Os cinco primeiros erros não esperam. Depois do quinto, a tentativa seguinte espera 30 segundos, e a espera dobra
   a cada erro, até uma hora. O erro é anotado antes de a conferência começar: fechar o programa no meio não devolve
   a tentativa. Atrasar o relógio do aparelho não encurta a espera: ela recomeça.

@@ -19,6 +19,11 @@ const SENHA: &str = "cavalo azul 7";
 const AGORA: i64 = 1_800_000_000_000;
 /// A lista sem palavra nenhuma.
 const NENHUMA: [&str; 0] = [];
+/// As palavras da lista que a frase nao usa.
+const EVITADAS: [&str; 12] = [
+    "crioulo", "ereto", "excitar", "libido", "mamilo", "motel", "mulata", "nudez", "orgasmo",
+    "sensual", "veado", "vibrador",
+];
 
 /// Uma pasta temporaria com o lugar do banco e a guarda dele no custo do piso (os testes nao precisam do padrao).
 struct Bancada {
@@ -648,6 +653,29 @@ fn a_frase_nova_aposenta_a_anterior() {
             .map(|c| *c.expor()),
         Ok(*chave.expor())
     );
+}
+
+#[test]
+fn palavra_evitada_nao_e_sugerida_nem_sorteada() {
+    for palavra in EVITADAS {
+        assert_eq!(completar(palavra, 5), NENHUMA, "{palavra}");
+    }
+    // as vizinhas continuam na lista
+    assert_eq!(completar("mam", 5), ["mamoeiro", "mamute"]);
+    assert_eq!(completar("mot", 5), ["motim", "moto", "motriz"]);
+    assert_eq!(completar("vib", 5), NENHUMA);
+
+    // amostra: nenhuma frase sorteada traz palavra evitada
+    let (b, _, primeira) = criada();
+    let mut frases = vec![primeira];
+    for _ in 0..7 {
+        frases.push(b.guarda().nova_frase(PIN, AGORA).expect("frase nova"));
+    }
+    for frase in &frases {
+        for palavra in frase.texto().split(' ') {
+            assert!(!EVITADAS.contains(&palavra), "{palavra}");
+        }
+    }
 }
 
 #[test]

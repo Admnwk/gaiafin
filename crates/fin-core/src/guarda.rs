@@ -460,8 +460,23 @@ fn passo_constante(digitos: &[u8]) -> bool {
     })
 }
 
+/// Palavras da lista que a frase sorteada nao usa e que o completar nao sugere: as que constrangem quem le a frase
+/// em voz alta ou a anota num papel. A frase perde cerca de 0,2 bit dos 256 e continua no formato da lista; uma
+/// frase que traga alguma delas segue aceita na recuperacao.
+const EVITADAS: [&str; 12] = [
+    "crioulo", "ereto", "excitar", "libido", "mamilo", "motel", "mulata", "nudez", "orgasmo",
+    "sensual", "veado", "vibrador",
+];
+
+/// Quantas vezes a frase e' sorteada ate' sair uma sem palavra evitada. Cada sorteio serve em 87% das vezes.
+const SORTEIOS_DA_FRASE: usize = 64;
+
+fn evitada(palavra: &str) -> bool {
+    EVITADAS.contains(&palavra)
+}
+
 /// As palavras da lista da frase que comecam pelo trecho digitado (sem ligar para maiuscula nem acento), na ordem
-/// da lista, ate' o limite pedido. Serve para completar a palavra enquanto quem usa digita a frase.
+/// da lista, ate' o limite pedido, fora as evitadas. Serve para completar a palavra enquanto quem usa digita a frase.
 #[must_use]
 pub fn completar(inicio: &str, limite: usize) -> Vec<&'static str> {
     let inicio = dobrar(inicio.trim());
@@ -472,25 +487,32 @@ pub fn completar(inicio: &str, limite: usize) -> Vec<&'static str> {
         .word_list()
         .iter()
         .copied()
-        .filter(|palavra| palavra.starts_with(&inicio))
+        .filter(|palavra| palavra.starts_with(&inicio) && !evitada(palavra))
         .take(limite)
         .collect()
 }
 
-/// Sorteia a frase e devolve tambem os 32 bytes que ela escreve: sao eles que embrulham a chave.
+/// Sorteia a frase e devolve tambem os 32 bytes que ela escreve: sao eles que embrulham a chave. Frase com
+/// palavra evitada e' descartada e sorteada de novo.
 fn sortear_frase() -> Result<(Frase, Zeroizing<[u8; 32]>), Erro> {
-    let mut semente = Zeroizing::new([0u8; 32]);
-    getrandom::fill(semente.as_mut_slice()).map_err(|_| Erro::Sorteio)?;
-    let palavras = Mnemonic::from_entropy_in(Language::Portuguese, semente.as_slice())
-        .map_err(|_| Erro::Sorteio)?;
-    let mut texto = Zeroizing::new(String::with_capacity(PALAVRAS * 9));
-    for (i, palavra) in palavras.words().enumerate() {
-        if i > 0 {
-            texto.push(' ');
+    for _ in 0..SORTEIOS_DA_FRASE {
+        let mut semente = Zeroizing::new([0u8; 32]);
+        getrandom::fill(semente.as_mut_slice()).map_err(|_| Erro::Sorteio)?;
+        let palavras = Mnemonic::from_entropy_in(Language::Portuguese, semente.as_slice())
+            .map_err(|_| Erro::Sorteio)?;
+        if palavras.words().any(evitada) {
+            continue;
         }
-        texto.push_str(palavra);
+        let mut texto = Zeroizing::new(String::with_capacity(PALAVRAS * 9));
+        for (i, palavra) in palavras.words().enumerate() {
+            if i > 0 {
+                texto.push(' ');
+            }
+            texto.push_str(palavra);
+        }
+        return Ok((Frase(texto), semente));
     }
-    Ok((Frase(texto), semente))
+    Err(Erro::Sorteio)
 }
 
 /// Os 32 bytes que a frase digitada escreve; `None` se nao forem [`PALAVRAS`] palavras da lista com a soma de
