@@ -21,6 +21,55 @@ class _Dados {
   final categorias = <Categoria>[];
   final movimentos = <Movimento>[];
   final excluidos = <String>{};
+  final fixas = <ContaFixa>[];
+
+  /// Competencias ja' resolvidas por conta fixa: confirmadas (pelo lancamento) ou puladas (pelo id do pulo).
+  final resolvidas = <String, Map<String, String>>{};
+}
+
+String _dois(int n) => n.toString().padLeft(2, '0');
+
+String _iso(DateTime d) => '${d.year}-${_dois(d.month)}-${_dois(d.day)}';
+
+DateTime _data(String iso) => DateTime.utc(
+  int.parse(iso.substring(0, 4)),
+  int.parse(iso.substring(5, 7)),
+  int.parse(iso.substring(8, 10)),
+);
+
+/// O mes `AAAA-MM` como numero de meses desde o ano zero, para somar.
+int _meses(String mes) =>
+    int.parse(mes.substring(0, 4)) * 12 + int.parse(mes.substring(5, 7)) - 1;
+
+String _mes(int meses) => '${meses ~/ 12}-${_dois(meses % 12 + 1)}';
+
+/// O dia do mes, limitado ao ultimo dia dele (31 em fevereiro cai no ultimo).
+DateTime _diaDoMes(int meses, int dia) {
+  final ano = meses ~/ 12;
+  final mes = meses % 12 + 1;
+  final ultimo = DateTime.utc(ano, mes + 1, 0).day;
+  return DateTime.utc(ano, mes, dia.clamp(1, ultimo));
+}
+
+/// O ciclo do cartao, nas mesmas regras de `fin-tipos::Ciclo`.
+class _Ciclo {
+  const _Ciclo(this.fecha, this.vence);
+
+  final int fecha;
+  final int vence;
+
+  int get _seguinte => vence < fecha ? 1 : 0;
+
+  String faturaDaCompra(String compra) {
+    final m = _meses(compra.substring(0, 7));
+    final fechaEm = _data(compra).isBefore(_diaDoMes(m, fecha)) ? m : m + 1;
+    return _mes(fechaEm + _seguinte);
+  }
+
+  String fechamento(String fatura) =>
+      _iso(_diaDoMes(_meses(fatura) - _seguinte, fecha));
+
+  String vencimento(String fatura) => _iso(_diaDoMes(_meses(fatura), vence));
 }
 
 String _dobra(String texto) {
@@ -278,8 +327,19 @@ class NucleoDeMentira implements Nucleo {
         descricao: dados.descricao,
         conta: dados.conta,
         categoria: dados.categoria,
+        fatura: _cicloDe(dados.conta)?.faturaDaCompra(dados.data),
       ),
     );
+  }
+
+  _Ciclo? _cicloDe(String conta) {
+    final dados = _dados.contas.where((c) => c.id == conta).firstOrNull?.dados;
+    final fecha = dados?.diaFechamento;
+    final vence = dados?.diaVencimento;
+    if (dados?.tipo != TipoDeConta.cartao || fecha == null || vence == null) {
+      return null;
+    }
+    return _Ciclo(fecha, vence);
   }
 
   @override
@@ -508,10 +568,403 @@ class NucleoDeMentira implements Nucleo {
   }
 
   @override
+  Future<Cartao> cartao(String conta, String hoje) async {
+    final achada = _dados.contas.where((c) => c.id == conta).firstOrNull;
+    if (achada == null) {
+      throw const Falha(codigo: 'registro.nao_encontrado', esperaS: 0);
+    }
+    final ciclo = _cicloDe(conta);
+    if (ciclo == null) throw const Falha(codigo: 'cartao.fatura', esperaS: 0);
+    final vivos = _dados.movimentos.where(
+      (m) => !_dados.excluidos.contains(m.id),
+    );
+    final porFatura = <String, int>{ciclo.faturaDaCompra(hoje): 0};
+    var credito = achada.dados.saldoInicial;
+    for (final m in vivos) {
+      if (m.transferencia) {
+        if (m.destino == conta) credito += m.valor;
+        if (m.conta == conta) credito -= m.valor;
+      } else if (m.conta == conta) {
+        final mes = m.fatura ?? ciclo.faturaDaCompra(m.data);
+        porFatura[mes] = (porFatura[mes] ?? 0) - m.valor;
+      }
+    }
+    final faturas = <Fatura>[];
+    for (final mes in porFatura.keys.toList()..sort()) {
+      final valor = porFatura[mes]!;
+      final devido = valor < 0 ? 0 : valor;
+      final pago = credito.clamp(0, devido);
+      credito = credito - pago - (valor < 0 ? valor : 0);
+      final restante = devido - pago;
+      final fechamento = ciclo.fechamento(mes);
+      final vencimento = ciclo.vencimento(mes);
+      final situacao = hoje.compareTo(fechamento) < 0
+          ? SituacaoDaFatura.aberta
+          : restante == 0
+          ? SituacaoDaFatura.paga
+          : hoje.compareTo(vencimento) <= 0
+          ? SituacaoDaFatura.fechada
+          : SituacaoDaFatura.vencida;
+      faturas.add(
+        Fatura(
+          mes: mes,
+          fechamento: fechamento,
+          vencimento: vencimento,
+          valor: valor,
+          pago: pago,
+          restante: restante,
+          situacao: situacao,
+        ),
+      );
+    }
+    final limite = achada.dados.limite;
+    final saldo = (await posicao(
+      achada.espaco,
+    )).contas.firstWhere((s) => s.conta.id == conta).saldo;
+    return Cartao(
+      conta: achada,
+      diaFechamento: ciclo.fecha,
+      diaVencimento: ciclo.vence,
+      disponivel: limite == null ? null : limite + saldo,
+      faturas: faturas,
+    );
+  }
+
+  @override
+  Future<List<Movimento>> lancamentosDaFatura(String conta, String mes) async {
+    final ciclo = _cicloDe(conta);
+    if (ciclo == null) throw const Falha(codigo: 'cartao.fatura', esperaS: 0);
+    return _dados.movimentos
+        .where(
+          (m) =>
+              !_dados.excluidos.contains(m.id) &&
+              !m.transferencia &&
+              m.conta == conta &&
+              (m.fatura ?? ciclo.faturaDaCompra(m.data)) == mes,
+        )
+        .toList()
+      ..sort((a, b) => b.data.compareTo(a.data));
+  }
+
+  @override
+  Future<List<Movimento>> parcelar(
+    String espaco,
+    DadosDoLancamento dados,
+    int parcelas,
+  ) async {
+    _gravar();
+    if (parcelas < 2 || parcelas > 120) {
+      throw const Falha(codigo: 'lancamento.parcela', esperaS: 0);
+    }
+    if (dados.valor == 0) {
+      throw const Falha(codigo: 'lancamento.valor_zero', esperaS: 0);
+    }
+    final primeira = _cicloDe(dados.conta)?.faturaDaCompra(dados.data);
+    final grupo = _novoId();
+    final sinal = dados.valor < 0 ? -1 : 1;
+    final total = dados.valor.abs();
+    final base = total ~/ parcelas;
+    final sobra = total % parcelas;
+    final compra = _meses(dados.data.substring(0, 7));
+    final dia = int.parse(dados.data.substring(8, 10));
+    return [
+      for (var k = 0; k < parcelas; k++)
+        _guardar(
+          Movimento(
+            id: _novoId(),
+            transferencia: false,
+            data: _iso(_diaDoMes(compra + k, dia)),
+            valor: sinal * (base + (k < sobra ? 1 : 0)),
+            descricao: dados.descricao,
+            conta: dados.conta,
+            categoria: dados.categoria,
+            fatura: primeira == null ? null : _mes(_meses(primeira) + k),
+            grupo: grupo,
+            parcela: k + 1,
+            parcelas: parcelas,
+          ),
+        ),
+    ];
+  }
+
+  @override
+  Future<List<String>> excluirCompra(String grupo) async {
+    _gravar();
+    final vivas = _dados.movimentos
+        .where((m) => m.grupo == grupo && !_dados.excluidos.contains(m.id))
+        .map((m) => m.id)
+        .toList();
+    if (vivas.isEmpty) {
+      throw const Falha(codigo: 'registro.nao_encontrado', esperaS: 0);
+    }
+    _dados.excluidos.addAll(vivas);
+    return vivas;
+  }
+
+  @override
+  Future<List<ContaFixa>> contasFixas(String espaco) async => _dados.fixas
+      .where((f) => !_dados.excluidos.contains(f.id))
+      .where(
+        (f) => _dados.contas.any(
+          (c) => c.id == f.dados.conta && c.espaco == espaco,
+        ),
+      )
+      .toList();
+
+  @override
+  Future<ContaFixa> salvarContaFixa(
+    String espaco,
+    String? id,
+    DadosDaContaFixa dados,
+  ) async {
+    _gravar();
+    if (dados.valor == 0) {
+      throw const Falha(codigo: 'lancamento.valor_zero', esperaS: 0);
+    }
+    if (dados.intervalo < 1 || dados.intervalo > 12) {
+      throw const Falha(codigo: 'recorrencia.regra', esperaS: 0);
+    }
+    final fixa = ContaFixa(id: id ?? _novoId(), dados: dados);
+    final i = _dados.fixas.indexWhere((f) => f.id == id);
+    i < 0 ? _dados.fixas.add(fixa) : _dados.fixas[i] = fixa;
+    return fixa;
+  }
+
+  /// As ocorrencias da regra entre as duas datas (as duas entram): (competencia, dia).
+  List<(String, String)> _ocorrencias(DadosDaContaFixa r, String de, String ate) {
+    final saida = <(String, String)>[];
+    final inicio = _data(r.inicio);
+    final fim = r.fim;
+    bool dentro(DateTime d) {
+      final iso = _iso(d);
+      return iso.compareTo(de) >= 0 &&
+          iso.compareTo(ate) <= 0 &&
+          (fim == null || iso.compareTo(fim) <= 0);
+    }
+
+    final limite = _data(ate);
+    switch (r.frequencia) {
+      case Frequencia.semanal:
+        for (
+          var d = inicio;
+          !d.isAfter(limite);
+          d = d.add(Duration(days: 7 * r.intervalo))
+        ) {
+          if (dentro(d)) saida.add((_iso(d), _iso(d)));
+        }
+      case Frequencia.mensal:
+        final dia = r.dia ?? inicio.day;
+        for (var m = _meses(r.inicio.substring(0, 7)); ; m += r.intervalo) {
+          final d = _diaDoMes(m, dia);
+          if (d.isAfter(limite)) break;
+          if (dentro(d) && !d.isBefore(inicio)) saida.add((_mes(m), _iso(d)));
+        }
+      case Frequencia.anual:
+        final dia = r.dia ?? inicio.day;
+        for (var a = inicio.year; ; a += r.intervalo) {
+          final d = _diaDoMes(a * 12 + inicio.month - 1, dia);
+          if (d.isAfter(limite)) break;
+          if (dentro(d) && !d.isBefore(inicio)) saida.add(('$a', _iso(d)));
+        }
+    }
+    return saida;
+  }
+
+  @override
+  Future<List<Prevista>> previstas(
+    String espaco,
+    String de,
+    String ate,
+    String hoje,
+  ) async {
+    final saida = <Prevista>[];
+    for (final fixa in await contasFixas(espaco)) {
+      final feitas = _dados.resolvidas[fixa.id] ?? const {};
+      for (final (competencia, data) in _ocorrencias(fixa.dados, de, ate)) {
+        final por = feitas[competencia];
+        if (por != null && !_dados.excluidos.contains(por)) continue;
+        saida.add(
+          Prevista(
+            fixa: fixa,
+            competencia: competencia,
+            data: data,
+            atrasada: data.compareTo(hoje) < 0,
+          ),
+        );
+      }
+    }
+    return saida..sort((a, b) {
+      final c = a.data.compareTo(b.data);
+      return c != 0 ? c : a.fixa.id.compareTo(b.fixa.id);
+    });
+  }
+
+  (ContaFixa, String) _ocorrencia(String fixa, String competencia) {
+    final achada = _dados.fixas
+        .where((f) => f.id == fixa && !_dados.excluidos.contains(f.id))
+        .firstOrNull;
+    if (achada == null) {
+      throw const Falha(codigo: 'registro.nao_encontrado', esperaS: 0);
+    }
+    final data = _ocorrencias(
+      achada.dados,
+      '0001-01-01',
+      '9999-12-31',
+    ).where((o) => o.$1 == competencia).firstOrNull?.$2;
+    if (data == null) {
+      throw const Falha(codigo: 'recorrencia.competencia', esperaS: 0);
+    }
+    final por = _dados.resolvidas[fixa]?[competencia];
+    if (por != null && !_dados.excluidos.contains(por)) {
+      throw const Falha(codigo: 'recorrencia.ja_resolvida', esperaS: 0);
+    }
+    return (achada, data);
+  }
+
+  @override
+  Future<Movimento> confirmar(
+    String fixa,
+    String competencia,
+    AjusteDaPrevista ajuste,
+  ) async {
+    _gravar();
+    final (achada, data) = _ocorrencia(fixa, competencia);
+    final conta = ajuste.conta ?? achada.dados.conta;
+    final dia = ajuste.data ?? data;
+    final movimento = _guardar(
+      Movimento(
+        id: _novoId(),
+        transferencia: false,
+        data: dia,
+        valor: ajuste.valor ?? achada.dados.valor,
+        descricao: achada.dados.descricao,
+        conta: conta,
+        categoria: achada.dados.categoria,
+        fatura: _cicloDe(conta)?.faturaDaCompra(dia),
+        recorrencia: fixa,
+      ),
+    );
+    (_dados.resolvidas[fixa] ??= {})[competencia] = movimento.id;
+    return movimento;
+  }
+
+  @override
+  Future<String> pular(String fixa, String competencia) async {
+    _gravar();
+    _ocorrencia(fixa, competencia);
+    final id = _novoId();
+    (_dados.resolvidas[fixa] ??= {})[competencia] = id;
+    return id;
+  }
+
+  /// O que [sugestoesDeFixas] devolve: o teste preenche.
+  List<SugestaoDeFixa> sugestoes = [];
+
+  @override
+  Future<List<SugestaoDeFixa>> sugestoesDeFixas(
+    String espaco,
+    String hoje,
+  ) async {
+    if (!aberto) throw _fechada;
+    return List.of(sugestoes);
+  }
+
+  @override
+  Future<List<DiaProjetado>> projecao(
+    String espaco,
+    String hoje,
+    String ate,
+  ) async {
+    if (ate.compareTo(hoje) < 0) return [];
+    final contas = {for (final c in await this.contas(espaco)) c.id: c};
+    bool caixa(String? id) =>
+        contas[id] != null && contas[id]!.dados.tipo != TipoDeConta.cartao;
+    final saldos = (await posicao(espaco)).contas;
+    final dias = <String, (int, int)>{};
+    void somar(String dia, int valor) {
+      final d = dia.compareTo(hoje) < 0 ? hoje : dia;
+      final par = dias[d] ?? (0, 0);
+      dias[d] = valor > 0 ? (par.$1 + valor, par.$2) : (par.$1, par.$2 + valor);
+    }
+
+    var inicial = 0;
+    for (final s in saldos.where((s) => caixa(s.conta.id))) {
+      inicial += s.saldo;
+    }
+    // o que tem data depois de hoje nao entra no saldo de hoje
+    for (final m in _dados.movimentos) {
+      if (_dados.excluidos.contains(m.id) || m.data.compareTo(hoje) <= 0) {
+        continue;
+      }
+      if (!m.transferencia) {
+        if (caixa(m.conta)) {
+          inicial -= m.valor;
+          if (m.data.compareTo(ate) <= 0) somar(m.data, m.valor);
+        }
+        continue;
+      }
+      final sai = caixa(m.conta) && !caixa(m.destino);
+      final entra = !caixa(m.conta) && caixa(m.destino);
+      if (sai) inicial += m.valor;
+      if (entra) inicial -= m.valor;
+      if (m.data.compareTo(ate) > 0) continue;
+      if (sai) somar(m.data, -m.valor);
+      if (entra) somar(m.data, m.valor);
+    }
+    final nasFaturas = <(String, String), int>{};
+    final desde = '${hoje.substring(0, 7)}-01';
+    for (final p in await previstas(espaco, desde, ate, hoje)) {
+      final conta = contas[p.fixa.dados.conta];
+      if (conta == null) continue;
+      if (caixa(conta.id)) {
+        somar(p.data, p.fixa.dados.valor);
+      } else {
+        final ciclo = _cicloDe(conta.id);
+        if (ciclo == null) continue;
+        final chave = (conta.id, ciclo.faturaDaCompra(p.data));
+        nasFaturas[chave] = (nasFaturas[chave] ?? 0) - p.fixa.dados.valor;
+      }
+    }
+    for (final conta in contas.values) {
+      final ciclo = _cicloDe(conta.id);
+      if (ciclo == null) continue;
+      for (final f in (await cartao(conta.id, hoje)).faturas) {
+        final chave = (conta.id, f.mes);
+        nasFaturas[chave] = (nasFaturas[chave] ?? 0) + f.restante;
+      }
+      for (final MapEntry(key: (id, mes), value: valor) in nasFaturas.entries) {
+        if (id != conta.id || valor <= 0) continue;
+        final vence = ciclo.vencimento(mes);
+        if (vence.compareTo(ate) <= 0) somar(vence, -valor);
+      }
+    }
+    final saida = <DiaProjetado>[];
+    var saldo = inicial;
+    for (
+      var d = _data(hoje);
+      !d.isAfter(_data(ate));
+      d = d.add(const Duration(days: 1))
+    ) {
+      final iso = _iso(d);
+      final (entradas, saidas) = dias[iso] ?? (0, 0);
+      saldo += entradas + saidas;
+      saida.add(
+        DiaProjetado(
+          data: iso,
+          entradas: entradas,
+          saidas: saidas,
+          saldo: saldo,
+        ),
+      );
+    }
+    return saida;
+  }
+
+  @override
   Future<Autoteste> autoteste() async => const Autoteste(
     versao: '0.0.1',
     cifra: '4.20.0 community',
-    esquema: 3,
+    esquema: 4,
     linha: 'gravado e lido pelo núcleo',
     arquivoIlegivel: true,
     outraChaveRecusada: true,

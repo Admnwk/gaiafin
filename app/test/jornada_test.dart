@@ -606,7 +606,7 @@ void main() {
   ) async {
     await montar(tester, tamanho: const Size(320, 568));
     await tocar(tester, find.text('Ver com dados de exemplo'));
-    for (final destino in ['Contas', 'Categorias', 'Ajustes', 'Início']) {
+    for (final destino in ['Agenda', 'Contas', 'Ajustes', 'Início']) {
       await tocar(tester, find.text(destino).last);
       expect(tester.takeException(), isNull, reason: destino);
     }
@@ -674,7 +674,8 @@ void main() {
   ) async {
     final banca = await montar(tester, comBanco: true);
     await digitar(tester, pin);
-    await tocar(tester, find.text('Categorias'));
+    await tocar(tester, find.text('Ajustes'));
+    await tocar(tester, find.byKey(const Key('abrir_categorias')));
     await tocar(tester, find.byKey(const Key('nova_categoria')));
     await tester.enterText(find.byKey(const Key('nome')), 'Hortifruti');
     await tocar(tester, find.byKey(const Key('mae_Mercado')));
