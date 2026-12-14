@@ -13,8 +13,10 @@ publish = false
 workspace = true
 
 [dependencies]
+fin-tipos.workspace = true
 getrandom.workspace = true
 rusqlite.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
 zeroize.workspace = true
 

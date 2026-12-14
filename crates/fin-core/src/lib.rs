@@ -5,9 +5,23 @@
 //! Nucleo do gaiafin: as regras e o banco cifrado.
 //!
 //! Nao conhece tela nem transporte. Quem mostra (o aplicativo) so' le a entrada, chama o nucleo e escreve a saida.
+//!
+//! Os registros (espaco, conta, categoria, lancamento, transferencia) sao criados, alterados, excluidos e
+//! restaurados pelo [`banco::Banco`]. Toda escrita e' uma operacao anotada no registro de operacoes do aparelho;
+//! as leituras (listas, saldo, totais) so' veem os registros vivos.
 
 pub mod banco;
+mod consultas;
 pub mod diagnostico;
 mod erro;
+mod migracoes;
+mod operacoes;
+mod registros;
+mod tabelas;
 
+/// Os tipos de valor e do contrato: dinheiro, data, identificador, os registros e a operacao.
+pub use fin_tipos as tipos;
+
+pub use consultas::Totais;
 pub use erro::Erro;
+pub use tabelas::Guardado;

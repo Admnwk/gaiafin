@@ -149,3 +149,182 @@ fn autoteste_passa_e_nao_deixa_arquivo() {
         "o banco descartavel ficou na pasta"
     );
 }
+
+// ---------------------------------------------------------------- versoes do desenho das tabelas
+
+fn abrir_cru(caminho: &std::path::Path, chave: [u8; 32]) -> rusqlite::Connection {
+    let con = rusqlite::Connection::open(caminho).expect("abrir");
+    let hex: String = chave.iter().map(|b| format!("{b:02x}")).collect();
+    con.pragma_update(None, "key", format!("x'{hex}'"))
+        .expect("chave");
+    con.pragma_update(None, "foreign_keys", true)
+        .expect("chaves estrangeiras");
+    con
+}
+
+fn espaco_de_teste() -> fin_core::tipos::CamposEspaco {
+    fin_core::tipos::CamposEspaco {
+        nome: Some("Casa".to_string()),
+        tipo: Some(fin_core::tipos::TipoEspaco::Casa),
+        excluido: None,
+    }
+}
+
+#[test]
+fn banco_da_versao_anterior_e_atualizado_sem_perder_nada() {
+    let pasta = pasta();
+    let caminho = pasta.path().join("banco.db");
+    {
+        // o arquivo como a versao 1 do programa deixava: so' a tabela de configuracao
+        let con = abrir_cru(&caminho, [9u8; 32]);
+        con.execute_batch(
+            "CREATE TABLE meta (
+                chave TEXT NOT NULL PRIMARY KEY,
+                valor TEXT NOT NULL
+            ) STRICT, WITHOUT ROWID;
+            INSERT INTO meta (chave, valor) VALUES ('saudacao', 'bom dia');
+            PRAGMA user_version = 1;",
+        )
+        .expect("versao 1");
+    }
+    let chave = Chave::de_bytes([9u8; 32]);
+    let mut banco = Banco::abrir(&caminho, &chave).expect("atualizar");
+    assert_eq!(ESQUEMA, 2);
+    assert_eq!(banco.esquema(), Ok(2));
+    assert_eq!(banco.ler_meta("saudacao"), Ok(Some("bom dia".to_string())));
+    let aparelho = banco.aparelho().expect("aparelho");
+    let casa = banco.criar_espaco(espaco_de_teste()).expect("criar");
+    drop(banco);
+
+    // abrir de novo nao refaz nada: o aparelho e os dados sao os mesmos
+    let banco = Banco::abrir(&caminho, &chave).expect("reabrir");
+    assert_eq!(banco.esquema(), Ok(2));
+    assert_eq!(banco.aparelho(), Ok(aparelho));
+    assert_eq!(banco.espacos(), Ok(vec![casa]));
+    assert_eq!(banco.ler_meta("saudacao"), Ok(Some("bom dia".to_string())));
+}
+
+#[test]
+fn banco_novo_nasce_na_versao_atual_com_aparelho_e_sem_registros() {
+    let pasta = pasta();
+    let caminho = pasta.path().join("banco.db");
+    let banco = Banco::abrir(&caminho, &Chave::de_bytes([3u8; 32])).expect("criar");
+    assert_eq!(banco.esquema(), Ok(ESQUEMA));
+    assert!(banco.espacos().expect("listar").is_empty());
+    assert!(banco.operacoes().expect("operacoes").is_empty());
+    // o identificador do aparelho e' da versao 7 e foi sorteado agora
+    let aparelho = banco.aparelho().expect("aparelho").to_string();
+    assert_eq!(aparelho.as_bytes()[14], b'7', "{aparelho}");
+    assert!(
+        matches!(aparelho.as_bytes()[19], b'8' | b'9' | b'a' | b'b'),
+        "{aparelho}"
+    );
+    drop(banco);
+    let con = abrir_cru(&caminho, [3u8; 32]);
+    let aparelhos: i64 = con
+        .query_row("SELECT count(*) FROM aparelho", [], |l| l.get(0))
+        .expect("contar");
+    assert_eq!(aparelhos, 1);
+}
+
+#[test]
+fn as_tabelas_tambem_recusam_valor_e_data_que_o_programa_recusa() {
+    let pasta = pasta();
+    let caminho = pasta.path().join("banco.db");
+    let (casa, corrente, carteira) = {
+        let mut banco = Banco::abrir(&caminho, &Chave::de_bytes([3u8; 32])).expect("criar");
+        let casa = banco.criar_espaco(espaco_de_teste()).expect("espaco");
+        let conta = |nome: &str| fin_core::tipos::CamposConta {
+            nome: Some(nome.to_string()),
+            tipo: Some(fin_core::tipos::TipoConta::Corrente),
+            ..Default::default()
+        };
+        let corrente = banco.criar(casa.id, conta("Corrente")).expect("conta");
+        let carteira = banco.criar(casa.id, conta("Carteira")).expect("conta");
+        (
+            casa.id.to_string(),
+            corrente.id.to_string(),
+            carteira.id.to_string(),
+        )
+    };
+    // direto no arquivo, sem passar pelo programa
+    let con = abrir_cru(&caminho, [3u8; 32]);
+    let mut numero = 0u8;
+    let mut novo = || {
+        numero += 1;
+        fin_core::tipos::Id::v7(u64::from(numero), [numero; 10]).to_string()
+    };
+
+    let mut lancar = |conta: &str, valor: i64, data: &str| {
+        con.execute(
+            "INSERT INTO lancamento
+                (id, espaco_id, conta_id, categoria_id, valor, data, descricao,
+                 criado_em, alterado_em, excluido)
+             VALUES (?1, ?2, ?3, NULL, ?4, ?5, '', 0, 0, 0)",
+            (novo(), &casa, conta, valor, data),
+        )
+    };
+    assert_eq!(lancar(&corrente, -100, "2026-12-14"), Ok(1));
+    assert_eq!(lancar(&corrente, 100, "2024-02-29"), Ok(1));
+    assert!(lancar(&corrente, 0, "2026-12-14").is_err(), "valor zero");
+    for data in [
+        "2026-02-30",
+        "2023-02-29",
+        "2026-2-3",
+        "2026-12-14 10:00:00",
+        "14/12/2026",
+        "20261214",
+        "now",
+        "",
+    ] {
+        assert!(lancar(&corrente, -100, data).is_err(), "data `{data}`");
+    }
+    assert!(
+        lancar(&casa, -100, "2026-12-14").is_err(),
+        "conta que nao existe"
+    );
+
+    let mut transferir = |origem: &str, destino: &str, valor: i64, data: &str| {
+        con.execute(
+            "INSERT INTO transferencia
+                (id, espaco_id, origem_id, destino_id, valor, data, descricao,
+                 criado_em, alterado_em, excluido)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, '', 0, 0, 0)",
+            (novo(), &casa, origem, destino, valor, data),
+        )
+    };
+    assert_eq!(transferir(&corrente, &carteira, 100, "2026-12-14"), Ok(1));
+    assert!(transferir(&corrente, &carteira, 0, "2026-12-14").is_err());
+    assert!(transferir(&corrente, &carteira, -100, "2026-12-14").is_err());
+    assert!(transferir(&corrente, &corrente, 100, "2026-12-14").is_err());
+    assert!(transferir(&corrente, &carteira, 100, "2026-02-30").is_err());
+    assert!(transferir(&corrente, &casa, 100, "2026-12-14").is_err());
+
+    let recusa = |sql: &str| {
+        assert!(con.execute(sql, [&casa]).is_err(), "{sql}");
+    };
+    recusa("INSERT INTO espaco VALUES ('x' || ?1, 'Outro', 'empresa', 0, 0, 0)");
+    recusa("INSERT INTO espaco VALUES ('x' || ?1, 'Outro', 'casa', 0, 0, 2)");
+    recusa("INSERT INTO conta VALUES ('x', ?1, 'Cofre', 'cofre', 0, 0, 0, 0, 0)");
+    recusa("INSERT INTO conta VALUES ('x', ?1, 'Cofre', 'corrente', 'muito', 0, 0, 0, 0)");
+    recusa("INSERT INTO conta VALUES ('x', ?1, 'Cofre', 'corrente', 0, 2, 0, 0, 0)");
+    recusa("INSERT INTO conta VALUES ('x', 'y' || ?1, 'Cofre', 'corrente', 0, 0, 0, 0, 0)");
+    recusa("INSERT INTO categoria VALUES ('x', ?1, 'Outra', 'outra', NULL, 0, 0, 0, 0)");
+    recusa("INSERT INTO categoria VALUES ('x', ?1, 'Mae de si', 'despesa', 'x', 0, 0, 0, 0)");
+    recusa("INSERT INTO operacao VALUES (?1, 0, 1, ?1, ?1, '{}')");
+    // e aceitam o que esta' certo
+    assert_eq!(
+        con.execute(
+            "INSERT INTO conta VALUES ('x', ?1, 'Cofre', 'corrente', 0, 0, 0, 0, 0)",
+            [&casa]
+        ),
+        Ok(1)
+    );
+    assert_eq!(
+        con.execute(
+            "INSERT INTO categoria VALUES ('x', ?1, 'Outra', 'despesa', NULL, 0, 0, 0, 0)",
+            [&casa]
+        ),
+        Ok(1)
+    );
+}
