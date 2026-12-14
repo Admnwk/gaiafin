@@ -76,7 +76,6 @@ class _EstadoDoAplicativo extends State<Aplicativo>
     return ListenableBuilder(
       listenable: _sessao.preferencias,
       builder: (context, _) {
-        final identidade = _sessao.preferencias.identidade;
         return MaterialApp(
           title: 'gaiafin',
           debugShowCheckedModeBanner: false,
@@ -84,8 +83,8 @@ class _EstadoDoAplicativo extends State<Aplicativo>
           locale: const Locale('pt', 'BR'),
           supportedLocales: const [Locale('pt', 'BR')],
           localizationsDelegates: GlobalMaterialLocalizations.delegates,
-          theme: temaDe(identidade, .light),
-          darkTheme: temaDe(identidade, .dark),
+          theme: temaDe(.light),
+          darkTheme: temaDe(.dark),
           themeMode: _sessao.preferencias.modo,
           home: ListenableBuilder(
             listenable: _sessao,

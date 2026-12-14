@@ -614,36 +614,28 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('ajustes: identidade e tema mudam na hora e ficam gravados', (
-    tester,
-  ) async {
+  testWidgets('ajustes: o tema muda na hora e fica gravado', (tester) async {
     final banca = await montar(tester);
     await tocar(tester, find.text('Ver com dados de exemplo'));
     await tocar(tester, find.text('Ajustes'));
     BuildContext contexto() => tester.element(find.byType(NavigationBar));
-    expect(
-      Theme.of(contexto()).colorScheme.primary,
-      paletaDe(.folha, .light).primaria,
-    );
+    expect(Theme.of(contexto()).colorScheme.primary, paletaDe(.light).primaria);
 
-    await tocar(tester, find.byKey(const Key('identidade_anil')));
-    expect(
-      Theme.of(contexto()).colorScheme.primary,
-      paletaDe(.anil, .light).primaria,
-    );
     await tocar(tester, find.text('Escuro'));
-    expect(
-      Theme.of(contexto()).colorScheme.primary,
-      paletaDe(.anil, .dark).primaria,
-    );
-    expect(banca.armazem.valores, containsPair('identidade', 'anil'));
+    expect(Theme.of(contexto()).colorScheme.primary, paletaDe(.dark).primaria);
     expect(banca.armazem.valores, containsPair('modo', 'dark'));
+    expect(banca.armazem.valores.containsKey('identidade'), isFalse);
 
     // outra abertura le o que ficou gravado
     final outra = Preferencias(banca.armazem);
     await outra.carregar();
-    expect(outra.identidade, Identidade.anil);
     expect(outra.modo, ThemeMode.dark);
+    // o arquivo de uma versao que ainda escolhia a identidade abre sem tropecar
+    final antiga = Preferencias(
+      ArmazemDeMentira()..valores = {'modo': 'light', 'identidade': 'anil'},
+    );
+    await antiga.carregar();
+    expect(antiga.modo, ThemeMode.light);
     // nos dados de exemplo nao ha' o que proteger
     expect(find.byKey(const Key('trocar_segredo')), findsNothing);
   });

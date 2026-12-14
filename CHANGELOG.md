@@ -29,7 +29,7 @@ O formato segue a ideia de um registro por versão, do mais novo para o mais ant
 - Lançar despesa, receita e transferência; dá para escrever tudo numa linha (`mercado 84,90 carteira`) e o núcleo
   separa valor, conta e categoria. Desfazer logo depois de salvar.
 - Contas e categorias com cor e ícone; categorias iniciais criadas na primeira abertura.
-- Duas aparências, Folha e Anil, cada uma em claro e escuro, e a opção de esconder os valores.
+- Aparência verde sobre papel, em claro e escuro, e a opção de esconder os valores.
 - Modo com dados de exemplo, num banco descartável: nada do que se faz nele fica gravado.
 - No Android o backup do sistema fica desligado para o aplicativo e, fora da versão de depuração, a tela não
   aparece em captura nem na lista de aplicativos recentes.

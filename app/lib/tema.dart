@@ -4,24 +4,7 @@
 
 import 'package:material_ui/material_ui.dart';
 
-/// A cara do aplicativo. Cada identidade tem as suas cores (no claro e no escuro) e a sua forma.
-enum Identidade {
-  /// Verde de folha sobre papel: cantos largos, superficies cheias.
-  folha('Folha'),
-
-  /// Azul de anil com coral sobre cinza frio: cantos curtos, contornos finos.
-  anil('Anil');
-
-  const Identidade(this.nome);
-
-  /// O nome que aparece para escolher.
-  final String nome;
-
-  static Identidade doNome(String? nome) =>
-      values.firstWhere((i) => i.name == nome, orElse: () => folha);
-}
-
-/// As cores de uma identidade num brilho. Fonte unica: o tema e o teste de contraste saem daqui.
+/// As cores do aplicativo num brilho: verde de folha sobre papel. Fonte unica: o tema e o teste de contraste saem daqui.
 class Paleta {
   const Paleta({
     required this.primaria,
@@ -106,63 +89,19 @@ const Paleta _folhaEscura = Paleta(
   saida: Color(0xFFFF9B85),
 );
 
-const Paleta _anilClara = Paleta(
-  primaria: Color(0xFF2B3A8C),
-  sobrePrimaria: Color(0xFFFFFFFF),
-  recipiente: Color(0xFFDDE1FF),
-  sobreRecipiente: Color(0xFF0E1A5E),
-  destaque: Color(0xFFB5442F),
-  sobreDestaque: Color(0xFFFFFFFF),
-  fundo: Color(0xFFF7F8FC),
-  cartao: Color(0xFFECEEF6),
-  cartaoAlto: Color(0xFFE1E4F0),
-  texto: Color(0xFF171A26),
-  textoSuave: Color(0xFF4C5166),
-  contorno: Color(0xFF6E7389),
-  contornoSuave: Color(0xFFCDD1E0),
-  erro: Color(0xFFB3261E),
-  sobreErro: Color(0xFFFFFFFF),
-  entrada: Color(0xFF0C6B5E),
-  saida: Color(0xFFB03A27),
-);
+/// As cores no brilho pedido.
+Paleta paletaDe(Brightness brilho) => switch (brilho) {
+  Brightness.light => _folhaClara,
+  Brightness.dark => _folhaEscura,
+};
 
-const Paleta _anilEscura = Paleta(
-  primaria: Color(0xFFB4BEFF),
-  sobrePrimaria: Color(0xFF14227A),
-  recipiente: Color(0xFF2B3A8C),
-  sobreRecipiente: Color(0xFFDDE1FF),
-  destaque: Color(0xFFFFB4A3),
-  sobreDestaque: Color(0xFF5C1608),
-  fundo: Color(0xFF0F1118),
-  cartao: Color(0xFF1A1D28),
-  cartaoAlto: Color(0xFF242836),
-  texto: Color(0xFFE3E5F0),
-  textoSuave: Color(0xFFB5B9CC),
-  contorno: Color(0xFF8C91A6),
-  contornoSuave: Color(0xFF353A4D),
-  erro: Color(0xFFFFB4AB),
-  sobreErro: Color(0xFF690005),
-  entrada: Color(0xFF6FD8C7),
-  saida: Color(0xFFFF9E8C),
-);
-
-/// As cores da identidade no brilho pedido.
-Paleta paletaDe(Identidade identidade, Brightness brilho) =>
-    switch ((identidade, brilho)) {
-      (Identidade.folha, Brightness.light) => _folhaClara,
-      (Identidade.folha, Brightness.dark) => _folhaEscura,
-      (Identidade.anil, Brightness.light) => _anilClara,
-      (Identidade.anil, Brightness.dark) => _anilEscura,
-    };
-
-/// O que o tema do Material nao tem: as cores de entrada e de saida e a forma da identidade.
+/// O que o tema do Material nao tem: as cores de entrada e de saida e o raio dos cantos.
 @immutable
 class Aparencia extends ThemeExtension<Aparencia> {
   const Aparencia({
     required this.entrada,
     required this.saida,
     required this.raio,
-    required this.comContorno,
   });
 
   final Color entrada;
@@ -171,23 +110,14 @@ class Aparencia extends ThemeExtension<Aparencia> {
   /// O raio dos cantos de cartao e de botao.
   final double raio;
 
-  /// Cartao com contorno fino em vez de fundo cheio.
-  final bool comContorno;
-
   static Aparencia de(BuildContext context) =>
       Theme.of(context).extension<Aparencia>()!;
 
   @override
-  Aparencia copyWith({
-    Color? entrada,
-    Color? saida,
-    double? raio,
-    bool? comContorno,
-  }) => Aparencia(
+  Aparencia copyWith({Color? entrada, Color? saida, double? raio}) => Aparencia(
     entrada: entrada ?? this.entrada,
     saida: saida ?? this.saida,
     raio: raio ?? this.raio,
-    comContorno: comContorno ?? this.comContorno,
   );
 
   @override
@@ -197,18 +127,16 @@ class Aparencia extends ThemeExtension<Aparencia> {
           entrada: Color.lerp(entrada, outra.entrada, t)!,
           saida: Color.lerp(saida, outra.saida, t)!,
           raio: raio + (outra.raio - raio) * t,
-          comContorno: t < 0.5 ? comContorno : outra.comContorno,
         );
 }
 
 /// Os numeros de dinheiro ocupam todos a mesma largura: a coluna de valores nao danca.
 const List<FontFeature> algarismosDeTabela = [FontFeature.tabularFigures()];
 
-/// O tema do aplicativo na identidade e no brilho pedidos. A fonte e' a do sistema.
-ThemeData temaDe(Identidade identidade, Brightness brilho) {
-  final p = paletaDe(identidade, brilho);
-  final folha = identidade == Identidade.folha;
-  final raio = folha ? 20.0 : 10.0;
+/// O tema do aplicativo no brilho pedido: cantos largos, superficies cheias. A fonte e' a do sistema.
+ThemeData temaDe(Brightness brilho) {
+  final p = paletaDe(brilho);
+  const raio = 20.0;
   final cores = ColorScheme.fromSeed(seedColor: p.primaria, brightness: brilho)
       .copyWith(
         primary: p.primaria,
@@ -243,25 +171,18 @@ ThemeData temaDe(Identidade identidade, Brightness brilho) {
   final textos = base.textTheme;
   return base.copyWith(
     scaffoldBackgroundColor: p.fundo,
-    extensions: [
-      Aparencia(
-        entrada: p.entrada,
-        saida: p.saida,
-        raio: raio,
-        comContorno: !folha,
-      ),
-    ],
+    extensions: [Aparencia(entrada: p.entrada, saida: p.saida, raio: raio)],
     textTheme: textos.copyWith(
       displaySmall: textos.displaySmall?.copyWith(
-        fontWeight: folha ? .w700 : .w600,
-        letterSpacing: folha ? -0.5 : -1,
+        fontWeight: .w700,
+        letterSpacing: -0.5,
       ),
       headlineSmall: textos.headlineSmall?.copyWith(fontWeight: .w700),
       titleLarge: textos.titleLarge?.copyWith(fontWeight: .w700),
       titleMedium: textos.titleMedium?.copyWith(fontWeight: .w600),
       labelLarge: textos.labelLarge?.copyWith(
         fontWeight: .w600,
-        letterSpacing: folha ? 0.1 : 0.6,
+        letterSpacing: 0.1,
       ),
     ),
     appBarTheme: AppBarTheme(
@@ -272,13 +193,10 @@ ThemeData temaDe(Identidade identidade, Brightness brilho) {
       centerTitle: false,
     ),
     cardTheme: CardThemeData(
-      color: folha ? p.cartao : p.fundo,
+      color: p.cartao,
       elevation: 0,
       margin: .zero,
-      shape: RoundedRectangleBorder(
-        borderRadius: .circular(raio),
-        side: folha ? .none : BorderSide(color: p.contornoSuave),
-      ),
+      shape: RoundedRectangleBorder(borderRadius: .circular(raio)),
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
@@ -300,13 +218,13 @@ ThemeData temaDe(Identidade identidade, Brightness brilho) {
       ),
     ),
     floatingActionButtonTheme: FloatingActionButtonThemeData(
-      backgroundColor: folha ? p.primaria : p.destaque,
-      foregroundColor: folha ? p.sobrePrimaria : p.sobreDestaque,
+      backgroundColor: p.primaria,
+      foregroundColor: p.sobrePrimaria,
       elevation: 2,
-      shape: folha ? const StadiumBorder() : forma,
+      shape: const StadiumBorder(),
     ),
     chipTheme: ChipThemeData(
-      shape: folha ? const StadiumBorder() : forma,
+      shape: const StadiumBorder(),
       side: BorderSide(color: p.contornoSuave),
       backgroundColor: p.fundo,
       selectedColor: p.recipiente,
@@ -315,20 +233,16 @@ ThemeData temaDe(Identidade identidade, Brightness brilho) {
       checkmarkColor: p.sobreRecipiente,
     ),
     inputDecorationTheme: InputDecorationThemeData(
-      filled: folha,
+      filled: true,
       fillColor: p.cartao,
-      border: folha
-          ? OutlineInputBorder(borderRadius: .circular(raio), borderSide: .none)
-          : OutlineInputBorder(
-              borderRadius: .circular(raio),
-              borderSide: BorderSide(color: p.contorno),
-            ),
-      enabledBorder: folha
-          ? OutlineInputBorder(borderRadius: .circular(raio), borderSide: .none)
-          : OutlineInputBorder(
-              borderRadius: .circular(raio),
-              borderSide: BorderSide(color: p.contorno),
-            ),
+      border: OutlineInputBorder(
+        borderRadius: .circular(raio),
+        borderSide: .none,
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: .circular(raio),
+        borderSide: .none,
+      ),
     ),
     navigationBarTheme: NavigationBarThemeData(
       backgroundColor: p.cartao,

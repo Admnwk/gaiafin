@@ -7,15 +7,13 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
-import 'tema.dart';
-
 /// Onde as preferencias ficam gravadas.
 abstract class ArmazemDePreferencias {
   Future<Map<String, Object?>> ler();
   Future<void> gravar(Map<String, Object?> valores);
 }
 
-/// Um arquivo de texto na pasta do aplicativo. So' guarda gosto (tema, identidade): nada que precise de cifra.
+/// Um arquivo de texto na pasta do aplicativo. So' guarda gosto (tema, valores a' mostra): nada que precise de cifra.
 class ArquivoDePreferencias implements ArmazemDePreferencias {
   const ArquivoDePreferencias(this.caminho);
 
@@ -43,20 +41,18 @@ class ArquivoDePreferencias implements ArmazemDePreferencias {
   }
 }
 
-/// O gosto de quem usa: tema, identidade, valores a' mostra e biometria.
+/// O gosto de quem usa: tema, valores a' mostra e biometria.
 class Preferencias extends ChangeNotifier {
   Preferencias(this._armazem);
 
   final ArmazemDePreferencias _armazem;
 
   ThemeMode _modo = ThemeMode.system;
-  Identidade _identidade = Identidade.folha;
   bool _ocultarValores = false;
   bool _biometria = false;
   bool _fraseConferida = false;
 
   ThemeMode get modo => _modo;
-  Identidade get identidade => _identidade;
 
   /// Os valores aparecem como bolinhas ate' quem usa pedir para ver.
   bool get ocultarValores => _ocultarValores;
@@ -73,7 +69,6 @@ class Preferencias extends ChangeNotifier {
       (m) => m.name == v['modo'],
       orElse: () => ThemeMode.system,
     );
-    _identidade = Identidade.doNome(v['identidade'] as String?);
     _ocultarValores = v['ocultar_valores'] == true;
     _biometria = v['biometria'] == true;
     _fraseConferida = v['frase_conferida'] == true;
@@ -85,7 +80,6 @@ class Preferencias extends ChangeNotifier {
     notifyListeners();
     return _armazem.gravar({
       'modo': _modo.name,
-      'identidade': _identidade.name,
       'ocultar_valores': _ocultarValores,
       'biometria': _biometria,
       'frase_conferida': _fraseConferida,
@@ -93,9 +87,6 @@ class Preferencias extends ChangeNotifier {
   }
 
   Future<void> escolherModo(ThemeMode modo) => _mudar(() => _modo = modo);
-
-  Future<void> escolherIdentidade(Identidade identidade) =>
-      _mudar(() => _identidade = identidade);
 
   Future<void> ocultar(bool ocultar) => _mudar(() => _ocultarValores = ocultar);
 

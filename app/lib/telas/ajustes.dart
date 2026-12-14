@@ -7,7 +7,6 @@ import 'package:material_ui/material_ui.dart';
 import '../nucleo.dart';
 import '../pecas.dart';
 import '../sessao.dart';
-import '../tema.dart';
 import '../textos.dart';
 import 'frase.dart';
 import 'segredo.dart';
@@ -66,28 +65,6 @@ class TelaAjustes extends StatelessWidget {
               ],
               selected: {preferencias.modo},
               onSelectionChanged: (e) => preferencias.escolherModo(e.first),
-            ),
-          ),
-          const SizedBox(height: 12),
-          Padding(
-            padding: const .symmetric(horizontal: 20),
-            child: Row(
-              children: [
-                for (final identidade in Identidade.values)
-                  Expanded(
-                    child: Padding(
-                      padding: .only(
-                        right: identidade == Identidade.values.last ? 0 : 12,
-                      ),
-                      child: _Amostra(
-                        identidade: identidade,
-                        escolhida: preferencias.identidade == identidade,
-                        aoEscolher: () =>
-                            preferencias.escolherIdentidade(identidade),
-                      ),
-                    ),
-                  ),
-              ],
             ),
           ),
           titulo('Privacidade'),
@@ -187,75 +164,6 @@ class TelaAjustes extends StatelessWidget {
   Future<void> _abrir(BuildContext context, Widget tela) {
     return Navigator.of(context)
         .push<void>(MaterialPageRoute(builder: (_) => tela));
-  }
-}
-
-/// Uma amostra da identidade, com as cores dela no brilho em uso.
-class _Amostra extends StatelessWidget {
-  const _Amostra({
-    required this.identidade,
-    required this.escolhida,
-    required this.aoEscolher,
-  });
-
-  final Identidade identidade;
-  final bool escolhida;
-  final VoidCallback aoEscolher;
-
-  @override
-  Widget build(BuildContext context) {
-    final tema = Theme.of(context);
-    final p = paletaDe(identidade, tema.brightness);
-    final raio = identidade == .folha ? 20.0 : 10.0;
-    return Semantics(
-      button: true,
-      selected: escolhida,
-      label: 'Identidade ${identidade.nome}',
-      child: InkWell(
-        key: Key('identidade_${identidade.name}'),
-        borderRadius: .circular(raio),
-        onTap: aoEscolher,
-        child: Container(
-          padding: const .all(14),
-          decoration: BoxDecoration(
-            color: p.fundo,
-            borderRadius: .circular(raio),
-            border: Border.all(
-              color: escolhida ? tema.colorScheme.primary : p.contornoSuave,
-              width: escolhida ? 3 : 1,
-            ),
-          ),
-          child: Column(
-            crossAxisAlignment: .start,
-            children: [
-              Row(
-                children: [
-                  for (final cor in [p.primaria, p.destaque, p.recipiente])
-                    Container(
-                      width: 22,
-                      height: 22,
-                      margin: const .only(right: 6),
-                      decoration: BoxDecoration(
-                        color: cor,
-                        borderRadius: .circular(raio / 3),
-                      ),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Text(
-                identidade.nome,
-                style: tema.textTheme.titleMedium?.copyWith(color: p.texto),
-              ),
-              Text(
-                identidade == .folha ? 'Verde e papel' : 'Anil e coral',
-                style: tema.textTheme.bodySmall?.copyWith(color: p.textoSuave),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
   }
 }
 
