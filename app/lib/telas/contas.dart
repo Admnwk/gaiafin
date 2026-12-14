@@ -257,6 +257,7 @@ class _EstadoDaConta extends State<TelaConta> {
                 const SizedBox(height: 16),
                 DropdownButtonFormField<String?>(
                   key: const Key('paga_com'),
+                  isExpanded: true,
                   initialValue: _pagaCom,
                   decoration: const InputDecoration(
                     labelText: 'Conta que paga a fatura',
@@ -370,6 +371,7 @@ class _DiasDoCartao extends StatelessWidget {
             Expanded(
               child: DropdownButtonFormField<int>(
                 key: const Key('dia_fechamento'),
+                isExpanded: true,
                 initialValue: fechamento,
                 decoration: const InputDecoration(labelText: 'Fecha no'),
                 items: dias,
@@ -380,6 +382,7 @@ class _DiasDoCartao extends StatelessWidget {
             Expanded(
               child: DropdownButtonFormField<int>(
                 key: const Key('dia_vencimento'),
+                isExpanded: true,
                 initialValue: vencimento,
                 decoration: const InputDecoration(labelText: 'Vence no'),
                 items: dias,

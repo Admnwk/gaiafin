@@ -412,7 +412,9 @@ class _Regua extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 6),
-              Row(
+              // Wrap: com fonte grande, o "de" e o limite descem para a linha de baixo em vez de estourar
+              Wrap(
+                crossAxisAlignment: .center,
                 children: [
                   const Text('Disponível '),
                   Valor(disponivel, oculto: oculto),
@@ -502,7 +504,8 @@ class _ResumoDaFatura extends StatelessWidget {
                 estilo: tema.textTheme.headlineSmall,
               ),
               if (fatura.pago > 0)
-                Row(
+                Wrap(
+                  crossAxisAlignment: .center,
                   children: [
                     Text('Pago ', style: suave),
                     Valor(fatura.pago, oculto: oculto, estilo: suave),
@@ -681,6 +684,7 @@ class _EstadoDePagar extends State<_Pagar> {
           else
             DropdownButtonFormField<String>(
               key: const Key('pagar_de'),
+              isExpanded: true,
               initialValue: _de,
               decoration: const InputDecoration(labelText: 'Pagar com'),
               items: [

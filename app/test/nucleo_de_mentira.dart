@@ -865,8 +865,17 @@ class NucleoDeMentira implements Nucleo {
     String espaco,
     String hoje,
   ) async {
-    if (!aberto) throw _fechada;
-    return List.of(sugestoes);
+    final fixas = await contasFixas(espaco);
+    // como o nucleo: o que ja' tem conta fixa viva com a mesma conta e a mesma descricao nao e' sugerido
+    return sugestoes
+        .where(
+          (s) => !fixas.any(
+            (f) =>
+                f.dados.conta == s.conta &&
+                _dobra(f.dados.descricao) == _dobra(s.descricao),
+          ),
+        )
+        .toList();
   }
 
   @override

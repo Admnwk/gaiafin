@@ -275,8 +275,10 @@ class _Sugestao extends StatelessWidget {
                   color: tema.colorScheme.onSurfaceVariant,
                 ),
               ),
-              Row(
-                mainAxisAlignment: .end,
+              // OverflowBar: sem espaco para os dois lado a lado, um vai para baixo do outro
+              OverflowBar(
+                alignment: .end,
+                overflowAlignment: .end,
                 children: [
                   TextButton(
                     key: Key('dispensar_${s.descricao}'),
@@ -548,6 +550,7 @@ class _EstadoDaFixa extends State<TelaFixa> {
                 const SizedBox(height: 8),
                 DropdownButtonFormField<int?>(
                   key: const Key('dia_da_fixa'),
+                  isExpanded: true,
                   initialValue: _dia,
                   decoration: const InputDecoration(labelText: 'No dia'),
                   items: [
