@@ -966,3 +966,96 @@ fn cada_erro_tem_o_seu_codigo() {
     );
     assert_eq!(Invalido::ValorZero.codigo(), "lancamento.valor_zero");
 }
+
+// ---------------------------------------------------------------- excluir junto de outra mudanca
+
+#[test]
+fn a_marca_de_exclusao_junto_de_outro_campo_nao_dispensa_a_conferencia() {
+    let mut b = bancada();
+    let banco = &mut b.banco;
+    let casa = espaco(banco, "Casa");
+    let carteira = conta(banco, casa.id, "Carteira");
+    let meu = espaco(banco, "Meu");
+    let de_outro_espaco = conta(banco, meu.id, "Minha conta");
+    let compra = lancamento(banco, casa.id, carteira.id, -8490, "2026-12-14");
+    let operacoes = banco.operacoes().expect("operacoes").len();
+
+    assert_eq!(
+        banco.alterar(
+            compra.id,
+            CamposLancamento {
+                valor: Some(c(0)),
+                excluido: Some(true),
+                ..Default::default()
+            }
+        ),
+        Err(Erro::Invalido(Invalido::ValorZero))
+    );
+    assert_eq!(
+        banco.alterar(
+            compra.id,
+            CamposLancamento {
+                conta: Some(de_outro_espaco.id),
+                excluido: Some(true),
+                ..Default::default()
+            }
+        ),
+        Err(Erro::Referencia)
+    );
+    assert_eq!(banco.obter::<Lancamento>(compra.id), Ok(compra.clone()));
+    assert_eq!(banco.operacoes().expect("operacoes").len(), operacoes);
+
+    // com o outro campo certo, as duas coisas sao gravadas
+    let excluida = banco
+        .alterar(
+            compra.id,
+            CamposLancamento {
+                descricao: Some("lancada por engano".to_string()),
+                excluido: Some(true),
+                ..Default::default()
+            },
+        )
+        .expect("alterar e excluir");
+    assert!(excluida.excluido);
+    assert_eq!(excluida.descricao, "lancada por engano");
+    assert_eq!(
+        banco.obter::<Lancamento>(compra.id),
+        Err(Erro::NaoEncontrado)
+    );
+    let de_volta = banco.restaurar::<Lancamento>(compra.id).expect("restaurar");
+    assert_eq!(de_volta.descricao, "lancada por engano");
+    assert_eq!(de_volta.valor, c(-8490));
+}
+
+#[test]
+fn o_que_ficou_sem_aquilo_de_que_depende_ainda_pode_ser_excluido() {
+    let mut b = bancada();
+    let banco = &mut b.banco;
+    // um espaco so' com categorias pode ser excluido; as categorias dele ficam
+    let vazio = espaco(banco, "Vazio");
+    let lazer = categoria(banco, vazio.id, "Lazer", None);
+    banco.excluir::<Espaco>(vazio.id).expect("excluir o espaco");
+
+    // alterar a categoria nao da': o espaco dela nao existe mais
+    assert_eq!(
+        banco.alterar(
+            lazer.id,
+            CamposCategoria {
+                nome: Some("Passeio".to_string()),
+                ..Default::default()
+            }
+        ),
+        Err(Erro::Referencia)
+    );
+    // excluir da'
+    let excluida = banco
+        .excluir::<Categoria>(lazer.id)
+        .expect("excluir a categoria");
+    assert!(excluida.excluido);
+    assert_eq!(excluida.nome, "Lazer");
+    // e restaurar confere de novo
+    assert_eq!(
+        banco.restaurar::<Categoria>(lazer.id),
+        Err(Erro::Referencia)
+    );
+}

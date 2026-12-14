@@ -25,8 +25,8 @@ impl Id {
         let mut bytes = [0u8; 16];
         bytes[..6].copy_from_slice(&milissegundos.to_be_bytes()[2..]);
         bytes[6..].copy_from_slice(&sorteio);
-        bytes[6] = 0x70 | (bytes[6] & 0x0f);
-        bytes[8] = 0x80 | (bytes[8] & 0x3f);
+        bytes[6] = 0x70 + (bytes[6] & 0x0f);
+        bytes[8] = 0x80 + (bytes[8] & 0x3f);
         Self(bytes)
     }
 
@@ -55,7 +55,7 @@ impl Id {
                 b'A'..=b'F' => c - b'A' + 10,
                 _ => return Err(Invalido::Id),
             };
-            bytes[lidos / 2] = (bytes[lidos / 2] << 4) | valor;
+            bytes[lidos / 2] = bytes[lidos / 2] * 16 + valor;
             lidos += 1;
         }
         Ok(Self(bytes))

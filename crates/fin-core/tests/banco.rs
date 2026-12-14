@@ -29,7 +29,12 @@ fn grava_fecha_e_le_com_a_mesma_chave() {
         banco.ler_meta("saudacao").expect("ler"),
         Some("boa noite".to_string())
     );
-    assert!(!banco.versao_da_cifra().expect("cifra").trim().is_empty());
+    // a cifra se apresenta pelo numero da versao, como em `4.21.0 community`
+    let cifra = banco.versao_da_cifra().expect("cifra");
+    assert!(
+        cifra.starts_with(|c: char| c.is_ascii_digit()) && cifra.contains('.'),
+        "{cifra}"
+    );
 }
 
 #[test]
@@ -327,4 +332,46 @@ fn as_tabelas_tambem_recusam_valor_e_data_que_o_programa_recusa() {
         ),
         Ok(1)
     );
+}
+
+// ---------------------------------------------------------------- o inicio do arquivo
+
+#[test]
+fn so_e_banco_em_claro_o_arquivo_que_comeca_como_um() {
+    let pasta = pasta();
+    let caminho = pasta.path().join("arquivo");
+    assert_eq!(em_claro(&caminho), Ok(false), "arquivo que nao existe");
+    let inicio = b"SQLite format 3\0";
+    for (conteudo, esperado) in [
+        (&b""[..], false),
+        (&b"SQLit"[..], false),
+        (&inicio[..15], false),
+        (&inicio[..], true),
+        (&b"SQLite format 3\0e o resto do arquivo"[..], true),
+        (&b"SQLite format 4\0e o resto do arquivo"[..], false),
+    ] {
+        std::fs::write(&caminho, conteudo).expect("gravar");
+        assert_eq!(em_claro(&caminho), Ok(esperado), "{conteudo:?}");
+    }
+}
+
+#[test]
+fn arquivo_que_nao_pode_ser_lido_e_erro_e_nao_resposta() {
+    let pasta = pasta();
+    // uma pasta no lugar do arquivo: ha' sistema que nao a abre e ha' sistema que abre e nao le
+    assert!(matches!(em_claro(pasta.path()), Err(Erro::Arquivo(_))));
+}
+
+/// No Windows a trava de outro programa faz a leitura falhar com o arquivo ja' aberto.
+#[cfg(windows)]
+#[test]
+fn arquivo_travado_por_outro_programa_e_erro_e_nao_resposta() {
+    let pasta = pasta();
+    let caminho = pasta.path().join("arquivo");
+    std::fs::write(&caminho, b"SQLite format 3\0e o resto do arquivo").expect("gravar");
+    let trava = std::fs::File::open(&caminho).expect("abrir");
+    trava.lock().expect("travar");
+    assert!(matches!(em_claro(&caminho), Err(Erro::Arquivo(_))));
+    trava.unlock().expect("soltar");
+    assert_eq!(em_claro(&caminho), Ok(true));
 }

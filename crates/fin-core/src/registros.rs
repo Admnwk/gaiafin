@@ -111,15 +111,18 @@ impl Banco {
                 .ok_or(Erro::Referencia)?
         };
         let depois = campos.sobre(antes.as_ref(), alvo, espaco, relogio.instante())?;
-        if depois.excluido() && antes.is_some() {
-            if depois.em_uso(&tx)? {
-                return Err(Erro::EmUso);
-            }
-        } else {
+        let mudanca = campos.mudanca();
+        let exclusao = depois.excluido() && antes.is_some();
+        if exclusao && depois.em_uso(&tx)? {
+            return Err(Erro::EmUso);
+        }
+        // excluir e' so' por a marca, e por isso o registro nao e' conferido de novo: o que ficou fora da regra
+        // ainda pode ser excluido. Qualquer outro campo que venha junto e' conferido como numa alteracao.
+        if !exclusao || mudanca != T::Campos::so_a_marca(true).mudanca() {
             depois.conferir()?;
             depois.validar(&tx)?;
         }
-        registrar(&tx, relogio, espaco, alvo, campos.mudanca())?;
+        registrar(&tx, relogio, espaco, alvo, mudanca)?;
         let gravado = ler::<T>(&tx, alvo)?.ok_or(Erro::NaoEncontrado)?;
         tx.commit()?;
         Ok(gravado)

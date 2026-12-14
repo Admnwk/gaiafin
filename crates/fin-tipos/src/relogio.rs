@@ -45,15 +45,9 @@ impl Relogio {
     /// O relogio no milissegundo e no contador informados. Milissegundo negativo vira zero e o que passar de
     /// [`Relogio::MS_MAXIMO`] fica nele.
     #[must_use]
-    pub const fn novo(milissegundos: i64, contador: u16) -> Self {
-        let ms = if milissegundos < 0 {
-            0
-        } else if milissegundos > Self::MS_MAXIMO {
-            Self::MS_MAXIMO
-        } else {
-            milissegundos
-        };
-        Self((ms << Self::BITS_DO_CONTADOR) | contador as i64)
+    pub fn novo(milissegundos: i64, contador: u16) -> Self {
+        let ms = milissegundos.clamp(0, Self::MS_MAXIMO);
+        Self((ms << Self::BITS_DO_CONTADOR) + i64::from(contador))
     }
 
     /// O relogio a partir do numero guardado.
@@ -89,7 +83,7 @@ impl Relogio {
     /// O valor seguinte, sempre maior que este: o relogio do aparelho com o contador em zero, se ele estiver
     /// adiante; senao, este valor mais um (o contador cheio passa para o milissegundo seguinte).
     #[must_use]
-    pub const fn proximo(self, agora_ms: i64) -> Self {
+    pub fn proximo(self, agora_ms: i64) -> Self {
         let agora = Self::novo(agora_ms, 0);
         if agora.0 > self.0 {
             agora
