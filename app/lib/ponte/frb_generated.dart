@@ -73,7 +73,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.12.0';
 
   @override
-  int get rustContentHash => 1378106025;
+  int get rustContentHash => -964528176;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -85,9 +85,131 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
 }
 
 abstract class RustLibApi extends BaseApi {
+  Future<void> crateApiAbrirComChave({
+    required String pasta,
+    required List<int> chave,
+  });
+
+  Future<void> crateApiAbrirComSegredo({
+    required String pasta,
+    required String segredo,
+  });
+
+  Future<void> crateApiAbrirDemonstracao({required String pasta});
+
   Future<Autoteste> crateApiAutoteste({required String pasta});
 
+  Future<List<Categoria>> crateApiCategorias({required String espaco});
+
+  Future<Uint8List> crateApiChaveParaOAparelho();
+
+  List<String> crateApiCompletarPalavra({
+    required String inicio,
+    required int limite,
+  });
+
+  Future<List<Conta>> crateApiContas({required String espaco});
+
+  Future<Espaco> crateApiCriarEspaco({
+    required String nome,
+    required TipoDeEspaco tipo,
+  });
+
+  Future<String> crateApiCriarGuarda({
+    required String pasta,
+    required String segredo,
+    required TipoDeSegredo tipo,
+  });
+
+  Future<List<Espaco>> crateApiEspacos();
+
+  EstadoDaSessao crateApiEstadoDaSessao();
+
+  Future<void> crateApiExcluir({
+    required TipoDeRegistro tipo,
+    required String id,
+  });
+
+  Future<void> crateApiFechar();
+
+  Future<FiltroDeMovimentos> crateApiFiltroDeMovimentosDefault();
+
+  Future<Habitos> crateApiHabitos({required String espaco});
+
   Future<void> crateApiIniciar();
+
+  Future<Rascunho> crateApiInterpretar({
+    required String espaco,
+    required String linha,
+  });
+
+  Future<List<Movimento>> crateApiMovimentos({
+    required String espaco,
+    required FiltroDeMovimentos filtro,
+  });
+
+  Future<String> crateApiNovaFrase({
+    required String pasta,
+    required String segredo,
+  });
+
+  Future<Posicao> crateApiPosicao({required String espaco, String? ate});
+
+  Future<void> crateApiRecuperarComFrase({
+    required String pasta,
+    required String frase,
+    required String segredo,
+    required TipoDeSegredo tipo,
+  });
+
+  Future<void> crateApiRestaurar({
+    required TipoDeRegistro tipo,
+    required String id,
+  });
+
+  Future<Categoria> crateApiSalvarCategoria({
+    required String espaco,
+    String? id,
+    required DadosDaCategoria dados,
+  });
+
+  Future<Conta> crateApiSalvarConta({
+    required String espaco,
+    String? id,
+    required DadosDaConta dados,
+  });
+
+  Future<Movimento> crateApiSalvarLancamento({
+    required String espaco,
+    String? id,
+    required DadosDoLancamento dados,
+  });
+
+  Future<Movimento> crateApiSalvarTransferencia({
+    required String espaco,
+    String? id,
+    required DadosDaTransferencia dados,
+  });
+
+  bool crateApiSegredoAceito({
+    required String segredo,
+    required TipoDeSegredo tipo,
+  });
+
+  Future<SituacaoDaGuarda?> crateApiSituacaoDaGuarda({required String pasta});
+
+  Future<Totais> crateApiTotais({
+    required String espaco,
+    required String de,
+    required String ate,
+  });
+
+  Future<void> crateApiTrocarSegredo({
+    required String pasta,
+    required String atual,
+    required String novo,
+    required TipoDeSegredo tipo,
+  });
 }
 
 class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
@@ -99,6 +221,102 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   });
 
   @override
+  Future<void> crateApiAbrirComChave({
+    required String pasta,
+    required List<int> chave,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(pasta, serializer);
+          sse_encode_list_prim_u_8_loose(chave, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 1,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_falha,
+        ),
+        constMeta: kCrateApiAbrirComChaveConstMeta,
+        argValues: [pasta, chave],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiAbrirComChaveConstMeta => const TaskConstMeta(
+    debugName: "abrir_com_chave",
+    argNames: ["pasta", "chave"],
+  );
+
+  @override
+  Future<void> crateApiAbrirComSegredo({
+    required String pasta,
+    required String segredo,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(pasta, serializer);
+          sse_encode_String(segredo, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 2,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_falha,
+        ),
+        constMeta: kCrateApiAbrirComSegredoConstMeta,
+        argValues: [pasta, segredo],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiAbrirComSegredoConstMeta => const TaskConstMeta(
+    debugName: "abrir_com_segredo",
+    argNames: ["pasta", "segredo"],
+  );
+
+  @override
+  Future<void> crateApiAbrirDemonstracao({required String pasta}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(pasta, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 3,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_falha,
+        ),
+        constMeta: kCrateApiAbrirDemonstracaoConstMeta,
+        argValues: [pasta],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiAbrirDemonstracaoConstMeta =>
+      const TaskConstMeta(debugName: "abrir_demonstracao", argNames: ["pasta"]);
+
+  @override
   Future<Autoteste> crateApiAutoteste({required String pasta}) {
     return handler.executeNormal(
       NormalTask(
@@ -108,7 +326,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 1,
+            funcId: 4,
             port: port_,
           );
         },
@@ -127,6 +345,354 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "autoteste", argNames: ["pasta"]);
 
   @override
+  Future<List<Categoria>> crateApiCategorias({required String espaco}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(espaco, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 5,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_categoria,
+          decodeErrorData: sse_decode_falha,
+        ),
+        constMeta: kCrateApiCategoriasConstMeta,
+        argValues: [espaco],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCategoriasConstMeta =>
+      const TaskConstMeta(debugName: "categorias", argNames: ["espaco"]);
+
+  @override
+  Future<Uint8List> crateApiChaveParaOAparelho() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 6,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_prim_u_8_strict,
+          decodeErrorData: sse_decode_falha,
+        ),
+        constMeta: kCrateApiChaveParaOAparelhoConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiChaveParaOAparelhoConstMeta =>
+      const TaskConstMeta(debugName: "chave_para_o_aparelho", argNames: []);
+
+  @override
+  List<String> crateApiCompletarPalavra({
+    required String inicio,
+    required int limite,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(inicio, serializer);
+          sse_encode_u_32(limite, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 7)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_String,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiCompletarPalavraConstMeta,
+        argValues: [inicio, limite],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCompletarPalavraConstMeta => const TaskConstMeta(
+    debugName: "completar_palavra",
+    argNames: ["inicio", "limite"],
+  );
+
+  @override
+  Future<List<Conta>> crateApiContas({required String espaco}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(espaco, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 8,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_conta,
+          decodeErrorData: sse_decode_falha,
+        ),
+        constMeta: kCrateApiContasConstMeta,
+        argValues: [espaco],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiContasConstMeta =>
+      const TaskConstMeta(debugName: "contas", argNames: ["espaco"]);
+
+  @override
+  Future<Espaco> crateApiCriarEspaco({
+    required String nome,
+    required TipoDeEspaco tipo,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(nome, serializer);
+          sse_encode_tipo_de_espaco(tipo, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 9,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_espaco,
+          decodeErrorData: sse_decode_falha,
+        ),
+        constMeta: kCrateApiCriarEspacoConstMeta,
+        argValues: [nome, tipo],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCriarEspacoConstMeta => const TaskConstMeta(
+    debugName: "criar_espaco",
+    argNames: ["nome", "tipo"],
+  );
+
+  @override
+  Future<String> crateApiCriarGuarda({
+    required String pasta,
+    required String segredo,
+    required TipoDeSegredo tipo,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(pasta, serializer);
+          sse_encode_String(segredo, serializer);
+          sse_encode_tipo_de_segredo(tipo, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 10,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_falha,
+        ),
+        constMeta: kCrateApiCriarGuardaConstMeta,
+        argValues: [pasta, segredo, tipo],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCriarGuardaConstMeta => const TaskConstMeta(
+    debugName: "criar_guarda",
+    argNames: ["pasta", "segredo", "tipo"],
+  );
+
+  @override
+  Future<List<Espaco>> crateApiEspacos() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 11,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_espaco,
+          decodeErrorData: sse_decode_falha,
+        ),
+        constMeta: kCrateApiEspacosConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiEspacosConstMeta =>
+      const TaskConstMeta(debugName: "espacos", argNames: []);
+
+  @override
+  EstadoDaSessao crateApiEstadoDaSessao() {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 12)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_estado_da_sessao,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiEstadoDaSessaoConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiEstadoDaSessaoConstMeta =>
+      const TaskConstMeta(debugName: "estado_da_sessao", argNames: []);
+
+  @override
+  Future<void> crateApiExcluir({
+    required TipoDeRegistro tipo,
+    required String id,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_tipo_de_registro(tipo, serializer);
+          sse_encode_String(id, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 13,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_falha,
+        ),
+        constMeta: kCrateApiExcluirConstMeta,
+        argValues: [tipo, id],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiExcluirConstMeta =>
+      const TaskConstMeta(debugName: "excluir", argNames: ["tipo", "id"]);
+
+  @override
+  Future<void> crateApiFechar() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 14,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiFecharConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiFecharConstMeta =>
+      const TaskConstMeta(debugName: "fechar", argNames: []);
+
+  @override
+  Future<FiltroDeMovimentos> crateApiFiltroDeMovimentosDefault() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 15,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_filtro_de_movimentos,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiFiltroDeMovimentosDefaultConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiFiltroDeMovimentosDefaultConstMeta =>
+      const TaskConstMeta(
+        debugName: "filtro_de_movimentos_default",
+        argNames: [],
+      );
+
+  @override
+  Future<Habitos> crateApiHabitos({required String espaco}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(espaco, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 16,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_habitos,
+          decodeErrorData: sse_decode_falha,
+        ),
+        constMeta: kCrateApiHabitosConstMeta,
+        argValues: [espaco],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiHabitosConstMeta =>
+      const TaskConstMeta(debugName: "habitos", argNames: ["espaco"]);
+
+  @override
   Future<void> crateApiIniciar() {
     return handler.executeNormal(
       NormalTask(
@@ -135,7 +701,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 2,
+            funcId: 17,
             port: port_,
           );
         },
@@ -152,6 +718,483 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   TaskConstMeta get kCrateApiIniciarConstMeta =>
       const TaskConstMeta(debugName: "iniciar", argNames: []);
+
+  @override
+  Future<Rascunho> crateApiInterpretar({
+    required String espaco,
+    required String linha,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(espaco, serializer);
+          sse_encode_String(linha, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 18,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_rascunho,
+          decodeErrorData: sse_decode_falha,
+        ),
+        constMeta: kCrateApiInterpretarConstMeta,
+        argValues: [espaco, linha],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiInterpretarConstMeta => const TaskConstMeta(
+    debugName: "interpretar",
+    argNames: ["espaco", "linha"],
+  );
+
+  @override
+  Future<List<Movimento>> crateApiMovimentos({
+    required String espaco,
+    required FiltroDeMovimentos filtro,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(espaco, serializer);
+          sse_encode_box_autoadd_filtro_de_movimentos(filtro, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 19,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_movimento,
+          decodeErrorData: sse_decode_falha,
+        ),
+        constMeta: kCrateApiMovimentosConstMeta,
+        argValues: [espaco, filtro],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiMovimentosConstMeta => const TaskConstMeta(
+    debugName: "movimentos",
+    argNames: ["espaco", "filtro"],
+  );
+
+  @override
+  Future<String> crateApiNovaFrase({
+    required String pasta,
+    required String segredo,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(pasta, serializer);
+          sse_encode_String(segredo, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 20,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_falha,
+        ),
+        constMeta: kCrateApiNovaFraseConstMeta,
+        argValues: [pasta, segredo],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNovaFraseConstMeta => const TaskConstMeta(
+    debugName: "nova_frase",
+    argNames: ["pasta", "segredo"],
+  );
+
+  @override
+  Future<Posicao> crateApiPosicao({required String espaco, String? ate}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(espaco, serializer);
+          sse_encode_opt_String(ate, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 21,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_posicao,
+          decodeErrorData: sse_decode_falha,
+        ),
+        constMeta: kCrateApiPosicaoConstMeta,
+        argValues: [espaco, ate],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiPosicaoConstMeta =>
+      const TaskConstMeta(debugName: "posicao", argNames: ["espaco", "ate"]);
+
+  @override
+  Future<void> crateApiRecuperarComFrase({
+    required String pasta,
+    required String frase,
+    required String segredo,
+    required TipoDeSegredo tipo,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(pasta, serializer);
+          sse_encode_String(frase, serializer);
+          sse_encode_String(segredo, serializer);
+          sse_encode_tipo_de_segredo(tipo, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 22,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_falha,
+        ),
+        constMeta: kCrateApiRecuperarComFraseConstMeta,
+        argValues: [pasta, frase, segredo, tipo],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiRecuperarComFraseConstMeta => const TaskConstMeta(
+    debugName: "recuperar_com_frase",
+    argNames: ["pasta", "frase", "segredo", "tipo"],
+  );
+
+  @override
+  Future<void> crateApiRestaurar({
+    required TipoDeRegistro tipo,
+    required String id,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_tipo_de_registro(tipo, serializer);
+          sse_encode_String(id, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 23,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_falha,
+        ),
+        constMeta: kCrateApiRestaurarConstMeta,
+        argValues: [tipo, id],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiRestaurarConstMeta =>
+      const TaskConstMeta(debugName: "restaurar", argNames: ["tipo", "id"]);
+
+  @override
+  Future<Categoria> crateApiSalvarCategoria({
+    required String espaco,
+    String? id,
+    required DadosDaCategoria dados,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(espaco, serializer);
+          sse_encode_opt_String(id, serializer);
+          sse_encode_box_autoadd_dados_da_categoria(dados, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 24,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_categoria,
+          decodeErrorData: sse_decode_falha,
+        ),
+        constMeta: kCrateApiSalvarCategoriaConstMeta,
+        argValues: [espaco, id, dados],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSalvarCategoriaConstMeta => const TaskConstMeta(
+    debugName: "salvar_categoria",
+    argNames: ["espaco", "id", "dados"],
+  );
+
+  @override
+  Future<Conta> crateApiSalvarConta({
+    required String espaco,
+    String? id,
+    required DadosDaConta dados,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(espaco, serializer);
+          sse_encode_opt_String(id, serializer);
+          sse_encode_box_autoadd_dados_da_conta(dados, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 25,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_conta,
+          decodeErrorData: sse_decode_falha,
+        ),
+        constMeta: kCrateApiSalvarContaConstMeta,
+        argValues: [espaco, id, dados],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSalvarContaConstMeta => const TaskConstMeta(
+    debugName: "salvar_conta",
+    argNames: ["espaco", "id", "dados"],
+  );
+
+  @override
+  Future<Movimento> crateApiSalvarLancamento({
+    required String espaco,
+    String? id,
+    required DadosDoLancamento dados,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(espaco, serializer);
+          sse_encode_opt_String(id, serializer);
+          sse_encode_box_autoadd_dados_do_lancamento(dados, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 26,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_movimento,
+          decodeErrorData: sse_decode_falha,
+        ),
+        constMeta: kCrateApiSalvarLancamentoConstMeta,
+        argValues: [espaco, id, dados],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSalvarLancamentoConstMeta => const TaskConstMeta(
+    debugName: "salvar_lancamento",
+    argNames: ["espaco", "id", "dados"],
+  );
+
+  @override
+  Future<Movimento> crateApiSalvarTransferencia({
+    required String espaco,
+    String? id,
+    required DadosDaTransferencia dados,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(espaco, serializer);
+          sse_encode_opt_String(id, serializer);
+          sse_encode_box_autoadd_dados_da_transferencia(dados, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 27,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_movimento,
+          decodeErrorData: sse_decode_falha,
+        ),
+        constMeta: kCrateApiSalvarTransferenciaConstMeta,
+        argValues: [espaco, id, dados],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSalvarTransferenciaConstMeta =>
+      const TaskConstMeta(
+        debugName: "salvar_transferencia",
+        argNames: ["espaco", "id", "dados"],
+      );
+
+  @override
+  bool crateApiSegredoAceito({
+    required String segredo,
+    required TipoDeSegredo tipo,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(segredo, serializer);
+          sse_encode_tipo_de_segredo(tipo, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 28)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiSegredoAceitoConstMeta,
+        argValues: [segredo, tipo],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSegredoAceitoConstMeta => const TaskConstMeta(
+    debugName: "segredo_aceito",
+    argNames: ["segredo", "tipo"],
+  );
+
+  @override
+  Future<SituacaoDaGuarda?> crateApiSituacaoDaGuarda({required String pasta}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(pasta, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 29,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_opt_box_autoadd_situacao_da_guarda,
+          decodeErrorData: sse_decode_falha,
+        ),
+        constMeta: kCrateApiSituacaoDaGuardaConstMeta,
+        argValues: [pasta],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSituacaoDaGuardaConstMeta =>
+      const TaskConstMeta(debugName: "situacao_da_guarda", argNames: ["pasta"]);
+
+  @override
+  Future<Totais> crateApiTotais({
+    required String espaco,
+    required String de,
+    required String ate,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(espaco, serializer);
+          sse_encode_String(de, serializer);
+          sse_encode_String(ate, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 30,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_totais,
+          decodeErrorData: sse_decode_falha,
+        ),
+        constMeta: kCrateApiTotaisConstMeta,
+        argValues: [espaco, de, ate],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTotaisConstMeta => const TaskConstMeta(
+    debugName: "totais",
+    argNames: ["espaco", "de", "ate"],
+  );
+
+  @override
+  Future<void> crateApiTrocarSegredo({
+    required String pasta,
+    required String atual,
+    required String novo,
+    required TipoDeSegredo tipo,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(pasta, serializer);
+          sse_encode_String(atual, serializer);
+          sse_encode_String(novo, serializer);
+          sse_encode_tipo_de_segredo(tipo, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 31,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_falha,
+        ),
+        constMeta: kCrateApiTrocarSegredoConstMeta,
+        argValues: [pasta, atual, novo, tipo],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTrocarSegredoConstMeta => const TaskConstMeta(
+    debugName: "trocar_segredo",
+    argNames: ["pasta", "atual", "novo", "tipo"],
+  );
 
   @protected
   String dco_decode_String(dynamic raw) {
@@ -183,18 +1226,409 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  DadosDaCategoria dco_decode_box_autoadd_dados_da_categoria(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_dados_da_categoria(raw);
+  }
+
+  @protected
+  DadosDaConta dco_decode_box_autoadd_dados_da_conta(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_dados_da_conta(raw);
+  }
+
+  @protected
+  DadosDaTransferencia dco_decode_box_autoadd_dados_da_transferencia(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_dados_da_transferencia(raw);
+  }
+
+  @protected
+  DadosDoLancamento dco_decode_box_autoadd_dados_do_lancamento(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_dados_do_lancamento(raw);
+  }
+
+  @protected
+  FiltroDeMovimentos dco_decode_box_autoadd_filtro_de_movimentos(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_filtro_de_movimentos(raw);
+  }
+
+  @protected
+  PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_i_64(raw);
+  }
+
+  @protected
+  SentidoDoMovimento dco_decode_box_autoadd_sentido_do_movimento(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_sentido_do_movimento(raw);
+  }
+
+  @protected
+  SituacaoDaGuarda dco_decode_box_autoadd_situacao_da_guarda(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_situacao_da_guarda(raw);
+  }
+
+  @protected
+  Categoria dco_decode_categoria(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return Categoria(
+      id: dco_decode_String(arr[0]),
+      espaco: dco_decode_String(arr[1]),
+      dados: dco_decode_dados_da_categoria(arr[2]),
+    );
+  }
+
+  @protected
+  Conta dco_decode_conta(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return Conta(
+      id: dco_decode_String(arr[0]),
+      espaco: dco_decode_String(arr[1]),
+      dados: dco_decode_dados_da_conta(arr[2]),
+    );
+  }
+
+  @protected
+  DadosDaCategoria dco_decode_dados_da_categoria(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    return DadosDaCategoria(
+      nome: dco_decode_String(arr[0]),
+      natureza: dco_decode_natureza_da_categoria(arr[1]),
+      pai: dco_decode_opt_String(arr[2]),
+      arquivada: dco_decode_bool(arr[3]),
+      cor: dco_decode_opt_String(arr[4]),
+      icone: dco_decode_opt_String(arr[5]),
+    );
+  }
+
+  @protected
+  DadosDaConta dco_decode_dados_da_conta(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    return DadosDaConta(
+      nome: dco_decode_String(arr[0]),
+      tipo: dco_decode_tipo_de_conta(arr[1]),
+      saldoInicial: dco_decode_i_64(arr[2]),
+      arquivada: dco_decode_bool(arr[3]),
+      cor: dco_decode_opt_String(arr[4]),
+      icone: dco_decode_opt_String(arr[5]),
+    );
+  }
+
+  @protected
+  DadosDaTransferencia dco_decode_dados_da_transferencia(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    return DadosDaTransferencia(
+      origem: dco_decode_String(arr[0]),
+      destino: dco_decode_String(arr[1]),
+      valor: dco_decode_i_64(arr[2]),
+      data: dco_decode_String(arr[3]),
+      descricao: dco_decode_String(arr[4]),
+    );
+  }
+
+  @protected
+  DadosDoLancamento dco_decode_dados_do_lancamento(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    return DadosDoLancamento(
+      conta: dco_decode_String(arr[0]),
+      categoria: dco_decode_opt_String(arr[1]),
+      valor: dco_decode_i_64(arr[2]),
+      data: dco_decode_String(arr[3]),
+      descricao: dco_decode_String(arr[4]),
+    );
+  }
+
+  @protected
+  Espaco dco_decode_espaco(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return Espaco(
+      id: dco_decode_String(arr[0]),
+      nome: dco_decode_String(arr[1]),
+      tipo: dco_decode_tipo_de_espaco(arr[2]),
+    );
+  }
+
+  @protected
+  EstadoDaSessao dco_decode_estado_da_sessao(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return EstadoDaSessao.values[raw as int];
+  }
+
+  @protected
   Falha dco_decode_falha(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 1)
-      throw Exception('unexpected arr length: expect 1 but see ${arr.length}');
-    return Falha(codigo: dco_decode_String(arr[0]));
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return Falha(
+      codigo: dco_decode_String(arr[0]),
+      esperaS: dco_decode_u_32(arr[1]),
+    );
+  }
+
+  @protected
+  FiltroDeMovimentos dco_decode_filtro_de_movimentos(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 9)
+      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
+    return FiltroDeMovimentos(
+      de: dco_decode_opt_String(arr[0]),
+      ate: dco_decode_opt_String(arr[1]),
+      conta: dco_decode_opt_String(arr[2]),
+      categoria: dco_decode_opt_String(arr[3]),
+      sentido: dco_decode_opt_box_autoadd_sentido_do_movimento(arr[4]),
+      texto: dco_decode_opt_String(arr[5]),
+      depoisDaData: dco_decode_opt_String(arr[6]),
+      depoisDoId: dco_decode_opt_String(arr[7]),
+      limite: dco_decode_u_32(arr[8]),
+    );
+  }
+
+  @protected
+  Habitos dco_decode_habitos(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return Habitos(
+      conta: dco_decode_opt_String(arr[0]),
+      despesas: dco_decode_list_String(arr[1]),
+      receitas: dco_decode_list_String(arr[2]),
+    );
+  }
+
+  @protected
+  int dco_decode_i_32(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as int;
+  }
+
+  @protected
+  PlatformInt64 dco_decode_i_64(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dcoDecodeI64(raw);
+  }
+
+  @protected
+  List<String> dco_decode_list_String(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_String).toList();
+  }
+
+  @protected
+  List<Categoria> dco_decode_list_categoria(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_categoria).toList();
+  }
+
+  @protected
+  List<Conta> dco_decode_list_conta(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_conta).toList();
+  }
+
+  @protected
+  List<Espaco> dco_decode_list_espaco(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_espaco).toList();
+  }
+
+  @protected
+  List<Movimento> dco_decode_list_movimento(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_movimento).toList();
+  }
+
+  @protected
+  List<int> dco_decode_list_prim_u_8_loose(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as List<int>;
   }
 
   @protected
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as Uint8List;
+  }
+
+  @protected
+  List<SaldoDaConta> dco_decode_list_saldo_da_conta(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_saldo_da_conta).toList();
+  }
+
+  @protected
+  Movimento dco_decode_movimento(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 8)
+      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
+    return Movimento(
+      id: dco_decode_String(arr[0]),
+      transferencia: dco_decode_bool(arr[1]),
+      data: dco_decode_String(arr[2]),
+      valor: dco_decode_i_64(arr[3]),
+      descricao: dco_decode_String(arr[4]),
+      conta: dco_decode_String(arr[5]),
+      categoria: dco_decode_opt_String(arr[6]),
+      destino: dco_decode_opt_String(arr[7]),
+    );
+  }
+
+  @protected
+  NaturezaDaCategoria dco_decode_natureza_da_categoria(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return NaturezaDaCategoria.values[raw as int];
+  }
+
+  @protected
+  String? dco_decode_opt_String(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_String(raw);
+  }
+
+  @protected
+  PlatformInt64? dco_decode_opt_box_autoadd_i_64(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_i_64(raw);
+  }
+
+  @protected
+  SentidoDoMovimento? dco_decode_opt_box_autoadd_sentido_do_movimento(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null
+        ? null
+        : dco_decode_box_autoadd_sentido_do_movimento(raw);
+  }
+
+  @protected
+  SituacaoDaGuarda? dco_decode_opt_box_autoadd_situacao_da_guarda(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_situacao_da_guarda(raw);
+  }
+
+  @protected
+  Posicao dco_decode_posicao(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return Posicao(
+      contas: dco_decode_list_saldo_da_conta(arr[0]),
+      total: dco_decode_i_64(arr[1]),
+    );
+  }
+
+  @protected
+  Rascunho dco_decode_rascunho(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    return Rascunho(
+      valor: dco_decode_opt_box_autoadd_i_64(arr[0]),
+      conta: dco_decode_opt_String(arr[1]),
+      categoria: dco_decode_opt_String(arr[2]),
+      descricao: dco_decode_String(arr[3]),
+    );
+  }
+
+  @protected
+  SaldoDaConta dco_decode_saldo_da_conta(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return SaldoDaConta(
+      conta: dco_decode_conta(arr[0]),
+      saldo: dco_decode_i_64(arr[1]),
+    );
+  }
+
+  @protected
+  SentidoDoMovimento dco_decode_sentido_do_movimento(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return SentidoDoMovimento.values[raw as int];
+  }
+
+  @protected
+  SituacaoDaGuarda dco_decode_situacao_da_guarda(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return SituacaoDaGuarda(
+      tipo: dco_decode_tipo_de_segredo(arr[0]),
+      erros: dco_decode_u_32(arr[1]),
+      esperaS: dco_decode_u_32(arr[2]),
+    );
+  }
+
+  @protected
+  TipoDeConta dco_decode_tipo_de_conta(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return TipoDeConta.values[raw as int];
+  }
+
+  @protected
+  TipoDeEspaco dco_decode_tipo_de_espaco(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return TipoDeEspaco.values[raw as int];
+  }
+
+  @protected
+  TipoDeRegistro dco_decode_tipo_de_registro(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return TipoDeRegistro.values[raw as int];
+  }
+
+  @protected
+  TipoDeSegredo dco_decode_tipo_de_segredo(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return TipoDeSegredo.values[raw as int];
+  }
+
+  @protected
+  Totais dco_decode_totais(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return Totais(
+      entradas: dco_decode_i_64(arr[0]),
+      saidas: dco_decode_i_64(arr[1]),
+    );
   }
 
   @protected
@@ -250,10 +1684,304 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  DadosDaCategoria sse_decode_box_autoadd_dados_da_categoria(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_dados_da_categoria(deserializer));
+  }
+
+  @protected
+  DadosDaConta sse_decode_box_autoadd_dados_da_conta(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_dados_da_conta(deserializer));
+  }
+
+  @protected
+  DadosDaTransferencia sse_decode_box_autoadd_dados_da_transferencia(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_dados_da_transferencia(deserializer));
+  }
+
+  @protected
+  DadosDoLancamento sse_decode_box_autoadd_dados_do_lancamento(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_dados_do_lancamento(deserializer));
+  }
+
+  @protected
+  FiltroDeMovimentos sse_decode_box_autoadd_filtro_de_movimentos(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_filtro_de_movimentos(deserializer));
+  }
+
+  @protected
+  PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_i_64(deserializer));
+  }
+
+  @protected
+  SentidoDoMovimento sse_decode_box_autoadd_sentido_do_movimento(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_sentido_do_movimento(deserializer));
+  }
+
+  @protected
+  SituacaoDaGuarda sse_decode_box_autoadd_situacao_da_guarda(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_situacao_da_guarda(deserializer));
+  }
+
+  @protected
+  Categoria sse_decode_categoria(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_id = sse_decode_String(deserializer);
+    var var_espaco = sse_decode_String(deserializer);
+    var var_dados = sse_decode_dados_da_categoria(deserializer);
+    return Categoria(id: var_id, espaco: var_espaco, dados: var_dados);
+  }
+
+  @protected
+  Conta sse_decode_conta(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_id = sse_decode_String(deserializer);
+    var var_espaco = sse_decode_String(deserializer);
+    var var_dados = sse_decode_dados_da_conta(deserializer);
+    return Conta(id: var_id, espaco: var_espaco, dados: var_dados);
+  }
+
+  @protected
+  DadosDaCategoria sse_decode_dados_da_categoria(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_nome = sse_decode_String(deserializer);
+    var var_natureza = sse_decode_natureza_da_categoria(deserializer);
+    var var_pai = sse_decode_opt_String(deserializer);
+    var var_arquivada = sse_decode_bool(deserializer);
+    var var_cor = sse_decode_opt_String(deserializer);
+    var var_icone = sse_decode_opt_String(deserializer);
+    return DadosDaCategoria(
+      nome: var_nome,
+      natureza: var_natureza,
+      pai: var_pai,
+      arquivada: var_arquivada,
+      cor: var_cor,
+      icone: var_icone,
+    );
+  }
+
+  @protected
+  DadosDaConta sse_decode_dados_da_conta(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_nome = sse_decode_String(deserializer);
+    var var_tipo = sse_decode_tipo_de_conta(deserializer);
+    var var_saldoInicial = sse_decode_i_64(deserializer);
+    var var_arquivada = sse_decode_bool(deserializer);
+    var var_cor = sse_decode_opt_String(deserializer);
+    var var_icone = sse_decode_opt_String(deserializer);
+    return DadosDaConta(
+      nome: var_nome,
+      tipo: var_tipo,
+      saldoInicial: var_saldoInicial,
+      arquivada: var_arquivada,
+      cor: var_cor,
+      icone: var_icone,
+    );
+  }
+
+  @protected
+  DadosDaTransferencia sse_decode_dados_da_transferencia(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_origem = sse_decode_String(deserializer);
+    var var_destino = sse_decode_String(deserializer);
+    var var_valor = sse_decode_i_64(deserializer);
+    var var_data = sse_decode_String(deserializer);
+    var var_descricao = sse_decode_String(deserializer);
+    return DadosDaTransferencia(
+      origem: var_origem,
+      destino: var_destino,
+      valor: var_valor,
+      data: var_data,
+      descricao: var_descricao,
+    );
+  }
+
+  @protected
+  DadosDoLancamento sse_decode_dados_do_lancamento(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_conta = sse_decode_String(deserializer);
+    var var_categoria = sse_decode_opt_String(deserializer);
+    var var_valor = sse_decode_i_64(deserializer);
+    var var_data = sse_decode_String(deserializer);
+    var var_descricao = sse_decode_String(deserializer);
+    return DadosDoLancamento(
+      conta: var_conta,
+      categoria: var_categoria,
+      valor: var_valor,
+      data: var_data,
+      descricao: var_descricao,
+    );
+  }
+
+  @protected
+  Espaco sse_decode_espaco(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_id = sse_decode_String(deserializer);
+    var var_nome = sse_decode_String(deserializer);
+    var var_tipo = sse_decode_tipo_de_espaco(deserializer);
+    return Espaco(id: var_id, nome: var_nome, tipo: var_tipo);
+  }
+
+  @protected
+  EstadoDaSessao sse_decode_estado_da_sessao(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return EstadoDaSessao.values[inner];
+  }
+
+  @protected
   Falha sse_decode_falha(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_codigo = sse_decode_String(deserializer);
-    return Falha(codigo: var_codigo);
+    var var_esperaS = sse_decode_u_32(deserializer);
+    return Falha(codigo: var_codigo, esperaS: var_esperaS);
+  }
+
+  @protected
+  FiltroDeMovimentos sse_decode_filtro_de_movimentos(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_de = sse_decode_opt_String(deserializer);
+    var var_ate = sse_decode_opt_String(deserializer);
+    var var_conta = sse_decode_opt_String(deserializer);
+    var var_categoria = sse_decode_opt_String(deserializer);
+    var var_sentido = sse_decode_opt_box_autoadd_sentido_do_movimento(
+      deserializer,
+    );
+    var var_texto = sse_decode_opt_String(deserializer);
+    var var_depoisDaData = sse_decode_opt_String(deserializer);
+    var var_depoisDoId = sse_decode_opt_String(deserializer);
+    var var_limite = sse_decode_u_32(deserializer);
+    return FiltroDeMovimentos(
+      de: var_de,
+      ate: var_ate,
+      conta: var_conta,
+      categoria: var_categoria,
+      sentido: var_sentido,
+      texto: var_texto,
+      depoisDaData: var_depoisDaData,
+      depoisDoId: var_depoisDoId,
+      limite: var_limite,
+    );
+  }
+
+  @protected
+  Habitos sse_decode_habitos(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_conta = sse_decode_opt_String(deserializer);
+    var var_despesas = sse_decode_list_String(deserializer);
+    var var_receitas = sse_decode_list_String(deserializer);
+    return Habitos(
+      conta: var_conta,
+      despesas: var_despesas,
+      receitas: var_receitas,
+    );
+  }
+
+  @protected
+  int sse_decode_i_32(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return deserializer.buffer.getInt32();
+  }
+
+  @protected
+  PlatformInt64 sse_decode_i_64(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return deserializer.buffer.getPlatformInt64();
+  }
+
+  @protected
+  List<String> sse_decode_list_String(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <String>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_String(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<Categoria> sse_decode_list_categoria(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <Categoria>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_categoria(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<Conta> sse_decode_list_conta(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <Conta>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_conta(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<Espaco> sse_decode_list_espaco(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <Espaco>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_espaco(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<Movimento> sse_decode_list_movimento(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <Movimento>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_movimento(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<int> sse_decode_list_prim_u_8_loose(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var len_ = sse_decode_i_32(deserializer);
+    return deserializer.buffer.getUint8List(len_);
   }
 
   @protected
@@ -261,6 +1989,189 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var len_ = sse_decode_i_32(deserializer);
     return deserializer.buffer.getUint8List(len_);
+  }
+
+  @protected
+  List<SaldoDaConta> sse_decode_list_saldo_da_conta(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <SaldoDaConta>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_saldo_da_conta(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  Movimento sse_decode_movimento(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_id = sse_decode_String(deserializer);
+    var var_transferencia = sse_decode_bool(deserializer);
+    var var_data = sse_decode_String(deserializer);
+    var var_valor = sse_decode_i_64(deserializer);
+    var var_descricao = sse_decode_String(deserializer);
+    var var_conta = sse_decode_String(deserializer);
+    var var_categoria = sse_decode_opt_String(deserializer);
+    var var_destino = sse_decode_opt_String(deserializer);
+    return Movimento(
+      id: var_id,
+      transferencia: var_transferencia,
+      data: var_data,
+      valor: var_valor,
+      descricao: var_descricao,
+      conta: var_conta,
+      categoria: var_categoria,
+      destino: var_destino,
+    );
+  }
+
+  @protected
+  NaturezaDaCategoria sse_decode_natureza_da_categoria(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return NaturezaDaCategoria.values[inner];
+  }
+
+  @protected
+  String? sse_decode_opt_String(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_String(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  PlatformInt64? sse_decode_opt_box_autoadd_i_64(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_i_64(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  SentidoDoMovimento? sse_decode_opt_box_autoadd_sentido_do_movimento(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_sentido_do_movimento(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  SituacaoDaGuarda? sse_decode_opt_box_autoadd_situacao_da_guarda(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_situacao_da_guarda(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  Posicao sse_decode_posicao(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_contas = sse_decode_list_saldo_da_conta(deserializer);
+    var var_total = sse_decode_i_64(deserializer);
+    return Posicao(contas: var_contas, total: var_total);
+  }
+
+  @protected
+  Rascunho sse_decode_rascunho(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_valor = sse_decode_opt_box_autoadd_i_64(deserializer);
+    var var_conta = sse_decode_opt_String(deserializer);
+    var var_categoria = sse_decode_opt_String(deserializer);
+    var var_descricao = sse_decode_String(deserializer);
+    return Rascunho(
+      valor: var_valor,
+      conta: var_conta,
+      categoria: var_categoria,
+      descricao: var_descricao,
+    );
+  }
+
+  @protected
+  SaldoDaConta sse_decode_saldo_da_conta(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_conta = sse_decode_conta(deserializer);
+    var var_saldo = sse_decode_i_64(deserializer);
+    return SaldoDaConta(conta: var_conta, saldo: var_saldo);
+  }
+
+  @protected
+  SentidoDoMovimento sse_decode_sentido_do_movimento(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return SentidoDoMovimento.values[inner];
+  }
+
+  @protected
+  SituacaoDaGuarda sse_decode_situacao_da_guarda(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_tipo = sse_decode_tipo_de_segredo(deserializer);
+    var var_erros = sse_decode_u_32(deserializer);
+    var var_esperaS = sse_decode_u_32(deserializer);
+    return SituacaoDaGuarda(
+      tipo: var_tipo,
+      erros: var_erros,
+      esperaS: var_esperaS,
+    );
+  }
+
+  @protected
+  TipoDeConta sse_decode_tipo_de_conta(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return TipoDeConta.values[inner];
+  }
+
+  @protected
+  TipoDeEspaco sse_decode_tipo_de_espaco(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return TipoDeEspaco.values[inner];
+  }
+
+  @protected
+  TipoDeRegistro sse_decode_tipo_de_registro(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return TipoDeRegistro.values[inner];
+  }
+
+  @protected
+  TipoDeSegredo sse_decode_tipo_de_segredo(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return TipoDeSegredo.values[inner];
+  }
+
+  @protected
+  Totais sse_decode_totais(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_entradas = sse_decode_i_64(deserializer);
+    var var_saidas = sse_decode_i_64(deserializer);
+    return Totais(entradas: var_entradas, saidas: var_saidas);
   }
 
   @protected
@@ -278,12 +2189,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @protected
   void sse_decode_unit(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
-  }
-
-  @protected
-  int sse_decode_i_32(SseDeserializer deserializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    return deserializer.buffer.getInt32();
   }
 
   @protected
@@ -311,9 +2216,266 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_dados_da_categoria(
+    DadosDaCategoria self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_dados_da_categoria(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_dados_da_conta(
+    DadosDaConta self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_dados_da_conta(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_dados_da_transferencia(
+    DadosDaTransferencia self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_dados_da_transferencia(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_dados_do_lancamento(
+    DadosDoLancamento self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_dados_do_lancamento(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_filtro_de_movimentos(
+    FiltroDeMovimentos self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_filtro_de_movimentos(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_i_64(
+    PlatformInt64 self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_64(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_sentido_do_movimento(
+    SentidoDoMovimento self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_sentido_do_movimento(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_situacao_da_guarda(
+    SituacaoDaGuarda self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_situacao_da_guarda(self, serializer);
+  }
+
+  @protected
+  void sse_encode_categoria(Categoria self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.id, serializer);
+    sse_encode_String(self.espaco, serializer);
+    sse_encode_dados_da_categoria(self.dados, serializer);
+  }
+
+  @protected
+  void sse_encode_conta(Conta self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.id, serializer);
+    sse_encode_String(self.espaco, serializer);
+    sse_encode_dados_da_conta(self.dados, serializer);
+  }
+
+  @protected
+  void sse_encode_dados_da_categoria(
+    DadosDaCategoria self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.nome, serializer);
+    sse_encode_natureza_da_categoria(self.natureza, serializer);
+    sse_encode_opt_String(self.pai, serializer);
+    sse_encode_bool(self.arquivada, serializer);
+    sse_encode_opt_String(self.cor, serializer);
+    sse_encode_opt_String(self.icone, serializer);
+  }
+
+  @protected
+  void sse_encode_dados_da_conta(DadosDaConta self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.nome, serializer);
+    sse_encode_tipo_de_conta(self.tipo, serializer);
+    sse_encode_i_64(self.saldoInicial, serializer);
+    sse_encode_bool(self.arquivada, serializer);
+    sse_encode_opt_String(self.cor, serializer);
+    sse_encode_opt_String(self.icone, serializer);
+  }
+
+  @protected
+  void sse_encode_dados_da_transferencia(
+    DadosDaTransferencia self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.origem, serializer);
+    sse_encode_String(self.destino, serializer);
+    sse_encode_i_64(self.valor, serializer);
+    sse_encode_String(self.data, serializer);
+    sse_encode_String(self.descricao, serializer);
+  }
+
+  @protected
+  void sse_encode_dados_do_lancamento(
+    DadosDoLancamento self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.conta, serializer);
+    sse_encode_opt_String(self.categoria, serializer);
+    sse_encode_i_64(self.valor, serializer);
+    sse_encode_String(self.data, serializer);
+    sse_encode_String(self.descricao, serializer);
+  }
+
+  @protected
+  void sse_encode_espaco(Espaco self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.id, serializer);
+    sse_encode_String(self.nome, serializer);
+    sse_encode_tipo_de_espaco(self.tipo, serializer);
+  }
+
+  @protected
+  void sse_encode_estado_da_sessao(
+    EstadoDaSessao self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
   void sse_encode_falha(Falha self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_String(self.codigo, serializer);
+    sse_encode_u_32(self.esperaS, serializer);
+  }
+
+  @protected
+  void sse_encode_filtro_de_movimentos(
+    FiltroDeMovimentos self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_opt_String(self.de, serializer);
+    sse_encode_opt_String(self.ate, serializer);
+    sse_encode_opt_String(self.conta, serializer);
+    sse_encode_opt_String(self.categoria, serializer);
+    sse_encode_opt_box_autoadd_sentido_do_movimento(self.sentido, serializer);
+    sse_encode_opt_String(self.texto, serializer);
+    sse_encode_opt_String(self.depoisDaData, serializer);
+    sse_encode_opt_String(self.depoisDoId, serializer);
+    sse_encode_u_32(self.limite, serializer);
+  }
+
+  @protected
+  void sse_encode_habitos(Habitos self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_opt_String(self.conta, serializer);
+    sse_encode_list_String(self.despesas, serializer);
+    sse_encode_list_String(self.receitas, serializer);
+  }
+
+  @protected
+  void sse_encode_i_32(int self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    serializer.buffer.putInt32(self);
+  }
+
+  @protected
+  void sse_encode_i_64(PlatformInt64 self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    serializer.buffer.putPlatformInt64(self);
+  }
+
+  @protected
+  void sse_encode_list_String(List<String> self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_String(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_categoria(
+    List<Categoria> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_categoria(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_conta(List<Conta> self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_conta(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_espaco(List<Espaco> self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_espaco(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_movimento(
+    List<Movimento> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_movimento(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_prim_u_8_loose(
+    List<int> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    serializer.buffer.putUint8List(
+      self is Uint8List ? self : Uint8List.fromList(self),
+    );
   }
 
   @protected
@@ -324,6 +2486,169 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_32(self.length, serializer);
     serializer.buffer.putUint8List(self);
+  }
+
+  @protected
+  void sse_encode_list_saldo_da_conta(
+    List<SaldoDaConta> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_saldo_da_conta(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_movimento(Movimento self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.id, serializer);
+    sse_encode_bool(self.transferencia, serializer);
+    sse_encode_String(self.data, serializer);
+    sse_encode_i_64(self.valor, serializer);
+    sse_encode_String(self.descricao, serializer);
+    sse_encode_String(self.conta, serializer);
+    sse_encode_opt_String(self.categoria, serializer);
+    sse_encode_opt_String(self.destino, serializer);
+  }
+
+  @protected
+  void sse_encode_natureza_da_categoria(
+    NaturezaDaCategoria self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_opt_String(String? self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_String(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_i_64(
+    PlatformInt64? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_i_64(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_sentido_do_movimento(
+    SentidoDoMovimento? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_sentido_do_movimento(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_situacao_da_guarda(
+    SituacaoDaGuarda? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_situacao_da_guarda(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_posicao(Posicao self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_list_saldo_da_conta(self.contas, serializer);
+    sse_encode_i_64(self.total, serializer);
+  }
+
+  @protected
+  void sse_encode_rascunho(Rascunho self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_opt_box_autoadd_i_64(self.valor, serializer);
+    sse_encode_opt_String(self.conta, serializer);
+    sse_encode_opt_String(self.categoria, serializer);
+    sse_encode_String(self.descricao, serializer);
+  }
+
+  @protected
+  void sse_encode_saldo_da_conta(SaldoDaConta self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_conta(self.conta, serializer);
+    sse_encode_i_64(self.saldo, serializer);
+  }
+
+  @protected
+  void sse_encode_sentido_do_movimento(
+    SentidoDoMovimento self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_situacao_da_guarda(
+    SituacaoDaGuarda self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_tipo_de_segredo(self.tipo, serializer);
+    sse_encode_u_32(self.erros, serializer);
+    sse_encode_u_32(self.esperaS, serializer);
+  }
+
+  @protected
+  void sse_encode_tipo_de_conta(TipoDeConta self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_tipo_de_espaco(TipoDeEspaco self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_tipo_de_registro(
+    TipoDeRegistro self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_tipo_de_segredo(
+    TipoDeSegredo self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_totais(Totais self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_64(self.entradas, serializer);
+    sse_encode_i_64(self.saidas, serializer);
   }
 
   @protected
@@ -341,11 +2666,5 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @protected
   void sse_encode_unit(void self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
-  }
-
-  @protected
-  void sse_encode_i_32(int self, SseSerializer serializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    serializer.buffer.putInt32(self);
   }
 }

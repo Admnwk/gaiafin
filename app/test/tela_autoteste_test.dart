@@ -72,7 +72,7 @@ void main() {
         executarAutoteste: () async {
           chamadas++;
           if (chamadas == 1) {
-            throw const Falha(codigo: 'banco.sem_cifra');
+            throw const Falha(codigo: 'banco.sem_cifra', esperaS: 0);
           }
           return resultado();
         },

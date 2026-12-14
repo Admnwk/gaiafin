@@ -11,7 +11,263 @@ import 'frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`, `from`
+// These functions are ignored because they are not marked as `pub`: `abrir_sessao`, `agora_ms`, `com_banco`, `da_ponte`, `data_de`, `data_opcional`, `guarda_da`, `id_de`, `id_opcional`, `mudou`, `sessao`, `trocar_sessao`
+// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Sessao`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+
+/// Como a guarda da pasta esta'; nada se ela ainda nao foi criada (primeira abertura).
+///
+/// # Errors
+/// A [`Falha`] com o codigo do erro do nucleo.
+Future<SituacaoDaGuarda?> situacaoDaGuarda({required String pasta}) =>
+    RustLib.instance.api.crateApiSituacaoDaGuarda(pasta: pasta);
+
+/// O segredo pode ser usado (tamanho, e PIN que nao seja repetido nem escada).
+bool segredoAceito({required String segredo, required TipoDeSegredo tipo}) =>
+    RustLib.instance.api.crateApiSegredoAceito(segredo: segredo, tipo: tipo);
+
+/// Primeira abertura: cria a guarda e o banco, deixa a sessao aberta e devolve a frase de recuperacao (as 24
+/// palavras separadas por um espaco). A frase so' existe nesta resposta.
+///
+/// # Errors
+/// A [`Falha`] com o codigo do erro do nucleo.
+Future<String> criarGuarda({
+  required String pasta,
+  required String segredo,
+  required TipoDeSegredo tipo,
+}) => RustLib.instance.api.crateApiCriarGuarda(
+  pasta: pasta,
+  segredo: segredo,
+  tipo: tipo,
+);
+
+/// Abre a sessao com o PIN ou a senha.
+///
+/// # Errors
+/// A [`Falha`] com o codigo do erro do nucleo; em `guarda.aguarde`, com os segundos que faltam.
+Future<void> abrirComSegredo({
+  required String pasta,
+  required String segredo,
+}) => RustLib.instance.api.crateApiAbrirComSegredo(
+  pasta: pasta,
+  segredo: segredo,
+);
+
+/// Abre a sessao pela frase de recuperacao e grava o segredo novo no lugar do esquecido.
+///
+/// # Errors
+/// A [`Falha`] com o codigo do erro do nucleo.
+Future<void> recuperarComFrase({
+  required String pasta,
+  required String frase,
+  required String segredo,
+  required TipoDeSegredo tipo,
+}) => RustLib.instance.api.crateApiRecuperarComFrase(
+  pasta: pasta,
+  frase: frase,
+  segredo: segredo,
+  tipo: tipo,
+);
+
+/// Troca o PIN ou a senha. Pede o atual.
+///
+/// # Errors
+/// A [`Falha`] com o codigo do erro do nucleo.
+Future<void> trocarSegredo({
+  required String pasta,
+  required String atual,
+  required String novo,
+  required TipoDeSegredo tipo,
+}) => RustLib.instance.api.crateApiTrocarSegredo(
+  pasta: pasta,
+  atual: atual,
+  novo: novo,
+  tipo: tipo,
+);
+
+/// Sorteia outra frase de recuperacao e a devolve; a anterior deixa de abrir. Pede o PIN ou a senha.
+///
+/// # Errors
+/// A [`Falha`] com o codigo do erro do nucleo.
+Future<String> novaFrase({required String pasta, required String segredo}) =>
+    RustLib.instance.api.crateApiNovaFrase(pasta: pasta, segredo: segredo);
+
+/// As palavras da lista da frase que comecam pelo trecho digitado.
+List<String> completarPalavra({required String inicio, required int limite}) =>
+    RustLib.instance.api.crateApiCompletarPalavra(
+      inicio: inicio,
+      limite: limite,
+    );
+
+/// A chave do banco aberto, para o aplicativo entregar ao cofre do aparelho (o que a biometria destranca).
+///
+/// # Errors
+/// `sessao.fechada` sem sessao aberta; `sessao.demonstracao` no modo de demonstracao.
+Future<Uint8List> chaveParaOAparelho() =>
+    RustLib.instance.api.crateApiChaveParaOAparelho();
+
+/// Abre a sessao com a chave que o cofre do aparelho devolveu.
+///
+/// # Errors
+/// `banco.chave_errada` se a chave nao for a do banco (ou nao tiver 32 bytes); `guarda.ausente` se ainda nao
+/// houver banco para abrir.
+Future<void> abrirComChave({required String pasta, required List<int> chave}) =>
+    RustLib.instance.api.crateApiAbrirComChave(pasta: pasta, chave: chave);
+
+/// Abre a sessao no modo de demonstracao: um banco vazio, a parte, com uma chave sorteada que ninguem guarda. O
+/// banco de quem usa nao e' tocado.
+///
+/// # Errors
+/// A [`Falha`] com o codigo do erro do nucleo.
+Future<void> abrirDemonstracao({required String pasta}) =>
+    RustLib.instance.api.crateApiAbrirDemonstracao(pasta: pasta);
+
+/// Como a sessao esta'.
+EstadoDaSessao estadoDaSessao() =>
+    RustLib.instance.api.crateApiEstadoDaSessao();
+
+/// Fecha a sessao: o banco e' fechado e a chave sai da memoria. Fechar sem sessao aberta nao faz nada.
+Future<void> fechar() => RustLib.instance.api.crateApiFechar();
+
+/// Os espacos, do mais antigo para o mais novo.
+///
+/// # Errors
+/// `sessao.fechada` sem sessao aberta; ou a [`Falha`] com o codigo do erro do nucleo.
+Future<List<Espaco>> espacos() => RustLib.instance.api.crateApiEspacos();
+
+/// Cria um espaco.
+///
+/// # Errors
+/// `sessao.fechada` sem sessao aberta; ou a [`Falha`] com o codigo do erro do nucleo.
+Future<Espaco> criarEspaco({
+  required String nome,
+  required TipoDeEspaco tipo,
+}) => RustLib.instance.api.crateApiCriarEspaco(nome: nome, tipo: tipo);
+
+/// As contas do espaco (as arquivadas tambem), da mais antiga para a mais nova.
+///
+/// # Errors
+/// `sessao.fechada` sem sessao aberta; ou a [`Falha`] com o codigo do erro do nucleo.
+Future<List<Conta>> contas({required String espaco}) =>
+    RustLib.instance.api.crateApiContas(espaco: espaco);
+
+/// Grava a conta: sem identificador cria uma no espaco; com identificador altera so' o que mudou.
+///
+/// # Errors
+/// `sessao.fechada` sem sessao aberta; ou a [`Falha`] com o codigo do erro do nucleo.
+Future<Conta> salvarConta({
+  required String espaco,
+  String? id,
+  required DadosDaConta dados,
+}) => RustLib.instance.api.crateApiSalvarConta(
+  espaco: espaco,
+  id: id,
+  dados: dados,
+);
+
+/// As categorias do espaco (as arquivadas tambem), da mais antiga para a mais nova.
+///
+/// # Errors
+/// `sessao.fechada` sem sessao aberta; ou a [`Falha`] com o codigo do erro do nucleo.
+Future<List<Categoria>> categorias({required String espaco}) =>
+    RustLib.instance.api.crateApiCategorias(espaco: espaco);
+
+/// Grava a categoria: sem identificador cria uma no espaco; com identificador altera so' o que mudou.
+///
+/// # Errors
+/// `sessao.fechada` sem sessao aberta; ou a [`Falha`] com o codigo do erro do nucleo.
+Future<Categoria> salvarCategoria({
+  required String espaco,
+  String? id,
+  required DadosDaCategoria dados,
+}) => RustLib.instance.api.crateApiSalvarCategoria(
+  espaco: espaco,
+  id: id,
+  dados: dados,
+);
+
+/// Grava o lancamento: sem identificador cria um no espaco; com identificador altera so' o que mudou.
+///
+/// # Errors
+/// `sessao.fechada` sem sessao aberta; ou a [`Falha`] com o codigo do erro do nucleo.
+Future<Movimento> salvarLancamento({
+  required String espaco,
+  String? id,
+  required DadosDoLancamento dados,
+}) => RustLib.instance.api.crateApiSalvarLancamento(
+  espaco: espaco,
+  id: id,
+  dados: dados,
+);
+
+/// Grava a transferencia: sem identificador cria uma no espaco; com identificador altera so' o que mudou.
+///
+/// # Errors
+/// `sessao.fechada` sem sessao aberta; ou a [`Falha`] com o codigo do erro do nucleo.
+Future<Movimento> salvarTransferencia({
+  required String espaco,
+  String? id,
+  required DadosDaTransferencia dados,
+}) => RustLib.instance.api.crateApiSalvarTransferencia(
+  espaco: espaco,
+  id: id,
+  dados: dados,
+);
+
+/// Exclui o registro: ele some das listas e das somas, e pode ser restaurado.
+///
+/// # Errors
+/// `sessao.fechada` sem sessao aberta; ou a [`Falha`] com o codigo do erro do nucleo (`registro.em_uso` se outro
+/// registro depender dele).
+Future<void> excluir({required TipoDeRegistro tipo, required String id}) =>
+    RustLib.instance.api.crateApiExcluir(tipo: tipo, id: id);
+
+/// Desfaz a exclusao do registro.
+///
+/// # Errors
+/// `sessao.fechada` sem sessao aberta; ou a [`Falha`] com o codigo do erro do nucleo.
+Future<void> restaurar({required TipoDeRegistro tipo, required String id}) =>
+    RustLib.instance.api.crateApiRestaurar(tipo: tipo, id: id);
+
+/// Os movimentos do espaco que passam no filtro, do dia mais recente para o mais antigo.
+///
+/// # Errors
+/// `sessao.fechada` sem sessao aberta; ou a [`Falha`] com o codigo do erro do nucleo.
+Future<List<Movimento>> movimentos({
+  required String espaco,
+  required FiltroDeMovimentos filtro,
+}) => RustLib.instance.api.crateApiMovimentos(espaco: espaco, filtro: filtro);
+
+/// A posicao do espaco: o saldo de cada conta e a soma. Com `ate`, so' conta o que aconteceu ate' aquele dia.
+///
+/// # Errors
+/// `sessao.fechada` sem sessao aberta; ou a [`Falha`] com o codigo do erro do nucleo.
+Future<Posicao> posicao({required String espaco, String? ate}) =>
+    RustLib.instance.api.crateApiPosicao(espaco: espaco, ate: ate);
+
+/// O que entrou e o que saiu do espaco entre os dois dias (os dois entram).
+///
+/// # Errors
+/// `sessao.fechada` sem sessao aberta; ou a [`Falha`] com o codigo do erro do nucleo.
+Future<Totais> totais({
+  required String espaco,
+  required String de,
+  required String ate,
+}) => RustLib.instance.api.crateApiTotais(espaco: espaco, de: de, ate: ate);
+
+/// Os habitos do espaco, para o aplicativo sugerir a conta e as categorias.
+///
+/// # Errors
+/// `sessao.fechada` sem sessao aberta; ou a [`Falha`] com o codigo do erro do nucleo.
+Future<Habitos> habitos({required String espaco}) =>
+    RustLib.instance.api.crateApiHabitos(espaco: espaco);
+
+/// Le uma linha digitada (`mercado 84,90 carteira`) e devolve o rascunho do lancamento. Nada e' gravado.
+///
+/// # Errors
+/// `sessao.fechada` sem sessao aberta; ou a [`Falha`] com o codigo do erro do nucleo.
+Future<Rascunho> interpretar({required String espaco, required String linha}) =>
+    RustLib.instance.api.crateApiInterpretar(espaco: espaco, linha: linha);
 
 /// Roda o autoteste do nucleo numa pasta em que o aplicativo pode gravar (a pasta temporaria dele).
 ///
@@ -77,20 +333,678 @@ class Autoteste {
           passou == other.passou;
 }
 
+/// Uma categoria.
+class Categoria {
+  /// O identificador.
+  final String id;
+
+  /// O espaco dela.
+  final String espaco;
+
+  /// O que quem usa preencheu.
+  final DadosDaCategoria dados;
+
+  const Categoria({
+    required this.id,
+    required this.espaco,
+    required this.dados,
+  });
+
+  @override
+  int get hashCode => id.hashCode ^ espaco.hashCode ^ dados.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Categoria &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          espaco == other.espaco &&
+          dados == other.dados;
+}
+
+/// Uma conta.
+class Conta {
+  /// O identificador.
+  final String id;
+
+  /// O espaco dela.
+  final String espaco;
+
+  /// O que quem usa preencheu.
+  final DadosDaConta dados;
+
+  const Conta({required this.id, required this.espaco, required this.dados});
+
+  @override
+  int get hashCode => id.hashCode ^ espaco.hashCode ^ dados.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Conta &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          espaco == other.espaco &&
+          dados == other.dados;
+}
+
+/// O que quem usa preenche numa categoria.
+class DadosDaCategoria {
+  /// O nome.
+  final String nome;
+
+  /// De que lado do orcamento fica.
+  final NaturezaDaCategoria natureza;
+
+  /// A categoria de que esta e' parte.
+  final String? pai;
+
+  /// Fora de uso: nao aparece para escolher.
+  final bool arquivada;
+
+  /// O simbolo da cor escolhida.
+  final String? cor;
+
+  /// O simbolo do icone escolhido.
+  final String? icone;
+
+  const DadosDaCategoria({
+    required this.nome,
+    required this.natureza,
+    this.pai,
+    required this.arquivada,
+    this.cor,
+    this.icone,
+  });
+
+  @override
+  int get hashCode =>
+      nome.hashCode ^
+      natureza.hashCode ^
+      pai.hashCode ^
+      arquivada.hashCode ^
+      cor.hashCode ^
+      icone.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is DadosDaCategoria &&
+          runtimeType == other.runtimeType &&
+          nome == other.nome &&
+          natureza == other.natureza &&
+          pai == other.pai &&
+          arquivada == other.arquivada &&
+          cor == other.cor &&
+          icone == other.icone;
+}
+
+/// O que quem usa preenche numa conta.
+class DadosDaConta {
+  /// O nome.
+  final String nome;
+
+  /// Onde o dinheiro esta'.
+  final TipoDeConta tipo;
+
+  /// O saldo antes do primeiro lancamento, em centavos.
+  final PlatformInt64 saldoInicial;
+
+  /// Fora de uso: nao aparece para escolher, mas continua nas somas.
+  final bool arquivada;
+
+  /// O simbolo da cor escolhida.
+  final String? cor;
+
+  /// O simbolo do icone escolhido.
+  final String? icone;
+
+  const DadosDaConta({
+    required this.nome,
+    required this.tipo,
+    required this.saldoInicial,
+    required this.arquivada,
+    this.cor,
+    this.icone,
+  });
+
+  @override
+  int get hashCode =>
+      nome.hashCode ^
+      tipo.hashCode ^
+      saldoInicial.hashCode ^
+      arquivada.hashCode ^
+      cor.hashCode ^
+      icone.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is DadosDaConta &&
+          runtimeType == other.runtimeType &&
+          nome == other.nome &&
+          tipo == other.tipo &&
+          saldoInicial == other.saldoInicial &&
+          arquivada == other.arquivada &&
+          cor == other.cor &&
+          icone == other.icone;
+}
+
+/// O que quem usa preenche numa transferencia.
+class DadosDaTransferencia {
+  /// A conta de onde o dinheiro sai.
+  final String origem;
+
+  /// A conta em que o dinheiro entra.
+  final String destino;
+
+  /// O valor em centavos, sempre positivo.
+  final PlatformInt64 valor;
+
+  /// O dia, `AAAA-MM-DD`.
+  final String data;
+
+  /// A descricao.
+  final String descricao;
+
+  const DadosDaTransferencia({
+    required this.origem,
+    required this.destino,
+    required this.valor,
+    required this.data,
+    required this.descricao,
+  });
+
+  @override
+  int get hashCode =>
+      origem.hashCode ^
+      destino.hashCode ^
+      valor.hashCode ^
+      data.hashCode ^
+      descricao.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is DadosDaTransferencia &&
+          runtimeType == other.runtimeType &&
+          origem == other.origem &&
+          destino == other.destino &&
+          valor == other.valor &&
+          data == other.data &&
+          descricao == other.descricao;
+}
+
+/// O que quem usa preenche num lancamento.
+class DadosDoLancamento {
+  /// A conta.
+  final String conta;
+
+  /// A categoria.
+  final String? categoria;
+
+  /// O valor em centavos: negativo e' saida, positivo e' entrada.
+  final PlatformInt64 valor;
+
+  /// O dia, `AAAA-MM-DD`.
+  final String data;
+
+  /// A descricao.
+  final String descricao;
+
+  const DadosDoLancamento({
+    required this.conta,
+    this.categoria,
+    required this.valor,
+    required this.data,
+    required this.descricao,
+  });
+
+  @override
+  int get hashCode =>
+      conta.hashCode ^
+      categoria.hashCode ^
+      valor.hashCode ^
+      data.hashCode ^
+      descricao.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is DadosDoLancamento &&
+          runtimeType == other.runtimeType &&
+          conta == other.conta &&
+          categoria == other.categoria &&
+          valor == other.valor &&
+          data == other.data &&
+          descricao == other.descricao;
+}
+
+/// Um espaco: de quem sao as contas e os lancamentos.
+class Espaco {
+  /// O identificador.
+  final String id;
+
+  /// O nome.
+  final String nome;
+
+  /// De quem e'.
+  final TipoDeEspaco tipo;
+
+  const Espaco({required this.id, required this.nome, required this.tipo});
+
+  @override
+  int get hashCode => id.hashCode ^ nome.hashCode ^ tipo.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Espaco &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          nome == other.nome &&
+          tipo == other.tipo;
+}
+
+/// Como a sessao esta'.
+enum EstadoDaSessao {
+  /// Nenhum banco aberto.
+  fechada,
+
+  /// O banco de quem usa esta' aberto.
+  aberta,
+
+  /// O banco do modo de demonstracao esta' aberto.
+  demonstracao,
+}
+
 /// O erro que chega ao aplicativo: so' o codigo. O texto de tela e' escolhido la'.
 class Falha implements FrbException {
   /// O codigo estavel do erro (por exemplo `banco.chave_errada`).
   final String codigo;
 
-  const Falha({required this.codigo});
+  /// Quantos segundos falta esperar, quando o codigo e' `guarda.aguarde`; zero nos outros.
+  final int esperaS;
+
+  const Falha({required this.codigo, required this.esperaS});
 
   @override
-  int get hashCode => codigo.hashCode;
+  int get hashCode => codigo.hashCode ^ esperaS.hashCode;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is Falha &&
           runtimeType == other.runtimeType &&
-          codigo == other.codigo;
+          codigo == other.codigo &&
+          esperaS == other.esperaS;
+}
+
+/// O que a lista de movimentos deve trazer. O que fica vazio nao filtra.
+class FiltroDeMovimentos {
+  /// A partir deste dia (ele entra), `AAAA-MM-DD`.
+  final String? de;
+
+  /// Ate' este dia (ele entra), `AAAA-MM-DD`.
+  final String? ate;
+
+  /// So' o que passou por esta conta.
+  final String? conta;
+
+  /// So' os lancamentos desta categoria e das que sao parte dela.
+  final String? categoria;
+
+  /// So' entradas, so' saidas ou so' transferencias.
+  final SentidoDoMovimento? sentido;
+
+  /// O que quem usa digitou na busca.
+  final String? texto;
+
+  /// Continua depois do ultimo movimento da pagina anterior: o dia dele...
+  final String? depoisDaData;
+
+  /// ...e o identificador dele. Os dois vem juntos.
+  final String? depoisDoId;
+
+  /// Quantos movimentos trazer; zero pede o maximo.
+  final int limite;
+
+  const FiltroDeMovimentos({
+    this.de,
+    this.ate,
+    this.conta,
+    this.categoria,
+    this.sentido,
+    this.texto,
+    this.depoisDaData,
+    this.depoisDoId,
+    required this.limite,
+  });
+
+  static Future<FiltroDeMovimentos> default_() =>
+      RustLib.instance.api.crateApiFiltroDeMovimentosDefault();
+
+  @override
+  int get hashCode =>
+      de.hashCode ^
+      ate.hashCode ^
+      conta.hashCode ^
+      categoria.hashCode ^
+      sentido.hashCode ^
+      texto.hashCode ^
+      depoisDaData.hashCode ^
+      depoisDoId.hashCode ^
+      limite.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is FiltroDeMovimentos &&
+          runtimeType == other.runtimeType &&
+          de == other.de &&
+          ate == other.ate &&
+          conta == other.conta &&
+          categoria == other.categoria &&
+          sentido == other.sentido &&
+          texto == other.texto &&
+          depoisDaData == other.depoisDaData &&
+          depoisDoId == other.depoisDoId &&
+          limite == other.limite;
+}
+
+/// O que quem usa o espaco costuma escolher.
+class Habitos {
+  /// A conta do ultimo lancamento.
+  final String? conta;
+
+  /// As categorias de despesa mais usadas, da mais frequente para a menos.
+  final List<String> despesas;
+
+  /// As categorias de receita mais usadas, da mais frequente para a menos.
+  final List<String> receitas;
+
+  const Habitos({this.conta, required this.despesas, required this.receitas});
+
+  @override
+  int get hashCode => conta.hashCode ^ despesas.hashCode ^ receitas.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Habitos &&
+          runtimeType == other.runtimeType &&
+          conta == other.conta &&
+          despesas == other.despesas &&
+          receitas == other.receitas;
+}
+
+/// Uma linha da lista de movimentos: um lancamento ou uma transferencia.
+class Movimento {
+  /// O identificador do lancamento ou da transferencia.
+  final String id;
+
+  /// E' transferencia: `conta` e' a origem e `destino` vem preenchido.
+  final bool transferencia;
+
+  /// O dia, `AAAA-MM-DD`.
+  final String data;
+
+  /// O valor em centavos. No lancamento, negativo e' saida; na transferencia e' sempre positivo.
+  final PlatformInt64 valor;
+
+  /// A descricao.
+  final String descricao;
+
+  /// A conta do lancamento, ou a origem da transferencia.
+  final String conta;
+
+  /// A categoria do lancamento.
+  final String? categoria;
+
+  /// A conta de destino da transferencia.
+  final String? destino;
+
+  const Movimento({
+    required this.id,
+    required this.transferencia,
+    required this.data,
+    required this.valor,
+    required this.descricao,
+    required this.conta,
+    this.categoria,
+    this.destino,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      transferencia.hashCode ^
+      data.hashCode ^
+      valor.hashCode ^
+      descricao.hashCode ^
+      conta.hashCode ^
+      categoria.hashCode ^
+      destino.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Movimento &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          transferencia == other.transferencia &&
+          data == other.data &&
+          valor == other.valor &&
+          descricao == other.descricao &&
+          conta == other.conta &&
+          categoria == other.categoria &&
+          destino == other.destino;
+}
+
+/// De que lado do orcamento a categoria fica.
+enum NaturezaDaCategoria {
+  /// O que se gasta.
+  despesa,
+
+  /// O que se recebe.
+  receita,
+}
+
+/// Onde o dinheiro do espaco esta'.
+class Posicao {
+  /// Cada conta com o saldo dela, da mais antiga para a mais nova.
+  final List<SaldoDaConta> contas;
+
+  /// A soma dos saldos, em centavos.
+  final PlatformInt64 total;
+
+  const Posicao({required this.contas, required this.total});
+
+  @override
+  int get hashCode => contas.hashCode ^ total.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Posicao &&
+          runtimeType == other.runtimeType &&
+          contas == other.contas &&
+          total == other.total;
+}
+
+/// O que foi entendido de uma linha digitada.
+class Rascunho {
+  /// O valor em centavos, ja' com o sinal; vazio se a linha nao traz valor.
+  final PlatformInt64? valor;
+
+  /// A conta sugerida.
+  final String? conta;
+
+  /// A categoria sugerida.
+  final String? categoria;
+
+  /// A descricao.
+  final String descricao;
+
+  const Rascunho({
+    this.valor,
+    this.conta,
+    this.categoria,
+    required this.descricao,
+  });
+
+  @override
+  int get hashCode =>
+      valor.hashCode ^ conta.hashCode ^ categoria.hashCode ^ descricao.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Rascunho &&
+          runtimeType == other.runtimeType &&
+          valor == other.valor &&
+          conta == other.conta &&
+          categoria == other.categoria &&
+          descricao == other.descricao;
+}
+
+/// Uma conta com o saldo dela.
+class SaldoDaConta {
+  /// A conta.
+  final Conta conta;
+
+  /// O saldo, em centavos.
+  final PlatformInt64 saldo;
+
+  const SaldoDaConta({required this.conta, required this.saldo});
+
+  @override
+  int get hashCode => conta.hashCode ^ saldo.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SaldoDaConta &&
+          runtimeType == other.runtimeType &&
+          conta == other.conta &&
+          saldo == other.saldo;
+}
+
+/// O sentido de um movimento, para filtrar a lista.
+enum SentidoDoMovimento {
+  /// Dinheiro que entrou.
+  entrada,
+
+  /// Dinheiro que saiu.
+  saida,
+
+  /// Dinheiro que mudou de conta.
+  transferencia,
+}
+
+/// Como a guarda esta': o que pedir a quem usa e quanto falta para a proxima tentativa.
+class SituacaoDaGuarda {
+  /// O que quem usa digita para abrir.
+  final TipoDeSegredo tipo;
+
+  /// Quantos erros seguidos ja' aconteceram.
+  final int erros;
+
+  /// Quantos segundos faltam para a proxima tentativa ser aceita; zero se ja' pode.
+  final int esperaS;
+
+  const SituacaoDaGuarda({
+    required this.tipo,
+    required this.erros,
+    required this.esperaS,
+  });
+
+  @override
+  int get hashCode => tipo.hashCode ^ erros.hashCode ^ esperaS.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SituacaoDaGuarda &&
+          runtimeType == other.runtimeType &&
+          tipo == other.tipo &&
+          erros == other.erros &&
+          esperaS == other.esperaS;
+}
+
+/// Onde o dinheiro da conta esta'.
+enum TipoDeConta {
+  /// Conta corrente.
+  corrente,
+
+  /// Poupanca.
+  poupanca,
+
+  /// Dinheiro em especie.
+  dinheiro,
+
+  /// Cartao de credito.
+  cartao,
+
+  /// Dinheiro aplicado.
+  investimento,
+}
+
+/// De quem e' o espaco.
+enum TipoDeEspaco {
+  /// De uma pessoa so'.
+  pessoal,
+
+  /// Da casa.
+  casa,
+
+  /// De um negocio proprio.
+  negocio,
+}
+
+/// O registro que uma exclusao ou uma restauracao alcanca.
+enum TipoDeRegistro {
+  /// Uma conta.
+  conta,
+
+  /// Uma categoria.
+  categoria,
+
+  /// Um lancamento.
+  lancamento,
+
+  /// Uma transferencia.
+  transferencia,
+}
+
+/// O que quem usa digita para abrir.
+enum TipoDeSegredo {
+  /// So' digitos.
+  pin,
+
+  /// Qualquer texto.
+  senha,
+}
+
+/// O que entrou e o que saiu num periodo, em centavos.
+class Totais {
+  /// A soma das entradas (positiva).
+  final PlatformInt64 entradas;
+
+  /// A soma das saidas (negativa).
+  final PlatformInt64 saidas;
+
+  const Totais({required this.entradas, required this.saidas});
+
+  @override
+  int get hashCode => entradas.hashCode ^ saidas.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Totais &&
+          runtimeType == other.runtimeType &&
+          entradas == other.entradas &&
+          saidas == other.saidas;
 }

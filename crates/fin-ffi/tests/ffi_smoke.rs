@@ -4,7 +4,113 @@
 
 //! A ponte chamada como o aplicativo chama: entra texto, sai o resultado ou o codigo do erro.
 
-use fin_ffi::api::autoteste;
+use fin_core::banco::{Banco, Chave};
+use fin_core::tipos::{CamposConta, CamposLancamento, Dinheiro, Mudanca};
+use fin_ffi::api::{
+    abrir_com_chave, abrir_com_segredo, abrir_demonstracao, autoteste, categorias,
+    chave_para_o_aparelho, completar_palavra, contas, criar_espaco, criar_guarda, espacos,
+    estado_da_sessao, excluir, fechar, habitos, interpretar, movimentos, nova_frase, posicao,
+    recuperar_com_frase, restaurar, salvar_categoria, salvar_conta, salvar_lancamento,
+    salvar_transferencia, segredo_aceito, situacao_da_guarda, totais, trocar_segredo,
+    DadosDaCategoria, DadosDaConta, DadosDaTransferencia, DadosDoLancamento, EstadoDaSessao, Falha,
+    FiltroDeMovimentos, NaturezaDaCategoria, SentidoDoMovimento, SituacaoDaGuarda, TipoDeConta,
+    TipoDeEspaco, TipoDeRegistro, TipoDeSegredo,
+};
+use std::path::Path;
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+const PIN: &str = "280417";
+const SENHA: &str = "cavalo azul 7";
+
+/// A sessao da ponte e' uma so' no programa: os testes que a usam rodam um de cada vez.
+static UM_DE_CADA_VEZ: Mutex<()> = Mutex::new(());
+
+/// Uma pasta temporaria com a sessao fechada no comeco e no fim.
+struct Bancada {
+    pasta: tempfile::TempDir,
+    _vez: MutexGuard<'static, ()>,
+}
+
+impl Bancada {
+    fn pasta(&self) -> String {
+        self.pasta.path().to_string_lossy().to_string()
+    }
+
+    fn arquivos(&self) -> Vec<String> {
+        let mut nomes: Vec<String> = std::fs::read_dir(self.pasta.path())
+            .expect("listar")
+            .map(|e| {
+                e.expect("entrada")
+                    .file_name()
+                    .to_string_lossy()
+                    .to_string()
+            })
+            .collect();
+        nomes.sort();
+        nomes
+    }
+}
+
+impl Drop for Bancada {
+    fn drop(&mut self) {
+        fechar();
+    }
+}
+
+fn bancada() -> Bancada {
+    let vez = UM_DE_CADA_VEZ
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    fechar();
+    Bancada {
+        pasta: tempfile::tempdir().expect("pasta temporaria"),
+        _vez: vez,
+    }
+}
+
+fn codigo<T: std::fmt::Debug>(resultado: Result<T, Falha>) -> String {
+    resultado.expect_err("tem de falhar").codigo
+}
+
+fn conta_de(nome: &str, tipo: TipoDeConta, saldo_inicial: i64) -> DadosDaConta {
+    DadosDaConta {
+        nome: nome.to_string(),
+        tipo,
+        saldo_inicial,
+        arquivada: false,
+        cor: None,
+        icone: None,
+    }
+}
+
+fn categoria_de(nome: &str, natureza: NaturezaDaCategoria, pai: Option<&str>) -> DadosDaCategoria {
+    DadosDaCategoria {
+        nome: nome.to_string(),
+        natureza,
+        pai: pai.map(str::to_string),
+        arquivada: false,
+        cor: None,
+        icone: None,
+    }
+}
+
+fn lancamento_de(
+    conta: &str,
+    categoria: Option<&str>,
+    valor: i64,
+    data: &str,
+    descricao: &str,
+) -> DadosDoLancamento {
+    DadosDoLancamento {
+        conta: conta.to_string(),
+        categoria: categoria.map(str::to_string),
+        valor,
+        data: data.to_string(),
+        descricao: descricao.to_string(),
+    }
+}
+
+// ---------------------------------------------------------------- o diagnostico
 
 #[test]
 fn autoteste_pela_ponte_passa() {
@@ -26,4 +132,949 @@ fn pasta_que_nao_existe_devolve_so_o_codigo() {
         "{falha:?}"
     );
     assert!(!falha.codigo.contains("nao-existe"));
+    assert_eq!(falha.espera_s, 0);
+}
+
+// ---------------------------------------------------------------- a sessao e a guarda
+
+#[test]
+fn sem_sessao_aberta_nada_e_lido_nem_gravado() {
+    let b = bancada();
+    assert_eq!(estado_da_sessao(), EstadoDaSessao::Fechada);
+    let id = "01890a5d-ac96-774b-bcce-b302099a8057".to_string();
+    assert_eq!(codigo(espacos()), "sessao.fechada");
+    assert_eq!(
+        codigo(criar_espaco("Casa".to_string(), TipoDeEspaco::Casa)),
+        "sessao.fechada"
+    );
+    assert_eq!(codigo(contas(id.clone())), "sessao.fechada");
+    assert_eq!(codigo(categorias(id.clone())), "sessao.fechada");
+    assert_eq!(
+        codigo(salvar_conta(
+            id.clone(),
+            None,
+            conta_de("Carteira", TipoDeConta::Dinheiro, 0)
+        )),
+        "sessao.fechada"
+    );
+    assert_eq!(
+        codigo(movimentos(id.clone(), FiltroDeMovimentos::default())),
+        "sessao.fechada"
+    );
+    assert_eq!(codigo(posicao(id.clone(), None)), "sessao.fechada");
+    assert_eq!(codigo(habitos(id.clone())), "sessao.fechada");
+    assert_eq!(
+        codigo(interpretar(id.clone(), "mercado 10".to_string())),
+        "sessao.fechada"
+    );
+    assert_eq!(codigo(excluir(TipoDeRegistro::Conta, id)), "sessao.fechada");
+    assert_eq!(codigo(chave_para_o_aparelho()), "sessao.fechada");
+    // fechar sem sessao nao faz nada, e nada foi criado na pasta
+    fechar();
+    assert_eq!(situacao_da_guarda(b.pasta()), Ok(None));
+    assert_eq!(b.arquivos(), [""; 0]);
+}
+
+#[test]
+fn primeira_abertura_cria_a_guarda_e_o_banco_e_o_segredo_abre_de_novo() {
+    let b = bancada();
+    assert_eq!(situacao_da_guarda(b.pasta()), Ok(None));
+    assert_eq!(
+        codigo(abrir_com_segredo(b.pasta(), PIN.to_string())),
+        "guarda.ausente"
+    );
+    assert_eq!(
+        codigo(criar_guarda(
+            b.pasta(),
+            "123456".to_string(),
+            TipoDeSegredo::Pin
+        )),
+        "guarda.segredo_fraco"
+    );
+    assert_eq!(estado_da_sessao(), EstadoDaSessao::Fechada);
+
+    let frase = criar_guarda(b.pasta(), PIN.to_string(), TipoDeSegredo::Pin).expect("criar");
+    assert_eq!(frase.split(' ').count(), 24);
+    assert_eq!(estado_da_sessao(), EstadoDaSessao::Aberta);
+    assert_eq!(
+        situacao_da_guarda(b.pasta()),
+        Ok(Some(SituacaoDaGuarda {
+            tipo: TipoDeSegredo::Pin,
+            erros: 0,
+            espera_s: 0
+        }))
+    );
+    let casa = criar_espaco("Casa".to_string(), TipoDeEspaco::Casa).expect("espaco");
+    assert_eq!(
+        (casa.nome.as_str(), casa.tipo),
+        ("Casa", TipoDeEspaco::Casa)
+    );
+    assert_eq!(
+        codigo(criar_guarda(b.pasta(), PIN.to_string(), TipoDeSegredo::Pin)),
+        "guarda.ja_existe"
+    );
+    // a recusa nao derruba a sessao aberta
+    assert_eq!(estado_da_sessao(), EstadoDaSessao::Aberta);
+
+    fechar();
+    assert_eq!(estado_da_sessao(), EstadoDaSessao::Fechada);
+    assert_eq!(codigo(espacos()), "sessao.fechada");
+    let recusa = abrir_com_segredo(b.pasta(), "905162".to_string()).expect_err("errado");
+    assert_eq!(
+        (recusa.codigo.as_str(), recusa.espera_s),
+        ("guarda.segredo_errado", 0)
+    );
+    assert_eq!(estado_da_sessao(), EstadoDaSessao::Fechada);
+    assert_eq!(abrir_com_segredo(b.pasta(), PIN.to_string()), Ok(()));
+    assert_eq!(estado_da_sessao(), EstadoDaSessao::Aberta);
+    assert_eq!(espacos(), Ok(vec![casa]));
+    // abrir de novo com a sessao aberta troca a sessao sem perder nada
+    assert_eq!(abrir_com_segredo(b.pasta(), PIN.to_string()), Ok(()));
+    assert_eq!(espacos().expect("espacos").len(), 1);
+}
+
+#[test]
+fn depois_do_quinto_erro_a_falha_traz_a_espera() {
+    let b = bancada();
+    criar_guarda(b.pasta(), PIN.to_string(), TipoDeSegredo::Pin).expect("criar");
+    fechar();
+    for _ in 0..5 {
+        assert_eq!(
+            codigo(abrir_com_segredo(b.pasta(), "905162".to_string())),
+            "guarda.segredo_errado"
+        );
+    }
+    let recusa = abrir_com_segredo(b.pasta(), PIN.to_string()).expect_err("tem de esperar");
+    assert_eq!(recusa.codigo, "guarda.aguarde");
+    assert!((1..=30).contains(&recusa.espera_s), "{recusa:?}");
+    let situacao = situacao_da_guarda(b.pasta())
+        .expect("situacao")
+        .expect("existe");
+    assert_eq!(situacao.erros, 5);
+    assert!((1..=30).contains(&situacao.espera_s), "{situacao:?}");
+    // trocar o segredo e pedir frase nova esperam do mesmo jeito
+    assert_eq!(
+        codigo(trocar_segredo(
+            b.pasta(),
+            PIN.to_string(),
+            SENHA.to_string(),
+            TipoDeSegredo::Senha
+        )),
+        "guarda.aguarde"
+    );
+    assert_eq!(
+        codigo(nova_frase(b.pasta(), PIN.to_string())),
+        "guarda.aguarde"
+    );
+    assert_eq!(estado_da_sessao(), EstadoDaSessao::Fechada);
+}
+
+#[test]
+fn a_frase_abre_e_troca_o_segredo_e_a_frase_nova_aposenta_a_antiga() {
+    let b = bancada();
+    let frase = criar_guarda(b.pasta(), PIN.to_string(), TipoDeSegredo::Pin).expect("criar");
+    let casa = criar_espaco("Casa".to_string(), TipoDeEspaco::Pessoal).expect("espaco");
+    fechar();
+
+    assert_eq!(
+        codigo(recuperar_com_frase(
+            b.pasta(),
+            "abacate abaixo".to_string(),
+            SENHA.to_string(),
+            TipoDeSegredo::Senha
+        )),
+        "guarda.frase_errada"
+    );
+    assert_eq!(
+        codigo(recuperar_com_frase(
+            b.pasta(),
+            frase.clone(),
+            "curta".to_string(),
+            TipoDeSegredo::Senha
+        )),
+        "guarda.segredo_fraco"
+    );
+    assert_eq!(estado_da_sessao(), EstadoDaSessao::Fechada);
+    assert_eq!(
+        recuperar_com_frase(
+            b.pasta(),
+            frase.to_uppercase(),
+            SENHA.to_string(),
+            TipoDeSegredo::Senha
+        ),
+        Ok(())
+    );
+    assert_eq!(estado_da_sessao(), EstadoDaSessao::Aberta);
+    assert_eq!(espacos(), Ok(vec![casa.clone()]));
+    assert_eq!(
+        situacao_da_guarda(b.pasta())
+            .expect("situacao")
+            .expect("existe")
+            .tipo,
+        TipoDeSegredo::Senha
+    );
+    fechar();
+    assert_eq!(
+        codigo(abrir_com_segredo(b.pasta(), PIN.to_string())),
+        "guarda.segredo_errado"
+    );
+
+    // trocar o segredo: o atual errado e o novo fraco sao recusados
+    assert_eq!(
+        codigo(trocar_segredo(
+            b.pasta(),
+            PIN.to_string(),
+            "734015".to_string(),
+            TipoDeSegredo::Pin
+        )),
+        "guarda.segredo_errado"
+    );
+    assert_eq!(
+        codigo(trocar_segredo(
+            b.pasta(),
+            SENHA.to_string(),
+            "111111".to_string(),
+            TipoDeSegredo::Pin
+        )),
+        "guarda.segredo_fraco"
+    );
+    assert_eq!(
+        trocar_segredo(
+            b.pasta(),
+            SENHA.to_string(),
+            "734015".to_string(),
+            TipoDeSegredo::Pin
+        ),
+        Ok(())
+    );
+    assert_eq!(
+        codigo(abrir_com_segredo(b.pasta(), SENHA.to_string())),
+        "guarda.segredo_errado"
+    );
+    assert_eq!(abrir_com_segredo(b.pasta(), "734015".to_string()), Ok(()));
+    assert_eq!(espacos(), Ok(vec![casa.clone()]));
+    fechar();
+
+    // a frase nova pede o segredo e aposenta a anterior
+    assert_eq!(
+        codigo(nova_frase(b.pasta(), PIN.to_string())),
+        "guarda.segredo_errado"
+    );
+    let segunda = nova_frase(b.pasta(), "734015".to_string()).expect("nova frase");
+    assert_ne!(segunda, frase);
+    assert_eq!(segunda.split(' ').count(), 24);
+    assert_eq!(estado_da_sessao(), EstadoDaSessao::Fechada);
+    assert_eq!(
+        codigo(recuperar_com_frase(
+            b.pasta(),
+            frase,
+            PIN.to_string(),
+            TipoDeSegredo::Pin
+        )),
+        "guarda.frase_errada"
+    );
+    assert_eq!(
+        recuperar_com_frase(b.pasta(), segunda, PIN.to_string(), TipoDeSegredo::Pin),
+        Ok(())
+    );
+    assert_eq!(espacos(), Ok(vec![casa]));
+}
+
+#[test]
+fn o_que_o_aplicativo_confere_antes_de_criar() {
+    assert!(segredo_aceito(PIN.to_string(), TipoDeSegredo::Pin));
+    assert!(segredo_aceito(SENHA.to_string(), TipoDeSegredo::Senha));
+    assert!(!segredo_aceito("123456".to_string(), TipoDeSegredo::Pin));
+    assert!(!segredo_aceito(SENHA.to_string(), TipoDeSegredo::Pin));
+    assert!(!segredo_aceito("curta".to_string(), TipoDeSegredo::Senha));
+    assert_eq!(
+        completar_palavra("aba".to_string(), 10),
+        ["abacate", "abaixo", "abalar", "abater"]
+    );
+    assert_eq!(
+        completar_palavra("ABA".to_string(), 2),
+        ["abacate", "abaixo"]
+    );
+    assert_eq!(completar_palavra("zz".to_string(), 5), [""; 0]);
+}
+
+#[test]
+fn a_chave_do_aparelho_abre_sem_o_segredo() {
+    let b = bancada();
+    assert_eq!(
+        codigo(abrir_com_chave(b.pasta(), vec![7u8; 32])),
+        "guarda.ausente"
+    );
+    assert_eq!(b.arquivos(), [""; 0]);
+
+    criar_guarda(b.pasta(), PIN.to_string(), TipoDeSegredo::Pin).expect("criar");
+    let casa = criar_espaco("Casa".to_string(), TipoDeEspaco::Pessoal).expect("espaco");
+    let chave = chave_para_o_aparelho().expect("chave");
+    assert_eq!(chave.len(), 32);
+    assert_ne!(chave, vec![0u8; 32]);
+    fechar();
+
+    assert_eq!(
+        codigo(abrir_com_chave(b.pasta(), vec![7u8; 32])),
+        "banco.chave_errada"
+    );
+    assert_eq!(
+        codigo(abrir_com_chave(b.pasta(), chave[..31].to_vec())),
+        "banco.chave_errada"
+    );
+    assert_eq!(
+        codigo(abrir_com_chave(b.pasta(), Vec::new())),
+        "banco.chave_errada"
+    );
+    assert_eq!(estado_da_sessao(), EstadoDaSessao::Fechada);
+    assert_eq!(abrir_com_chave(b.pasta(), chave.clone()), Ok(()));
+    assert_eq!(estado_da_sessao(), EstadoDaSessao::Aberta);
+    assert_eq!(espacos(), Ok(vec![casa]));
+    // a chave devolvida e' a mesma a cada sessao, e abrir por ela nao conta erro na guarda
+    assert_eq!(chave_para_o_aparelho(), Ok(chave));
+    assert_eq!(
+        situacao_da_guarda(b.pasta())
+            .expect("situacao")
+            .expect("existe")
+            .erros,
+        0
+    );
+}
+
+#[test]
+fn a_demonstracao_usa_um_banco_a_parte_que_some_ao_fechar() {
+    let b = bancada();
+    assert_eq!(abrir_demonstracao(b.pasta()), Ok(()));
+    assert_eq!(estado_da_sessao(), EstadoDaSessao::Demonstracao);
+    assert_eq!(codigo(chave_para_o_aparelho()), "sessao.demonstracao");
+    let casa = criar_espaco("Casa de mentira".to_string(), TipoDeEspaco::Casa).expect("espaco");
+    assert_eq!(espacos(), Ok(vec![casa]));
+    assert!(b.arquivos().contains(&"demonstracao.db".to_string()));
+    // a guarda de quem usa nao foi criada nem tocada
+    assert_eq!(situacao_da_guarda(b.pasta()), Ok(None));
+
+    // entrar de novo comeca vazio
+    assert_eq!(abrir_demonstracao(b.pasta()), Ok(()));
+    assert_eq!(espacos(), Ok(vec![]));
+    fechar();
+    assert_eq!(estado_da_sessao(), EstadoDaSessao::Fechada);
+    assert_eq!(b.arquivos(), [""; 0]);
+
+    // com o banco de quem usa criado, a demonstracao nao mexe nele
+    criar_guarda(b.pasta(), PIN.to_string(), TipoDeSegredo::Pin).expect("criar");
+    let de_verdade = criar_espaco("Casa".to_string(), TipoDeEspaco::Casa).expect("espaco");
+    assert_eq!(abrir_demonstracao(b.pasta()), Ok(()));
+    assert_eq!(estado_da_sessao(), EstadoDaSessao::Demonstracao);
+    assert_eq!(espacos(), Ok(vec![]));
+    criar_espaco("Outra".to_string(), TipoDeEspaco::Negocio).expect("espaco");
+    assert_eq!(abrir_com_segredo(b.pasta(), PIN.to_string()), Ok(()));
+    assert_eq!(espacos(), Ok(vec![de_verdade]));
+    assert!(!b
+        .arquivos()
+        .iter()
+        .any(|nome| nome.starts_with("demonstracao")));
+}
+
+// ---------------------------------------------------------------- os registros e as leituras
+
+#[test]
+fn a_jornada_de_lancar_e_achar_pela_ponte() {
+    let b = bancada();
+    criar_guarda(b.pasta(), PIN.to_string(), TipoDeSegredo::Pin).expect("criar");
+    let casa = criar_espaco("Casa".to_string(), TipoDeEspaco::Pessoal)
+        .expect("espaco")
+        .id;
+
+    let carteira = salvar_conta(
+        casa.clone(),
+        None,
+        DadosDaConta {
+            cor: Some("verde".to_string()),
+            icone: Some("carteira".to_string()),
+            ..conta_de("Carteira", TipoDeConta::Dinheiro, 5000)
+        },
+    )
+    .expect("conta");
+    assert_eq!(carteira.espaco, casa);
+    assert_eq!(carteira.dados.saldo_inicial, 5000);
+    assert_eq!(carteira.dados.cor.as_deref(), Some("verde"));
+    let banco = salvar_conta(
+        casa.clone(),
+        None,
+        conta_de("Banco", TipoDeConta::Corrente, 100_000),
+    )
+    .expect("conta");
+    assert_eq!(
+        contas(casa.clone()),
+        Ok(vec![carteira.clone(), banco.clone()])
+    );
+
+    let mercado = salvar_categoria(
+        casa.clone(),
+        None,
+        categoria_de("Mercado", NaturezaDaCategoria::Despesa, None),
+    )
+    .expect("categoria");
+    let feira = salvar_categoria(
+        casa.clone(),
+        None,
+        categoria_de("Feira", NaturezaDaCategoria::Despesa, Some(&mercado.id)),
+    )
+    .expect("categoria");
+    assert_eq!(feira.dados.pai.as_deref(), Some(mercado.id.as_str()));
+    let salario = salvar_categoria(
+        casa.clone(),
+        None,
+        categoria_de("Salário", NaturezaDaCategoria::Receita, None),
+    )
+    .expect("categoria");
+    assert_eq!(
+        categorias(casa.clone()),
+        Ok(vec![mercado.clone(), feira.clone(), salario.clone()])
+    );
+    // as regras do nucleo chegam como codigo
+    assert_eq!(
+        codigo(salvar_categoria(
+            casa.clone(),
+            None,
+            categoria_de("Banana", NaturezaDaCategoria::Despesa, Some(&feira.id))
+        )),
+        "categoria.nivel"
+    );
+    assert_eq!(
+        codigo(salvar_conta(
+            casa.clone(),
+            None,
+            conta_de("  ", TipoDeConta::Corrente, 0)
+        )),
+        "texto.invalido"
+    );
+    assert_eq!(
+        codigo(salvar_conta(
+            "nao e' identificador".to_string(),
+            None,
+            conta_de("Cofre", TipoDeConta::Dinheiro, 0)
+        )),
+        "id.invalido"
+    );
+
+    let pago = salvar_lancamento(
+        casa.clone(),
+        None,
+        lancamento_de(
+            &banco.id,
+            Some(&salario.id),
+            250_000,
+            "2026-12-05",
+            "Salário de dezembro",
+        ),
+    )
+    .expect("lancamento");
+    let compra = salvar_lancamento(
+        casa.clone(),
+        None,
+        lancamento_de(
+            &carteira.id,
+            Some(&feira.id),
+            -2350,
+            "2026-12-06",
+            "Feira de sábado",
+        ),
+    )
+    .expect("lancamento");
+    assert!(!compra.transferencia);
+    assert_eq!(
+        (compra.valor, compra.data.as_str(), compra.conta.as_str()),
+        (-2350, "2026-12-06", carteira.id.as_str())
+    );
+    assert_eq!(compra.categoria.as_deref(), Some(feira.id.as_str()));
+    assert_eq!(compra.destino, None);
+    let saque = salvar_transferencia(
+        casa.clone(),
+        None,
+        DadosDaTransferencia {
+            origem: banco.id.clone(),
+            destino: carteira.id.clone(),
+            valor: 20_000,
+            data: "2026-12-07".to_string(),
+            descricao: "Saque".to_string(),
+        },
+    )
+    .expect("transferencia");
+    assert!(saque.transferencia);
+    assert_eq!(
+        (
+            saque.conta.as_str(),
+            saque.destino.as_deref(),
+            saque.categoria.as_deref()
+        ),
+        (banco.id.as_str(), Some(carteira.id.as_str()), None)
+    );
+    assert_eq!(
+        codigo(salvar_lancamento(
+            casa.clone(),
+            None,
+            lancamento_de(&carteira.id, None, 0, "2026-12-06", "")
+        )),
+        "lancamento.valor_zero"
+    );
+    assert_eq!(
+        codigo(salvar_lancamento(
+            casa.clone(),
+            None,
+            lancamento_de(&carteira.id, None, -100, "2026-02-30", "")
+        )),
+        "data.invalida"
+    );
+
+    // a lista, do mais recente para o mais antigo, e os filtros
+    let lista = |filtro: FiltroDeMovimentos| -> Vec<String> {
+        movimentos(casa.clone(), filtro)
+            .expect("movimentos")
+            .into_iter()
+            .map(|m| m.id)
+            .collect()
+    };
+    assert_eq!(
+        movimentos(casa.clone(), FiltroDeMovimentos::default()),
+        Ok(vec![saque.clone(), compra.clone(), pago.clone()])
+    );
+    let busca = |texto: &str| {
+        lista(FiltroDeMovimentos {
+            texto: Some(texto.to_string()),
+            ..Default::default()
+        })
+    };
+    assert_eq!(busca("sabado"), [compra.id.as_str()]);
+    assert_eq!(busca("mercado"), [compra.id.as_str()]);
+    assert_eq!(busca("carteira"), [saque.id.as_str(), compra.id.as_str()]);
+    assert_eq!(
+        lista(FiltroDeMovimentos {
+            sentido: Some(SentidoDoMovimento::Entrada),
+            ..Default::default()
+        }),
+        [pago.id.as_str()]
+    );
+    assert_eq!(
+        lista(FiltroDeMovimentos {
+            sentido: Some(SentidoDoMovimento::Saida),
+            conta: Some(carteira.id.clone()),
+            categoria: Some(mercado.id.clone()),
+            de: Some("2026-12-06".to_string()),
+            ate: Some("2026-12-06".to_string()),
+            ..Default::default()
+        }),
+        [compra.id.as_str()]
+    );
+    assert_eq!(
+        lista(FiltroDeMovimentos {
+            sentido: Some(SentidoDoMovimento::Transferencia),
+            ..Default::default()
+        }),
+        [saque.id.as_str()]
+    );
+    assert_eq!(
+        lista(FiltroDeMovimentos {
+            limite: 1,
+            ..Default::default()
+        }),
+        [saque.id.as_str()]
+    );
+    assert_eq!(
+        lista(FiltroDeMovimentos {
+            depois_da_data: Some(saque.data.clone()),
+            depois_do_id: Some(saque.id.clone()),
+            limite: 1,
+            ..Default::default()
+        }),
+        [compra.id.as_str()]
+    );
+    // a continuacao so' vale com o dia e o identificador juntos
+    assert_eq!(
+        lista(FiltroDeMovimentos {
+            depois_da_data: Some(saque.data.clone()),
+            ..Default::default()
+        })
+        .len(),
+        3
+    );
+    assert_eq!(
+        codigo(movimentos(
+            casa.clone(),
+            FiltroDeMovimentos {
+                de: Some("ontem".to_string()),
+                ..Default::default()
+            }
+        )),
+        "data.invalida"
+    );
+
+    // posicao: carteira 50,00 - 23,50 + 200,00; banco 1.000,00 + 2.500,00 - 200,00
+    let onde = posicao(casa.clone(), None).expect("posicao");
+    assert_eq!(onde.total, 352_650);
+    assert_eq!(
+        onde.contas
+            .iter()
+            .map(|s| (s.conta.id.as_str(), s.saldo))
+            .collect::<Vec<_>>(),
+        [(carteira.id.as_str(), 22_650), (banco.id.as_str(), 330_000)]
+    );
+    assert_eq!(
+        posicao(casa.clone(), Some("2026-12-05".to_string()))
+            .expect("posicao")
+            .total,
+        355_000
+    );
+    let do_mes = totais(
+        casa.clone(),
+        "2026-12-01".to_string(),
+        "2026-12-31".to_string(),
+    )
+    .expect("totais");
+    assert_eq!((do_mes.entradas, do_mes.saidas), (250_000, -2350));
+
+    let costume = habitos(casa.clone()).expect("habitos");
+    assert_eq!(costume.conta.as_deref(), Some(carteira.id.as_str()));
+    assert_eq!(costume.despesas, [feira.id.as_str()]);
+    assert_eq!(costume.receitas, [salario.id.as_str()]);
+
+    let rascunho = interpretar(casa.clone(), "feira 12,50 banco".to_string()).expect("rascunho");
+    assert_eq!(rascunho.valor, Some(-1250));
+    assert_eq!(rascunho.conta.as_deref(), Some(banco.id.as_str()));
+    assert_eq!(rascunho.categoria.as_deref(), Some(feira.id.as_str()));
+    assert_eq!(rascunho.descricao, "feira");
+    let vazio = interpretar(casa.clone(), String::new()).expect("rascunho");
+    assert_eq!((vazio.valor, vazio.categoria), (None, None));
+
+    // excluir e restaurar
+    assert_eq!(
+        codigo(excluir(TipoDeRegistro::Conta, carteira.id.clone())),
+        "registro.em_uso"
+    );
+    assert_eq!(
+        excluir(TipoDeRegistro::Lancamento, compra.id.clone()),
+        Ok(())
+    );
+    assert_eq!(
+        lista(FiltroDeMovimentos::default()),
+        [saque.id.as_str(), pago.id.as_str()]
+    );
+    assert_eq!(
+        codigo(excluir(TipoDeRegistro::Lancamento, compra.id.clone())),
+        "registro.nao_encontrado"
+    );
+    assert_eq!(
+        restaurar(TipoDeRegistro::Lancamento, compra.id.clone()),
+        Ok(())
+    );
+    assert_eq!(
+        excluir(TipoDeRegistro::Transferencia, saque.id.clone()),
+        Ok(())
+    );
+    assert_eq!(
+        lista(FiltroDeMovimentos::default()),
+        [compra.id.as_str(), pago.id.as_str()]
+    );
+    assert_eq!(
+        restaurar(TipoDeRegistro::Transferencia, saque.id.clone()),
+        Ok(())
+    );
+    // o tipo errado para o identificador nao acha o registro
+    assert_eq!(
+        codigo(excluir(TipoDeRegistro::Transferencia, compra.id.clone())),
+        "registro.nao_encontrado"
+    );
+    let lazer = salvar_categoria(
+        casa.clone(),
+        None,
+        categoria_de("Lazer", NaturezaDaCategoria::Despesa, None),
+    )
+    .expect("categoria");
+    let cofre = salvar_conta(
+        casa.clone(),
+        None,
+        conta_de("Cofre", TipoDeConta::Dinheiro, 0),
+    )
+    .expect("conta");
+    assert_eq!(excluir(TipoDeRegistro::Categoria, lazer.id.clone()), Ok(()));
+    assert_eq!(excluir(TipoDeRegistro::Conta, cofre.id.clone()), Ok(()));
+    assert_eq!(categorias(casa.clone()).expect("categorias").len(), 3);
+    assert_eq!(contas(casa.clone()).expect("contas").len(), 2);
+    assert_eq!(restaurar(TipoDeRegistro::Categoria, lazer.id), Ok(()));
+    assert_eq!(restaurar(TipoDeRegistro::Conta, cofre.id), Ok(()));
+    assert_eq!(categorias(casa.clone()).expect("categorias").len(), 4);
+    assert_eq!(contas(casa).expect("contas").len(), 3);
+}
+
+#[test]
+fn alterar_grava_so_o_que_mudou_e_nada_quando_nada_mudou() {
+    let b = bancada();
+    criar_guarda(b.pasta(), PIN.to_string(), TipoDeSegredo::Pin).expect("criar");
+    let casa = criar_espaco("Casa".to_string(), TipoDeEspaco::Pessoal)
+        .expect("espaco")
+        .id;
+    let carteira = salvar_conta(
+        casa.clone(),
+        None,
+        DadosDaConta {
+            cor: Some("verde".to_string()),
+            ..conta_de("Carteira", TipoDeConta::Dinheiro, 5000)
+        },
+    )
+    .expect("conta");
+    let banco = salvar_conta(
+        casa.clone(),
+        None,
+        conta_de("Banco", TipoDeConta::Corrente, 0),
+    )
+    .expect("conta");
+    let mercado = salvar_categoria(
+        casa.clone(),
+        None,
+        categoria_de("Mercado", NaturezaDaCategoria::Despesa, None),
+    )
+    .expect("categoria");
+    let feira = salvar_categoria(
+        casa.clone(),
+        None,
+        categoria_de("Feira", NaturezaDaCategoria::Despesa, None),
+    )
+    .expect("categoria");
+    let compra = salvar_lancamento(
+        casa.clone(),
+        None,
+        lancamento_de(&carteira.id, Some(&feira.id), -2350, "2026-12-06", "Feira"),
+    )
+    .expect("lancamento");
+    let saque = salvar_transferencia(
+        casa.clone(),
+        None,
+        DadosDaTransferencia {
+            origem: banco.id.clone(),
+            destino: carteira.id.clone(),
+            valor: 20_000,
+            data: "2026-12-07".to_string(),
+            descricao: "Saque".to_string(),
+        },
+    )
+    .expect("transferencia");
+
+    // gravar de novo o que ja' esta' gravado devolve o registro e nao anota operacao
+    assert_eq!(
+        salvar_conta(
+            casa.clone(),
+            Some(carteira.id.clone()),
+            carteira.dados.clone()
+        ),
+        Ok(carteira.clone())
+    );
+    assert_eq!(
+        salvar_categoria(casa.clone(), Some(feira.id.clone()), feira.dados.clone()),
+        Ok(feira.clone())
+    );
+    assert_eq!(
+        salvar_lancamento(
+            casa.clone(),
+            Some(compra.id.clone()),
+            lancamento_de(&carteira.id, Some(&feira.id), -2350, "2026-12-06", "Feira")
+        ),
+        Ok(compra.clone())
+    );
+    assert_eq!(
+        salvar_transferencia(
+            casa.clone(),
+            Some(saque.id.clone()),
+            DadosDaTransferencia {
+                origem: banco.id.clone(),
+                destino: carteira.id.clone(),
+                valor: 20_000,
+                data: "2026-12-07".to_string(),
+                descricao: "Saque".to_string(),
+            }
+        ),
+        Ok(saque.clone())
+    );
+
+    // cada campo mudado, um de cada vez e todos juntos
+    let renomeada = salvar_conta(
+        casa.clone(),
+        Some(carteira.id.clone()),
+        DadosDaConta {
+            nome: "Bolso".to_string(),
+            ..carteira.dados.clone()
+        },
+    )
+    .expect("alterar");
+    assert_eq!(renomeada.dados.nome, "Bolso");
+    assert_eq!(renomeada.dados.cor.as_deref(), Some("verde"));
+    let sem_cor = salvar_conta(
+        casa.clone(),
+        Some(carteira.id.clone()),
+        DadosDaConta {
+            cor: None,
+            ..renomeada.dados.clone()
+        },
+    )
+    .expect("alterar");
+    assert_eq!(sem_cor.dados.cor, None);
+    let toda = DadosDaConta {
+        nome: "Guardado".to_string(),
+        tipo: TipoDeConta::Poupanca,
+        saldo_inicial: 7000,
+        arquivada: true,
+        cor: Some("azul".to_string()),
+        icone: Some("cofre".to_string()),
+    };
+    let mudada =
+        salvar_conta(casa.clone(), Some(carteira.id.clone()), toda.clone()).expect("alterar");
+    assert_eq!(mudada.dados, toda);
+    assert_eq!(mudada.id, carteira.id);
+
+    let filha = salvar_categoria(
+        casa.clone(),
+        Some(feira.id.clone()),
+        DadosDaCategoria {
+            pai: Some(mercado.id.clone()),
+            ..feira.dados.clone()
+        },
+    )
+    .expect("alterar");
+    assert_eq!(filha.dados.pai.as_deref(), Some(mercado.id.as_str()));
+    let outra = DadosDaCategoria {
+        nome: "Renda".to_string(),
+        natureza: NaturezaDaCategoria::Receita,
+        pai: None,
+        arquivada: true,
+        cor: Some("verde".to_string()),
+        icone: Some("moeda".to_string()),
+    };
+    let solta = salvar_categoria(
+        casa.clone(),
+        Some(mercado.id.clone()),
+        DadosDaCategoria {
+            nome: "Compras".to_string(),
+            ..mercado.dados.clone()
+        },
+    )
+    .expect("alterar");
+    assert_eq!(solta.dados.nome, "Compras");
+    let lazer = salvar_categoria(
+        casa.clone(),
+        None,
+        categoria_de("Lazer", NaturezaDaCategoria::Despesa, None),
+    )
+    .expect("categoria");
+    let virada =
+        salvar_categoria(casa.clone(), Some(lazer.id.clone()), outra.clone()).expect("alterar");
+    assert_eq!(virada.dados, outra);
+
+    let movido = salvar_lancamento(
+        casa.clone(),
+        Some(compra.id.clone()),
+        lancamento_de(&banco.id, None, -9900, "2026-12-08", "Outra coisa"),
+    )
+    .expect("alterar");
+    assert_eq!(
+        (
+            movido.conta.as_str(),
+            movido.categoria.as_deref(),
+            movido.valor,
+            movido.data.as_str(),
+            movido.descricao.as_str()
+        ),
+        (banco.id.as_str(), None, -9900, "2026-12-08", "Outra coisa")
+    );
+    let so_o_valor = salvar_lancamento(
+        casa.clone(),
+        Some(compra.id.clone()),
+        lancamento_de(&banco.id, None, -100, "2026-12-08", "Outra coisa"),
+    )
+    .expect("alterar");
+    assert_eq!(so_o_valor.valor, -100);
+    let devolvida = salvar_transferencia(
+        casa.clone(),
+        Some(saque.id.clone()),
+        DadosDaTransferencia {
+            origem: carteira.id.clone(),
+            destino: banco.id.clone(),
+            valor: 1000,
+            data: "2026-12-09".to_string(),
+            descricao: "Troco".to_string(),
+        },
+    )
+    .expect("alterar");
+    assert_eq!(
+        (
+            devolvida.conta.as_str(),
+            devolvida.destino.as_deref(),
+            devolvida.valor,
+            devolvida.data.as_str(),
+            devolvida.descricao.as_str()
+        ),
+        (
+            carteira.id.as_str(),
+            Some(banco.id.as_str()),
+            1000,
+            "2026-12-09",
+            "Troco"
+        )
+    );
+    assert_eq!(
+        codigo(salvar_conta(
+            casa.clone(),
+            Some(casa.clone()),
+            conta_de("Cofre", TipoDeConta::Dinheiro, 0)
+        )),
+        "registro.nao_encontrado"
+    );
+
+    // o registro de operacoes, lido direto do banco: uma operacao por gravacao que mudou algo
+    let chave: [u8; 32] = chave_para_o_aparelho()
+        .expect("chave")
+        .try_into()
+        .expect("32 bytes");
+    fechar();
+    let direto = Banco::abrir(
+        &Path::new(&b.pasta()).join("gaiafin.db"),
+        &Chave::de_bytes(chave),
+    )
+    .expect("abrir direto");
+    let operacoes = direto.operacoes().expect("operacoes");
+    // 1 espaco + 2 contas + 2 categorias + 1 lancamento + 1 transferencia = 7 criacoes;
+    // 3 alteracoes da conta + 2 de categoria + 1 categoria nova + 1 alteracao dela + 2 do lancamento + 1 da
+    // transferencia = 10; as quatro gravacoes sem mudanca e a recusada nao anotaram nada
+    assert_eq!(operacoes.len(), 17);
+    let da_conta: Vec<&Mudanca> = operacoes
+        .iter()
+        .filter(|o| o.alvo.to_string() == carteira.id)
+        .map(|o| &o.mudanca)
+        .collect();
+    assert_eq!(da_conta.len(), 4);
+    assert_eq!(
+        *da_conta[1],
+        Mudanca::Conta(CamposConta {
+            nome: Some("Bolso".to_string()),
+            ..Default::default()
+        })
+    );
+    assert_eq!(
+        *da_conta[2],
+        Mudanca::Conta(CamposConta {
+            cor: Some(None),
+            ..Default::default()
+        })
+    );
+    let do_lancamento: Vec<&Mudanca> = operacoes
+        .iter()
+        .filter(|o| o.alvo.to_string() == compra.id)
+        .map(|o| &o.mudanca)
+        .collect();
+    assert_eq!(do_lancamento.len(), 3);
+    assert_eq!(
+        *do_lancamento[2],
+        Mudanca::Lancamento(CamposLancamento {
+            valor: Some(Dinheiro::de_centavos(-100)),
+            ..Default::default()
+        })
+    );
 }

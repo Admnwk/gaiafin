@@ -5,8 +5,8 @@
 //! A linha do tempo: os lancamentos e as transferencias de um espaco numa lista so', do mais recente para o mais
 //! antigo, com filtro e busca por texto.
 //!
-//! A busca compara o texto dobrado (sem maiuscula nem acento) com a descricao, com o nome da categoria e com o nome
-//! da conta; com varias palavras, todas tem de aparecer. A lista e' lida em paginas: cada pagina comeca depois do
+//! A busca compara o texto dobrado (sem maiuscula nem acento) com a descricao, com o nome da categoria (e o da
+//! categoria de que ela e' parte) e com o nome da conta; com varias palavras, todas tem de aparecer. A lista e' lida em paginas: cada pagina comeca depois do
 //! ultimo movimento da anterior.
 
 use crate::banco::Banco;
@@ -46,7 +46,8 @@ pub struct Filtro {
     pub categoria: Option<Id>,
     /// So' um sentido.
     pub sentido: Option<Sentido>,
-    /// O texto procurado na descricao, no nome da categoria e no nome da conta.
+    /// O texto procurado na descricao, no nome da categoria (e no da categoria de que ela e' parte) e no nome da
+    /// conta.
     pub texto: Option<String>,
     /// So' o que vem depois deste movimento na lista (a data e o identificador do ultimo da pagina anterior).
     pub depois_de: Option<(Data, Id)>,
@@ -207,7 +208,9 @@ impl Banco {
             consulta.e(
                 "instr(dobra(descricao), ?) > 0
                  OR EXISTS (SELECT 1 FROM categoria c
-                            WHERE c.id = lancamento.categoria_id AND instr(dobra(c.nome), ?) > 0)
+                            LEFT JOIN categoria m ON m.id = c.pai_id
+                            WHERE c.id = lancamento.categoria_id
+                              AND (instr(dobra(c.nome), ?) > 0 OR instr(dobra(m.nome), ?) > 0))
                  OR EXISTS (SELECT 1 FROM conta a
                             WHERE a.id = lancamento.conta_id AND instr(dobra(a.nome), ?) > 0)",
                 palavra.clone(),

@@ -419,8 +419,10 @@ fn a_busca_ignora_maiuscula_e_acento_e_olha_descricao_categoria_e_conta() {
     assert_eq!(busca("Açúcar"), [m.l5]);
     assert_eq!(busca("sabado"), [m.l3]);
     assert_eq!(busca("mes"), [m.l2]);
-    // pelo nome da categoria (a descricao do L2 nao fala em mercado)
-    assert_eq!(busca("mercado"), [m.l2]);
+    // pelo nome da categoria (a descricao do L2 nao fala em mercado) e pelo da categoria de que ela e' parte (a
+    // Feira do L3 e' parte de Mercado)
+    assert_eq!(busca("mercado"), [m.l3, m.l2]);
+    assert_eq!(busca("feira"), [m.l3]);
     assert_eq!(busca("salario"), [m.l1]);
     assert_eq!(busca("lazer"), [m.l4]);
     // pelo nome da conta, com a transferencia nas duas pontas

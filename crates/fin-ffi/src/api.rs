@@ -3,23 +3,1109 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! O que o aplicativo chama.
+//!
+//! O banco aberto fica guardado aqui, numa sessao so': o aplicativo abre (com o PIN ou a senha, com a frase, com a
+//! chave que o aparelho guardou ou em modo de demonstracao), usa e fecha. Identificador vai e volta como texto,
+//! dinheiro como centavos inteiros e data como `AAAA-MM-DD`. Erro volta so' como codigo.
 
-use std::path::Path;
+use fin_core::banco::{Banco, Chave};
+use fin_core::guarda::{self, Guarda};
+use fin_core::tipos::{self, Data, Dinheiro, Id};
+use fin_core::Erro;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use zeroize::Zeroize;
+
+/// O arquivo do banco de quem usa, dentro da pasta do aplicativo.
+const BANCO: &str = "gaiafin.db";
+/// O arquivo do banco do modo de demonstracao; nasce vazio a cada entrada e e' apagado na saida.
+const DEMONSTRACAO: &str = "demonstracao.db";
 
 /// O erro que chega ao aplicativo: so' o codigo. O texto de tela e' escolhido la'.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Falha {
     /// O codigo estavel do erro (por exemplo `banco.chave_errada`).
     pub codigo: String,
+    /// Quantos segundos falta esperar, quando o codigo e' `guarda.aguarde`; zero nos outros.
+    pub espera_s: u32,
 }
 
-impl From<fin_core::Erro> for Falha {
-    fn from(e: fin_core::Erro) -> Self {
+impl Falha {
+    fn da_ponte(codigo: &str) -> Self {
         Self {
-            codigo: e.codigo().to_string(),
+            codigo: codigo.to_string(),
+            espera_s: 0,
         }
     }
 }
+
+impl From<Erro> for Falha {
+    fn from(e: Erro) -> Self {
+        Self {
+            codigo: e.codigo().to_string(),
+            espera_s: match e {
+                Erro::Aguarde(segundos) => segundos,
+                _ => 0,
+            },
+        }
+    }
+}
+
+// ---------------------------------------------------------------- a sessao
+
+struct Sessao {
+    banco: Banco,
+    /// A chave do banco aberto; `None` no modo de demonstracao.
+    chave: Option<Chave>,
+    /// Os arquivos a apagar quando a sessao fecha (os do banco de demonstracao).
+    descartar: Vec<PathBuf>,
+}
+
+static SESSAO: Mutex<Option<Sessao>> = Mutex::new(None);
+
+/// A sessao, mesmo que uma chamada anterior tenha parado no meio: o que ela guarda continua valendo.
+fn sessao() -> MutexGuard<'static, Option<Sessao>> {
+    SESSAO.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn trocar_sessao(nova: Option<Sessao>) {
+    let antiga = std::mem::replace(&mut *sessao(), nova);
+    if let Some(Sessao {
+        banco, descartar, ..
+    }) = antiga
+    {
+        drop(banco);
+        for arquivo in descartar {
+            // o arquivo que nao sair agora sai na proxima entrada no modo de demonstracao
+            let _ = std::fs::remove_file(arquivo);
+        }
+    }
+}
+
+fn com_banco<T>(usar: impl FnOnce(&mut Banco) -> Result<T, Erro>) -> Result<T, Falha> {
+    let mut sessao = sessao();
+    let sessao = sessao
+        .as_mut()
+        .ok_or_else(|| Falha::da_ponte("sessao.fechada"))?;
+    Ok(usar(&mut sessao.banco)?)
+}
+
+fn agora_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .and_then(|d| i64::try_from(d.as_millis()).ok())
+        .unwrap_or(0)
+}
+
+fn guarda_da(pasta: &str) -> Guarda {
+    Guarda::do_banco(&Path::new(pasta).join(BANCO))
+}
+
+fn abrir_sessao(pasta: &str, chave: Chave) -> Result<(), Falha> {
+    // fecha antes: dois acessos ao mesmo arquivo nao convivem
+    trocar_sessao(None);
+    let banco = Banco::abrir(&Path::new(pasta).join(BANCO), &chave)?;
+    trocar_sessao(Some(Sessao {
+        banco,
+        chave: Some(chave),
+        descartar: Vec::new(),
+    }));
+    Ok(())
+}
+
+/// Prepara a ponte quando o aplicativo abre.
+#[flutter_rust_bridge::frb(init)]
+pub fn iniciar() {
+    flutter_rust_bridge::setup_default_user_utils();
+}
+
+// ---------------------------------------------------------------- a guarda da chave
+
+/// O que quem usa digita para abrir.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TipoDeSegredo {
+    /// So' digitos.
+    Pin,
+    /// Qualquer texto.
+    Senha,
+}
+
+impl From<TipoDeSegredo> for guarda::Tipo {
+    fn from(tipo: TipoDeSegredo) -> Self {
+        match tipo {
+            TipoDeSegredo::Pin => Self::Pin,
+            TipoDeSegredo::Senha => Self::Senha,
+        }
+    }
+}
+
+impl From<guarda::Tipo> for TipoDeSegredo {
+    fn from(tipo: guarda::Tipo) -> Self {
+        match tipo {
+            guarda::Tipo::Pin => Self::Pin,
+            guarda::Tipo::Senha => Self::Senha,
+        }
+    }
+}
+
+/// Como a guarda esta': o que pedir a quem usa e quanto falta para a proxima tentativa.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SituacaoDaGuarda {
+    /// O que quem usa digita para abrir.
+    pub tipo: TipoDeSegredo,
+    /// Quantos erros seguidos ja' aconteceram.
+    pub erros: u32,
+    /// Quantos segundos faltam para a proxima tentativa ser aceita; zero se ja' pode.
+    pub espera_s: u32,
+}
+
+/// Como a guarda da pasta esta'; nada se ela ainda nao foi criada (primeira abertura).
+///
+/// # Errors
+/// A [`Falha`] com o codigo do erro do nucleo.
+pub fn situacao_da_guarda(pasta: String) -> Result<Option<SituacaoDaGuarda>, Falha> {
+    let situacao = guarda_da(&pasta).situacao(agora_ms())?;
+    Ok(situacao.map(|s| SituacaoDaGuarda {
+        tipo: s.tipo.into(),
+        erros: s.erros,
+        espera_s: s.espera_s,
+    }))
+}
+
+/// O segredo pode ser usado (tamanho, e PIN que nao seja repetido nem escada).
+#[flutter_rust_bridge::frb(sync)]
+#[must_use]
+pub fn segredo_aceito(segredo: String, tipo: TipoDeSegredo) -> bool {
+    let mut segredo = segredo;
+    let aceito = guarda::conferir_segredo(&segredo, tipo.into()).is_ok();
+    segredo.zeroize();
+    aceito
+}
+
+/// Primeira abertura: cria a guarda e o banco, deixa a sessao aberta e devolve a frase de recuperacao (as 24
+/// palavras separadas por um espaco). A frase so' existe nesta resposta.
+///
+/// # Errors
+/// A [`Falha`] com o codigo do erro do nucleo.
+pub fn criar_guarda(pasta: String, segredo: String, tipo: TipoDeSegredo) -> Result<String, Falha> {
+    let mut segredo = segredo;
+    let criada = guarda_da(&pasta).criar(&segredo, tipo.into());
+    segredo.zeroize();
+    let (chave, frase) = criada?;
+    abrir_sessao(&pasta, chave)?;
+    Ok(frase.texto().to_string())
+}
+
+/// Abre a sessao com o PIN ou a senha.
+///
+/// # Errors
+/// A [`Falha`] com o codigo do erro do nucleo; em `guarda.aguarde`, com os segundos que faltam.
+pub fn abrir_com_segredo(pasta: String, segredo: String) -> Result<(), Falha> {
+    let mut segredo = segredo;
+    let aberta = guarda_da(&pasta).abrir(&segredo, agora_ms());
+    segredo.zeroize();
+    abrir_sessao(&pasta, aberta?)
+}
+
+/// Abre a sessao pela frase de recuperacao e grava o segredo novo no lugar do esquecido.
+///
+/// # Errors
+/// A [`Falha`] com o codigo do erro do nucleo.
+pub fn recuperar_com_frase(
+    pasta: String,
+    frase: String,
+    segredo: String,
+    tipo: TipoDeSegredo,
+) -> Result<(), Falha> {
+    let (mut frase, mut segredo) = (frase, segredo);
+    let aberta = guarda_da(&pasta).recuperar(&frase, &segredo, tipo.into());
+    frase.zeroize();
+    segredo.zeroize();
+    abrir_sessao(&pasta, aberta?)
+}
+
+/// Troca o PIN ou a senha. Pede o atual.
+///
+/// # Errors
+/// A [`Falha`] com o codigo do erro do nucleo.
+pub fn trocar_segredo(
+    pasta: String,
+    atual: String,
+    novo: String,
+    tipo: TipoDeSegredo,
+) -> Result<(), Falha> {
+    let (mut atual, mut novo) = (atual, novo);
+    let trocado = guarda_da(&pasta).trocar_segredo(&atual, &novo, tipo.into(), agora_ms());
+    atual.zeroize();
+    novo.zeroize();
+    Ok(trocado?)
+}
+
+/// Sorteia outra frase de recuperacao e a devolve; a anterior deixa de abrir. Pede o PIN ou a senha.
+///
+/// # Errors
+/// A [`Falha`] com o codigo do erro do nucleo.
+pub fn nova_frase(pasta: String, segredo: String) -> Result<String, Falha> {
+    let mut segredo = segredo;
+    let frase = guarda_da(&pasta).nova_frase(&segredo, agora_ms());
+    segredo.zeroize();
+    Ok(frase?.texto().to_string())
+}
+
+/// As palavras da lista da frase que comecam pelo trecho digitado.
+#[flutter_rust_bridge::frb(sync)]
+#[must_use]
+pub fn completar_palavra(inicio: String, limite: u32) -> Vec<String> {
+    guarda::completar(&inicio, limite as usize)
+        .into_iter()
+        .map(str::to_string)
+        .collect()
+}
+
+/// A chave do banco aberto, para o aplicativo entregar ao cofre do aparelho (o que a biometria destranca).
+///
+/// # Errors
+/// `sessao.fechada` sem sessao aberta; `sessao.demonstracao` no modo de demonstracao.
+pub fn chave_para_o_aparelho() -> Result<Vec<u8>, Falha> {
+    let sessao = sessao();
+    let sessao = sessao
+        .as_ref()
+        .ok_or_else(|| Falha::da_ponte("sessao.fechada"))?;
+    let chave = sessao
+        .chave
+        .as_ref()
+        .ok_or_else(|| Falha::da_ponte("sessao.demonstracao"))?;
+    Ok(chave.expor().to_vec())
+}
+
+/// Abre a sessao com a chave que o cofre do aparelho devolveu.
+///
+/// # Errors
+/// `banco.chave_errada` se a chave nao for a do banco (ou nao tiver 32 bytes); `guarda.ausente` se ainda nao
+/// houver banco para abrir.
+pub fn abrir_com_chave(pasta: String, chave: Vec<u8>) -> Result<(), Falha> {
+    let mut chave = chave;
+    let bytes: Result<[u8; 32], _> = chave.as_slice().try_into();
+    chave.zeroize();
+    let Ok(mut bytes) = bytes else {
+        return Err(Erro::ChaveErrada.into());
+    };
+    let chave = Chave::de_bytes(bytes);
+    bytes.zeroize();
+    // sem a guarda nao ha' banco de quem usa: uma chave solta nao cria um
+    if !guarda_da(&pasta).existe() {
+        return Err(Erro::SemGuarda.into());
+    }
+    abrir_sessao(&pasta, chave)
+}
+
+/// Abre a sessao no modo de demonstracao: um banco vazio, a parte, com uma chave sorteada que ninguem guarda. O
+/// banco de quem usa nao e' tocado.
+///
+/// # Errors
+/// A [`Falha`] com o codigo do erro do nucleo.
+pub fn abrir_demonstracao(pasta: String) -> Result<(), Falha> {
+    trocar_sessao(None);
+    let caminho = Path::new(&pasta).join(DEMONSTRACAO);
+    let arquivos: Vec<PathBuf> = ["", "-wal", "-shm"]
+        .iter()
+        .map(|sufixo| {
+            let mut nome = caminho.as_os_str().to_owned();
+            nome.push(sufixo);
+            PathBuf::from(nome)
+        })
+        .collect();
+    for arquivo in &arquivos {
+        match std::fs::remove_file(arquivo) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(Erro::from(e).into()),
+            _ => {}
+        }
+    }
+    let banco = Banco::abrir(&caminho, &Chave::sortear()?)?;
+    trocar_sessao(Some(Sessao {
+        banco,
+        chave: None,
+        descartar: arquivos,
+    }));
+    Ok(())
+}
+
+/// Como a sessao esta'.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EstadoDaSessao {
+    /// Nenhum banco aberto.
+    Fechada,
+    /// O banco de quem usa esta' aberto.
+    Aberta,
+    /// O banco do modo de demonstracao esta' aberto.
+    Demonstracao,
+}
+
+/// Como a sessao esta'.
+#[flutter_rust_bridge::frb(sync)]
+#[must_use]
+pub fn estado_da_sessao() -> EstadoDaSessao {
+    match sessao().as_ref() {
+        None => EstadoDaSessao::Fechada,
+        Some(Sessao { chave: Some(_), .. }) => EstadoDaSessao::Aberta,
+        Some(Sessao { chave: None, .. }) => EstadoDaSessao::Demonstracao,
+    }
+}
+
+/// Fecha a sessao: o banco e' fechado e a chave sai da memoria. Fechar sem sessao aberta nao faz nada.
+pub fn fechar() {
+    trocar_sessao(None);
+}
+
+// ---------------------------------------------------------------- as opcoes
+
+/// De quem e' o espaco.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TipoDeEspaco {
+    /// De uma pessoa so'.
+    Pessoal,
+    /// Da casa.
+    Casa,
+    /// De um negocio proprio.
+    Negocio,
+}
+
+/// Onde o dinheiro da conta esta'.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TipoDeConta {
+    /// Conta corrente.
+    Corrente,
+    /// Poupanca.
+    Poupanca,
+    /// Dinheiro em especie.
+    Dinheiro,
+    /// Cartao de credito.
+    Cartao,
+    /// Dinheiro aplicado.
+    Investimento,
+}
+
+/// De que lado do orcamento a categoria fica.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NaturezaDaCategoria {
+    /// O que se gasta.
+    Despesa,
+    /// O que se recebe.
+    Receita,
+}
+
+/// O sentido de um movimento, para filtrar a lista.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SentidoDoMovimento {
+    /// Dinheiro que entrou.
+    Entrada,
+    /// Dinheiro que saiu.
+    Saida,
+    /// Dinheiro que mudou de conta.
+    Transferencia,
+}
+
+/// O registro que uma exclusao ou uma restauracao alcanca.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TipoDeRegistro {
+    /// Uma conta.
+    Conta,
+    /// Uma categoria.
+    Categoria,
+    /// Um lancamento.
+    Lancamento,
+    /// Uma transferencia.
+    Transferencia,
+}
+
+/// Liga cada opcao da ponte a opcao do nucleo com o mesmo nome, nos dois sentidos.
+macro_rules! mesma_opcao {
+    ($da_ponte:ident, $do_nucleo:ty, [$($opcao:ident),+]) => {
+        impl From<$da_ponte> for $do_nucleo {
+            fn from(opcao: $da_ponte) -> Self {
+                match opcao {
+                    $($da_ponte::$opcao => Self::$opcao),+
+                }
+            }
+        }
+
+        impl From<$do_nucleo> for $da_ponte {
+            fn from(opcao: $do_nucleo) -> Self {
+                match opcao {
+                    $(<$do_nucleo>::$opcao => Self::$opcao),+
+                }
+            }
+        }
+    };
+}
+
+mesma_opcao!(TipoDeEspaco, tipos::TipoEspaco, [Pessoal, Casa, Negocio]);
+mesma_opcao!(
+    TipoDeConta,
+    tipos::TipoConta,
+    [Corrente, Poupanca, Dinheiro, Cartao, Investimento]
+);
+mesma_opcao!(NaturezaDaCategoria, tipos::Natureza, [Despesa, Receita]);
+mesma_opcao!(
+    SentidoDoMovimento,
+    fin_core::Sentido,
+    [Entrada, Saida, Transferencia]
+);
+
+// ---------------------------------------------------------------- os registros
+
+/// Um espaco: de quem sao as contas e os lancamentos.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Espaco {
+    /// O identificador.
+    pub id: String,
+    /// O nome.
+    pub nome: String,
+    /// De quem e'.
+    pub tipo: TipoDeEspaco,
+}
+
+impl From<tipos::Espaco> for Espaco {
+    fn from(e: tipos::Espaco) -> Self {
+        Self {
+            id: e.id.to_string(),
+            nome: e.nome,
+            tipo: e.tipo.into(),
+        }
+    }
+}
+
+/// Uma conta.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Conta {
+    /// O identificador.
+    pub id: String,
+    /// O espaco dela.
+    pub espaco: String,
+    /// O que quem usa preencheu.
+    pub dados: DadosDaConta,
+}
+
+/// O que quem usa preenche numa conta.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DadosDaConta {
+    /// O nome.
+    pub nome: String,
+    /// Onde o dinheiro esta'.
+    pub tipo: TipoDeConta,
+    /// O saldo antes do primeiro lancamento, em centavos.
+    pub saldo_inicial: i64,
+    /// Fora de uso: nao aparece para escolher, mas continua nas somas.
+    pub arquivada: bool,
+    /// O simbolo da cor escolhida.
+    pub cor: Option<String>,
+    /// O simbolo do icone escolhido.
+    pub icone: Option<String>,
+}
+
+impl From<tipos::Conta> for Conta {
+    fn from(c: tipos::Conta) -> Self {
+        Self {
+            id: c.id.to_string(),
+            espaco: c.espaco.to_string(),
+            dados: DadosDaConta {
+                nome: c.nome,
+                tipo: c.tipo.into(),
+                saldo_inicial: c.saldo_inicial.centavos(),
+                arquivada: c.arquivada,
+                cor: c.cor,
+                icone: c.icone,
+            },
+        }
+    }
+}
+
+/// Uma categoria.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Categoria {
+    /// O identificador.
+    pub id: String,
+    /// O espaco dela.
+    pub espaco: String,
+    /// O que quem usa preencheu.
+    pub dados: DadosDaCategoria,
+}
+
+/// O que quem usa preenche numa categoria.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DadosDaCategoria {
+    /// O nome.
+    pub nome: String,
+    /// De que lado do orcamento fica.
+    pub natureza: NaturezaDaCategoria,
+    /// A categoria de que esta e' parte.
+    pub pai: Option<String>,
+    /// Fora de uso: nao aparece para escolher.
+    pub arquivada: bool,
+    /// O simbolo da cor escolhida.
+    pub cor: Option<String>,
+    /// O simbolo do icone escolhido.
+    pub icone: Option<String>,
+}
+
+impl From<tipos::Categoria> for Categoria {
+    fn from(c: tipos::Categoria) -> Self {
+        Self {
+            id: c.id.to_string(),
+            espaco: c.espaco.to_string(),
+            dados: DadosDaCategoria {
+                nome: c.nome,
+                natureza: c.natureza.into(),
+                pai: c.pai.map(|id| id.to_string()),
+                arquivada: c.arquivada,
+                cor: c.cor,
+                icone: c.icone,
+            },
+        }
+    }
+}
+
+/// O que quem usa preenche num lancamento.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DadosDoLancamento {
+    /// A conta.
+    pub conta: String,
+    /// A categoria.
+    pub categoria: Option<String>,
+    /// O valor em centavos: negativo e' saida, positivo e' entrada.
+    pub valor: i64,
+    /// O dia, `AAAA-MM-DD`.
+    pub data: String,
+    /// A descricao.
+    pub descricao: String,
+}
+
+/// O que quem usa preenche numa transferencia.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DadosDaTransferencia {
+    /// A conta de onde o dinheiro sai.
+    pub origem: String,
+    /// A conta em que o dinheiro entra.
+    pub destino: String,
+    /// O valor em centavos, sempre positivo.
+    pub valor: i64,
+    /// O dia, `AAAA-MM-DD`.
+    pub data: String,
+    /// A descricao.
+    pub descricao: String,
+}
+
+/// Uma linha da lista de movimentos: um lancamento ou uma transferencia.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Movimento {
+    /// O identificador do lancamento ou da transferencia.
+    pub id: String,
+    /// E' transferencia: `conta` e' a origem e `destino` vem preenchido.
+    pub transferencia: bool,
+    /// O dia, `AAAA-MM-DD`.
+    pub data: String,
+    /// O valor em centavos. No lancamento, negativo e' saida; na transferencia e' sempre positivo.
+    pub valor: i64,
+    /// A descricao.
+    pub descricao: String,
+    /// A conta do lancamento, ou a origem da transferencia.
+    pub conta: String,
+    /// A categoria do lancamento.
+    pub categoria: Option<String>,
+    /// A conta de destino da transferencia.
+    pub destino: Option<String>,
+}
+
+impl From<tipos::Lancamento> for Movimento {
+    fn from(l: tipos::Lancamento) -> Self {
+        Self {
+            id: l.id.to_string(),
+            transferencia: false,
+            data: l.data.to_string(),
+            valor: l.valor.centavos(),
+            descricao: l.descricao,
+            conta: l.conta.to_string(),
+            categoria: l.categoria.map(|id| id.to_string()),
+            destino: None,
+        }
+    }
+}
+
+impl From<tipos::Transferencia> for Movimento {
+    fn from(t: tipos::Transferencia) -> Self {
+        Self {
+            id: t.id.to_string(),
+            transferencia: true,
+            data: t.data.to_string(),
+            valor: t.valor.centavos(),
+            descricao: t.descricao,
+            conta: t.origem.to_string(),
+            categoria: None,
+            destino: Some(t.destino.to_string()),
+        }
+    }
+}
+
+impl From<fin_core::Movimento> for Movimento {
+    fn from(m: fin_core::Movimento) -> Self {
+        match m {
+            fin_core::Movimento::Lancamento(l) => l.into(),
+            fin_core::Movimento::Transferencia(t) => t.into(),
+        }
+    }
+}
+
+fn id_de(texto: &str) -> Result<Id, Erro> {
+    Ok(Id::de_texto(texto)?)
+}
+
+fn id_opcional(texto: Option<&String>) -> Result<Option<Id>, Erro> {
+    texto.map(|t| id_de(t)).transpose()
+}
+
+fn data_de(texto: &str) -> Result<Data, Erro> {
+    Ok(Data::de_iso(texto)?)
+}
+
+fn data_opcional(texto: Option<&String>) -> Result<Option<Data>, Erro> {
+    texto.map(|t| data_de(t)).transpose()
+}
+
+/// O campo so' entra na mudanca se for diferente do que esta' gravado.
+fn mudou<T: PartialEq>(novo: T, gravado: &T) -> Option<T> {
+    (novo != *gravado).then_some(novo)
+}
+
+/// Os espacos, do mais antigo para o mais novo.
+///
+/// # Errors
+/// `sessao.fechada` sem sessao aberta; ou a [`Falha`] com o codigo do erro do nucleo.
+pub fn espacos() -> Result<Vec<Espaco>, Falha> {
+    com_banco(|banco| Ok(banco.espacos()?.into_iter().map(Espaco::from).collect()))
+}
+
+/// Cria um espaco.
+///
+/// # Errors
+/// `sessao.fechada` sem sessao aberta; ou a [`Falha`] com o codigo do erro do nucleo.
+pub fn criar_espaco(nome: String, tipo: TipoDeEspaco) -> Result<Espaco, Falha> {
+    com_banco(|banco| {
+        let campos = tipos::CamposEspaco {
+            nome: Some(nome),
+            tipo: Some(tipo.into()),
+            excluido: None,
+        };
+        Ok(banco.criar_espaco(campos)?.into())
+    })
+}
+
+/// As contas do espaco (as arquivadas tambem), da mais antiga para a mais nova.
+///
+/// # Errors
+/// `sessao.fechada` sem sessao aberta; ou a [`Falha`] com o codigo do erro do nucleo.
+pub fn contas(espaco: String) -> Result<Vec<Conta>, Falha> {
+    com_banco(|banco| {
+        let contas = banco.contas(id_de(&espaco)?)?;
+        Ok(contas.into_iter().map(Conta::from).collect())
+    })
+}
+
+/// Grava a conta: sem identificador cria uma no espaco; com identificador altera so' o que mudou.
+///
+/// # Errors
+/// `sessao.fechada` sem sessao aberta; ou a [`Falha`] com o codigo do erro do nucleo.
+pub fn salvar_conta(
+    espaco: String,
+    id: Option<String>,
+    dados: DadosDaConta,
+) -> Result<Conta, Falha> {
+    com_banco(|banco| {
+        let tipo: tipos::TipoConta = dados.tipo.into();
+        let saldo_inicial = Dinheiro::de_centavos(dados.saldo_inicial);
+        let gravada: tipos::Conta = if let Some(id) = id {
+            let id = id_de(&id)?;
+            let atual: tipos::Conta = banco.obter(id)?;
+            let campos = tipos::CamposConta {
+                nome: mudou(dados.nome, &atual.nome),
+                tipo: mudou(tipo, &atual.tipo),
+                saldo_inicial: mudou(saldo_inicial, &atual.saldo_inicial),
+                arquivada: mudou(dados.arquivada, &atual.arquivada),
+                cor: mudou(dados.cor, &atual.cor),
+                icone: mudou(dados.icone, &atual.icone),
+                excluido: None,
+            };
+            if campos == tipos::CamposConta::default() {
+                atual
+            } else {
+                banco.alterar(id, campos)?
+            }
+        } else {
+            let campos = tipos::CamposConta {
+                nome: Some(dados.nome),
+                tipo: Some(tipo),
+                saldo_inicial: Some(saldo_inicial),
+                arquivada: Some(dados.arquivada),
+                cor: Some(dados.cor),
+                icone: Some(dados.icone),
+                excluido: None,
+            };
+            banco.criar(id_de(&espaco)?, campos)?
+        };
+        Ok(gravada.into())
+    })
+}
+
+/// As categorias do espaco (as arquivadas tambem), da mais antiga para a mais nova.
+///
+/// # Errors
+/// `sessao.fechada` sem sessao aberta; ou a [`Falha`] com o codigo do erro do nucleo.
+pub fn categorias(espaco: String) -> Result<Vec<Categoria>, Falha> {
+    com_banco(|banco| {
+        let categorias = banco.categorias(id_de(&espaco)?)?;
+        Ok(categorias.into_iter().map(Categoria::from).collect())
+    })
+}
+
+/// Grava a categoria: sem identificador cria uma no espaco; com identificador altera so' o que mudou.
+///
+/// # Errors
+/// `sessao.fechada` sem sessao aberta; ou a [`Falha`] com o codigo do erro do nucleo.
+pub fn salvar_categoria(
+    espaco: String,
+    id: Option<String>,
+    dados: DadosDaCategoria,
+) -> Result<Categoria, Falha> {
+    com_banco(|banco| {
+        let natureza: tipos::Natureza = dados.natureza.into();
+        let pai = id_opcional(dados.pai.as_ref())?;
+        let gravada: tipos::Categoria = if let Some(id) = id {
+            let id = id_de(&id)?;
+            let atual: tipos::Categoria = banco.obter(id)?;
+            let campos = tipos::CamposCategoria {
+                nome: mudou(dados.nome, &atual.nome),
+                natureza: mudou(natureza, &atual.natureza),
+                pai: mudou(pai, &atual.pai),
+                arquivada: mudou(dados.arquivada, &atual.arquivada),
+                cor: mudou(dados.cor, &atual.cor),
+                icone: mudou(dados.icone, &atual.icone),
+                excluido: None,
+            };
+            if campos == tipos::CamposCategoria::default() {
+                atual
+            } else {
+                banco.alterar(id, campos)?
+            }
+        } else {
+            let campos = tipos::CamposCategoria {
+                nome: Some(dados.nome),
+                natureza: Some(natureza),
+                pai: Some(pai),
+                arquivada: Some(dados.arquivada),
+                cor: Some(dados.cor),
+                icone: Some(dados.icone),
+                excluido: None,
+            };
+            banco.criar(id_de(&espaco)?, campos)?
+        };
+        Ok(gravada.into())
+    })
+}
+
+/// Grava o lancamento: sem identificador cria um no espaco; com identificador altera so' o que mudou.
+///
+/// # Errors
+/// `sessao.fechada` sem sessao aberta; ou a [`Falha`] com o codigo do erro do nucleo.
+pub fn salvar_lancamento(
+    espaco: String,
+    id: Option<String>,
+    dados: DadosDoLancamento,
+) -> Result<Movimento, Falha> {
+    com_banco(|banco| {
+        let conta = id_de(&dados.conta)?;
+        let categoria = id_opcional(dados.categoria.as_ref())?;
+        let valor = Dinheiro::de_centavos(dados.valor);
+        let data = data_de(&dados.data)?;
+        let gravado: tipos::Lancamento = if let Some(id) = id {
+            let id = id_de(&id)?;
+            let atual: tipos::Lancamento = banco.obter(id)?;
+            let campos = tipos::CamposLancamento {
+                conta: mudou(conta, &atual.conta),
+                categoria: mudou(categoria, &atual.categoria),
+                valor: mudou(valor, &atual.valor),
+                data: mudou(data, &atual.data),
+                descricao: mudou(dados.descricao, &atual.descricao),
+                excluido: None,
+            };
+            if campos == tipos::CamposLancamento::default() {
+                atual
+            } else {
+                banco.alterar(id, campos)?
+            }
+        } else {
+            let campos = tipos::CamposLancamento {
+                conta: Some(conta),
+                categoria: Some(categoria),
+                valor: Some(valor),
+                data: Some(data),
+                descricao: Some(dados.descricao),
+                excluido: None,
+            };
+            banco.criar(id_de(&espaco)?, campos)?
+        };
+        Ok(gravado.into())
+    })
+}
+
+/// Grava a transferencia: sem identificador cria uma no espaco; com identificador altera so' o que mudou.
+///
+/// # Errors
+/// `sessao.fechada` sem sessao aberta; ou a [`Falha`] com o codigo do erro do nucleo.
+pub fn salvar_transferencia(
+    espaco: String,
+    id: Option<String>,
+    dados: DadosDaTransferencia,
+) -> Result<Movimento, Falha> {
+    com_banco(|banco| {
+        let origem = id_de(&dados.origem)?;
+        let destino = id_de(&dados.destino)?;
+        let valor = Dinheiro::de_centavos(dados.valor);
+        let data = data_de(&dados.data)?;
+        let gravada: tipos::Transferencia = if let Some(id) = id {
+            let id = id_de(&id)?;
+            let atual: tipos::Transferencia = banco.obter(id)?;
+            let campos = tipos::CamposTransferencia {
+                origem: mudou(origem, &atual.origem),
+                destino: mudou(destino, &atual.destino),
+                valor: mudou(valor, &atual.valor),
+                data: mudou(data, &atual.data),
+                descricao: mudou(dados.descricao, &atual.descricao),
+                excluido: None,
+            };
+            if campos == tipos::CamposTransferencia::default() {
+                atual
+            } else {
+                banco.alterar(id, campos)?
+            }
+        } else {
+            let campos = tipos::CamposTransferencia {
+                origem: Some(origem),
+                destino: Some(destino),
+                valor: Some(valor),
+                data: Some(data),
+                descricao: Some(dados.descricao),
+                excluido: None,
+            };
+            banco.criar(id_de(&espaco)?, campos)?
+        };
+        Ok(gravada.into())
+    })
+}
+
+/// Exclui o registro: ele some das listas e das somas, e pode ser restaurado.
+///
+/// # Errors
+/// `sessao.fechada` sem sessao aberta; ou a [`Falha`] com o codigo do erro do nucleo (`registro.em_uso` se outro
+/// registro depender dele).
+pub fn excluir(tipo: TipoDeRegistro, id: String) -> Result<(), Falha> {
+    com_banco(|banco| {
+        let id = id_de(&id)?;
+        match tipo {
+            TipoDeRegistro::Conta => drop(banco.excluir::<tipos::Conta>(id)?),
+            TipoDeRegistro::Categoria => drop(banco.excluir::<tipos::Categoria>(id)?),
+            TipoDeRegistro::Lancamento => drop(banco.excluir::<tipos::Lancamento>(id)?),
+            TipoDeRegistro::Transferencia => drop(banco.excluir::<tipos::Transferencia>(id)?),
+        }
+        Ok(())
+    })
+}
+
+/// Desfaz a exclusao do registro.
+///
+/// # Errors
+/// `sessao.fechada` sem sessao aberta; ou a [`Falha`] com o codigo do erro do nucleo.
+pub fn restaurar(tipo: TipoDeRegistro, id: String) -> Result<(), Falha> {
+    com_banco(|banco| {
+        let id = id_de(&id)?;
+        match tipo {
+            TipoDeRegistro::Conta => drop(banco.restaurar::<tipos::Conta>(id)?),
+            TipoDeRegistro::Categoria => drop(banco.restaurar::<tipos::Categoria>(id)?),
+            TipoDeRegistro::Lancamento => drop(banco.restaurar::<tipos::Lancamento>(id)?),
+            TipoDeRegistro::Transferencia => drop(banco.restaurar::<tipos::Transferencia>(id)?),
+        }
+        Ok(())
+    })
+}
+
+// ---------------------------------------------------------------- as leituras
+
+/// O que a lista de movimentos deve trazer. O que fica vazio nao filtra.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct FiltroDeMovimentos {
+    /// A partir deste dia (ele entra), `AAAA-MM-DD`.
+    pub de: Option<String>,
+    /// Ate' este dia (ele entra), `AAAA-MM-DD`.
+    pub ate: Option<String>,
+    /// So' o que passou por esta conta.
+    pub conta: Option<String>,
+    /// So' os lancamentos desta categoria e das que sao parte dela.
+    pub categoria: Option<String>,
+    /// So' entradas, so' saidas ou so' transferencias.
+    pub sentido: Option<SentidoDoMovimento>,
+    /// O que quem usa digitou na busca.
+    pub texto: Option<String>,
+    /// Continua depois do ultimo movimento da pagina anterior: o dia dele...
+    pub depois_da_data: Option<String>,
+    /// ...e o identificador dele. Os dois vem juntos.
+    pub depois_do_id: Option<String>,
+    /// Quantos movimentos trazer; zero pede o maximo.
+    pub limite: u32,
+}
+
+/// Os movimentos do espaco que passam no filtro, do dia mais recente para o mais antigo.
+///
+/// # Errors
+/// `sessao.fechada` sem sessao aberta; ou a [`Falha`] com o codigo do erro do nucleo.
+pub fn movimentos(espaco: String, filtro: FiltroDeMovimentos) -> Result<Vec<Movimento>, Falha> {
+    com_banco(|banco| {
+        let depois_de = match (&filtro.depois_da_data, &filtro.depois_do_id) {
+            (Some(data), Some(id)) => Some((data_de(data)?, id_de(id)?)),
+            _ => None,
+        };
+        let do_nucleo = fin_core::Filtro {
+            de: data_opcional(filtro.de.as_ref())?,
+            ate: data_opcional(filtro.ate.as_ref())?,
+            conta: id_opcional(filtro.conta.as_ref())?,
+            categoria: id_opcional(filtro.categoria.as_ref())?,
+            sentido: filtro.sentido.map(Into::into),
+            texto: filtro.texto,
+            depois_de,
+            limite: filtro.limite,
+        };
+        let lista = banco.movimentos(id_de(&espaco)?, &do_nucleo)?;
+        Ok(lista.into_iter().map(Movimento::from).collect())
+    })
+}
+
+/// Uma conta com o saldo dela.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SaldoDaConta {
+    /// A conta.
+    pub conta: Conta,
+    /// O saldo, em centavos.
+    pub saldo: i64,
+}
+
+/// Onde o dinheiro do espaco esta'.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Posicao {
+    /// Cada conta com o saldo dela, da mais antiga para a mais nova.
+    pub contas: Vec<SaldoDaConta>,
+    /// A soma dos saldos, em centavos.
+    pub total: i64,
+}
+
+/// A posicao do espaco: o saldo de cada conta e a soma. Com `ate`, so' conta o que aconteceu ate' aquele dia.
+///
+/// # Errors
+/// `sessao.fechada` sem sessao aberta; ou a [`Falha`] com o codigo do erro do nucleo.
+pub fn posicao(espaco: String, ate: Option<String>) -> Result<Posicao, Falha> {
+    com_banco(|banco| {
+        let p = banco.posicao(id_de(&espaco)?, data_opcional(ate.as_ref())?)?;
+        Ok(Posicao {
+            total: p.total.centavos(),
+            contas: p
+                .contas
+                .into_iter()
+                .map(|(conta, saldo)| SaldoDaConta {
+                    conta: conta.into(),
+                    saldo: saldo.centavos(),
+                })
+                .collect(),
+        })
+    })
+}
+
+/// O que entrou e o que saiu num periodo, em centavos.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Totais {
+    /// A soma das entradas (positiva).
+    pub entradas: i64,
+    /// A soma das saidas (negativa).
+    pub saidas: i64,
+}
+
+/// O que entrou e o que saiu do espaco entre os dois dias (os dois entram).
+///
+/// # Errors
+/// `sessao.fechada` sem sessao aberta; ou a [`Falha`] com o codigo do erro do nucleo.
+pub fn totais(espaco: String, de: String, ate: String) -> Result<Totais, Falha> {
+    com_banco(|banco| {
+        let t = banco.totais(id_de(&espaco)?, data_de(&de)?, data_de(&ate)?)?;
+        Ok(Totais {
+            entradas: t.entradas.centavos(),
+            saidas: t.saidas.centavos(),
+        })
+    })
+}
+
+/// O que quem usa o espaco costuma escolher.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Habitos {
+    /// A conta do ultimo lancamento.
+    pub conta: Option<String>,
+    /// As categorias de despesa mais usadas, da mais frequente para a menos.
+    pub despesas: Vec<String>,
+    /// As categorias de receita mais usadas, da mais frequente para a menos.
+    pub receitas: Vec<String>,
+}
+
+/// Os habitos do espaco, para o aplicativo sugerir a conta e as categorias.
+///
+/// # Errors
+/// `sessao.fechada` sem sessao aberta; ou a [`Falha`] com o codigo do erro do nucleo.
+pub fn habitos(espaco: String) -> Result<Habitos, Falha> {
+    com_banco(|banco| {
+        let h = banco.habitos(id_de(&espaco)?)?;
+        let textos = |ids: Vec<Id>| ids.iter().map(Id::to_string).collect();
+        Ok(Habitos {
+            conta: h.conta.map(|id| id.to_string()),
+            despesas: textos(h.despesas),
+            receitas: textos(h.receitas),
+        })
+    })
+}
+
+/// O que foi entendido de uma linha digitada.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Rascunho {
+    /// O valor em centavos, ja' com o sinal; vazio se a linha nao traz valor.
+    pub valor: Option<i64>,
+    /// A conta sugerida.
+    pub conta: Option<String>,
+    /// A categoria sugerida.
+    pub categoria: Option<String>,
+    /// A descricao.
+    pub descricao: String,
+}
+
+/// Le uma linha digitada (`mercado 84,90 carteira`) e devolve o rascunho do lancamento. Nada e' gravado.
+///
+/// # Errors
+/// `sessao.fechada` sem sessao aberta; ou a [`Falha`] com o codigo do erro do nucleo.
+pub fn interpretar(espaco: String, linha: String) -> Result<Rascunho, Falha> {
+    com_banco(|banco| {
+        let r = banco.interpretar(id_de(&espaco)?, &linha)?;
+        Ok(Rascunho {
+            valor: r.valor.map(Dinheiro::centavos),
+            conta: r.conta.map(|id| id.to_string()),
+            categoria: r.categoria.map(|id| id.to_string()),
+            descricao: r.descricao,
+        })
+    })
+}
+
+// ---------------------------------------------------------------- o diagnostico
 
 /// O resultado do autoteste do nucleo.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,12 +1124,6 @@ pub struct Autoteste {
     pub outra_chave_recusada: bool,
     /// Todas as provas passaram.
     pub passou: bool,
-}
-
-/// Prepara a ponte quando o aplicativo abre.
-#[flutter_rust_bridge::frb(init)]
-pub fn iniciar() {
-    flutter_rust_bridge::setup_default_user_utils();
 }
 
 /// Roda o autoteste do nucleo numa pasta em que o aplicativo pode gravar (a pasta temporaria dele).

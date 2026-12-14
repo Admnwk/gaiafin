@@ -430,6 +430,7 @@ dependencies = [
  "fin-core",
  "flutter_rust_bridge",
  "tempfile",
+ "zeroize",
 ]
 
 [[package]]

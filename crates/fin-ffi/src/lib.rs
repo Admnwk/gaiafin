@@ -8,4 +8,7 @@
 //! saida: nenhuma regra mora aqui.
 
 pub mod api;
+// O arquivo gerado fecha o `match` de cada lista de opcoes com um ramo que nunca roda e que o gerador escreve com
+// `unimplemented!`. A licenca vale so' para o que e' gerado; o que e' escrito a mao continua sem ela.
+#[allow(clippy::unimplemented)]
 mod frb_generated;
