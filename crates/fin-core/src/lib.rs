@@ -13,9 +13,12 @@
 //! A chave do banco mora na [`guarda`]: embrulhada pelo PIN ou pela senha de quem usa e pela frase de recuperacao.
 
 pub mod banco;
+mod cartao;
 mod consultas;
 pub mod diagnostico;
 mod erro;
+mod fixas;
+mod futuro;
 pub mod guarda;
 mod migracoes;
 mod movimentos;
@@ -27,8 +30,11 @@ mod tabelas;
 /// Os tipos de valor e do contrato: dinheiro, data, identificador, os registros e a operacao.
 pub use fin_tipos as tipos;
 
+pub use cartao::{Cartao, Fatura, SituacaoDaFatura};
 pub use consultas::{Habitos, Posicao, Totais};
 pub use erro::Erro;
+pub use fixas::{Prevista, Sugestao};
+pub use futuro::{DiaProjetado, PROJECAO_MAXIMA_DIAS};
 pub use movimentos::{Filtro, Movimento, Sentido, PAGINA_MAXIMA, PALAVRAS_DA_BUSCA};
 pub use rascunho::Rascunho;
 pub use tabelas::Guardado;

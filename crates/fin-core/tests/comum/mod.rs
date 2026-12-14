@@ -164,3 +164,26 @@ pub(crate) fn transferencia(
         )
         .expect("criar transferencia")
 }
+
+/// Um cartao com os dias do fechamento e do vencimento e, se vier, o limite.
+pub(crate) fn cartao(
+    banco: &mut Banco,
+    espaco: Id,
+    fechamento: u8,
+    vencimento: u8,
+    limite: Option<i64>,
+) -> Conta {
+    banco
+        .criar(
+            espaco,
+            CamposConta {
+                nome: Some("Cartao".to_string()),
+                tipo: Some(TipoConta::Cartao),
+                dia_fechamento: Some(Some(fechamento)),
+                dia_vencimento: Some(Some(vencimento)),
+                limite: Some(limite.map(c)),
+                ..Default::default()
+            },
+        )
+        .expect("criar cartao")
+}

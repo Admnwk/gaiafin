@@ -734,6 +734,7 @@ pub fn salvar_conta(
                 cor: mudou(dados.cor, &atual.cor),
                 icone: mudou(dados.icone, &atual.icone),
                 excluido: None,
+                ..Default::default()
             };
             if campos == tipos::CamposConta::default() {
                 atual
@@ -749,6 +750,7 @@ pub fn salvar_conta(
                 cor: Some(dados.cor),
                 icone: Some(dados.icone),
                 excluido: None,
+                ..Default::default()
             };
             banco.criar(id_de(&espaco)?, campos)?
         };
@@ -836,6 +838,7 @@ pub fn salvar_lancamento(
                 data: mudou(data, &atual.data),
                 descricao: mudou(dados.descricao, &atual.descricao),
                 excluido: None,
+                ..Default::default()
             };
             if campos == tipos::CamposLancamento::default() {
                 atual
@@ -850,6 +853,7 @@ pub fn salvar_lancamento(
                 data: Some(data),
                 descricao: Some(dados.descricao),
                 excluido: None,
+                ..Default::default()
             };
             banco.criar(id_de(&espaco)?, campos)?
         };

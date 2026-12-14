@@ -29,7 +29,8 @@ pub use mes::Mes;
 pub use operacao::{Mudanca, Operacao};
 pub use recorrencia::{Competencia, Frequencia, Ocorrencia, Regra};
 pub use registros::{
-    Campos, CamposCategoria, CamposConta, CamposEspaco, CamposLancamento, CamposTransferencia,
-    Categoria, Conta, Espaco, Lancamento, Natureza, Registro, TipoConta, TipoEspaco, Transferencia,
+    Campos, CamposCategoria, CamposConta, CamposEspaco, CamposLancamento, CamposPulo,
+    CamposRecorrencia, CamposTransferencia, Categoria, Conta, Espaco, Lancamento, Natureza, Pulo,
+    Recorrencia, Registro, TipoConta, TipoEspaco, Transferencia,
 };
 pub use relogio::{Instante, Relogio};

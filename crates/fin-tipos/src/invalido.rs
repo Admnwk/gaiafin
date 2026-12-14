@@ -47,6 +47,16 @@ pub enum Invalido {
     /// A regra da conta fixa nao fecha: intervalo, dia ou fim fora do aceito.
     #[error("regra da conta fixa fora do aceito")]
     Recorrencia,
+    /// Limite ou conta de pagamento em conta que nao e' cartao, limite que nao e' positivo ou cartao que paga a si
+    /// mesmo.
+    #[error("campo de cartao fora do aceito")]
+    Cartao,
+    /// Parcela, numero de parcelas e grupo da compra nao fecham.
+    #[error("parcelas fora do aceito")]
+    Parcela,
+    /// Conta fixa sem competencia, ou competencia sem conta fixa.
+    #[error("conta fixa e competencia vem juntas")]
+    Competencia,
 }
 
 impl Invalido {
@@ -67,6 +77,9 @@ impl Invalido {
             Self::MesmaConta => "transferencia.mesma_conta",
             Self::Ciclo => "cartao.ciclo",
             Self::Recorrencia => "recorrencia.regra",
+            Self::Cartao => "cartao.campos",
+            Self::Parcela => "lancamento.parcela",
+            Self::Competencia => "lancamento.competencia",
         }
     }
 }

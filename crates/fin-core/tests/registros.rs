@@ -246,6 +246,7 @@ fn alterar_grava_so_o_que_veio() {
                 cor: Some(Some("verde".to_string())),
                 icone: Some(Some("carteira".to_string())),
                 excluido: None,
+                ..Default::default()
             },
         )
         .expect("alterar");
