@@ -1,0 +1,605 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! A guarda da chave do banco.
+//!
+//! A chave do banco e' sorteada no aparelho e ninguem a digita. Ela fica num arquivo ao lado do banco, embrulhada
+//! duas vezes: pelo segredo de quem usa (um PIN ou uma senha) e pela frase de recuperacao (24 palavras, mostradas
+//! uma vez). Qualquer um dos dois abre; sem os dois, nada abre. Trocar o segredo embrulha a mesma chave de novo: o
+//! banco nao e' recifrado.
+//!
+//! O segredo vira chave pelo Argon2id (RFC 9106), com o custo gravado no proprio arquivo, e o embrulho e'
+//! AES-256-GCM com o lugar do embrulho nos dados associados: o embrulho da frase nao vale no lugar do embrulho do
+//! segredo. O arquivo e' trocado inteiro de uma vez: uma queda no meio deixa o anterior como estava.
+//!
+//! A cada tentativa o arquivo anota o erro ANTES de conferir o segredo, e a partir do quinto erro seguido a
+//! proxima tentativa tem de esperar. A espera protege de quem tenta pela tela; de quem levou o arquivo, quem
+//! protege e' o custo do Argon2id e o tamanho do segredo.
+
+use crate::banco::Chave;
+use crate::Erro;
+use aes_gcm::aead::{Aead, KeyInit, Payload};
+use aes_gcm::{Aes256Gcm, Key, Nonce};
+use argon2::{Algorithm, Argon2, Block, Params, Version};
+use bip39::{Language, Mnemonic};
+use fin_tipos::texto::dobrar;
+use serde::{Deserialize, Serialize};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use zeroize::{Zeroize, Zeroizing};
+
+/// A versao do formato do arquivo da guarda.
+const VERSAO: u32 = 1;
+
+/// Quantas palavras tem a frase de recuperacao: 256 bits sorteados mais 8 de soma de verificacao.
+pub const PALAVRAS: usize = 24;
+
+/// O menor PIN aceito, em digitos.
+pub const PIN_MINIMO: usize = 6;
+/// O maior PIN aceito, em digitos.
+pub const PIN_MAXIMO: usize = 12;
+/// A menor senha aceita, em caracteres.
+pub const SENHA_MINIMA: usize = 8;
+/// A maior senha aceita, em caracteres.
+pub const SENHA_MAXIMA: usize = 128;
+
+/// Quantos erros seguidos passam sem espera.
+pub const ERROS_SEM_ESPERA: u32 = 5;
+/// A espera depois do ultimo erro sem espera, em segundos; dobra a cada erro seguinte.
+pub const ESPERA_INICIAL_S: u32 = 30;
+/// A maior espera, em segundos.
+pub const ESPERA_MAXIMA_S: u32 = 3600;
+
+/// O que quem usa digita para abrir.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Tipo {
+    /// So' digitos, de [`PIN_MINIMO`] a [`PIN_MAXIMO`].
+    Pin,
+    /// Qualquer texto, de [`SENHA_MINIMA`] a [`SENHA_MAXIMA`] caracteres.
+    Senha,
+}
+
+/// O custo de transformar o segredo em chave: quanto mais caro, mais lenta e' cada tentativa de quem levou o
+/// arquivo. Nao existe custo abaixo do piso.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Custo {
+    memoria_kib: u32,
+    voltas: u32,
+}
+
+impl Custo {
+    /// O custo com que a guarda nasce: 64 MiB e tres voltas (a segunda recomendacao da RFC 9106, secao 4).
+    pub const PADRAO: Self = Self {
+        memoria_kib: 64 * 1024,
+        voltas: 3,
+    };
+    /// A menor memoria aceita para criar um embrulho, em KiB (19 MiB).
+    pub const MEMORIA_MINIMA_KIB: u32 = 19 * 1024;
+    /// O menor numero de voltas aceito para criar um embrulho.
+    pub const VOLTAS_MINIMAS: u32 = 2;
+    /// A maior memoria que um arquivo pode pedir, em KiB (1 GiB): arquivo estragado nao esgota o aparelho.
+    pub const MEMORIA_MAXIMA_KIB: u32 = 1024 * 1024;
+    /// O maior numero de voltas que um arquivo pode pedir.
+    pub const VOLTAS_MAXIMAS: u32 = 64;
+
+    /// Um custo proprio, para o aparelho que aguenta mais que o padrao (ou para o teste, que usa o piso).
+    ///
+    /// # Errors
+    /// [`Erro::Custo`] abaixo de [`Custo::MEMORIA_MINIMA_KIB`] ou de [`Custo::VOLTAS_MINIMAS`], ou acima de
+    /// [`Custo::MEMORIA_MAXIMA_KIB`] ou de [`Custo::VOLTAS_MAXIMAS`].
+    pub fn novo(memoria_kib: u32, voltas: u32) -> Result<Self, Erro> {
+        let aceito = (Self::MEMORIA_MINIMA_KIB..=Self::MEMORIA_MAXIMA_KIB).contains(&memoria_kib)
+            && (Self::VOLTAS_MINIMAS..=Self::VOLTAS_MAXIMAS).contains(&voltas);
+        if aceito {
+            Ok(Self {
+                memoria_kib,
+                voltas,
+            })
+        } else {
+            Err(Erro::Custo)
+        }
+    }
+
+    /// A memoria, em KiB.
+    #[must_use]
+    pub const fn memoria_kib(self) -> u32 {
+        self.memoria_kib
+    }
+
+    /// As voltas.
+    #[must_use]
+    pub const fn voltas(self) -> u32 {
+        self.voltas
+    }
+}
+
+/// A frase de recuperacao: [`PALAVRAS`] palavras separadas por um espaco. Some da memoria quando sai de uso e
+/// nunca aparece em registro.
+pub struct Frase(Zeroizing<String>);
+
+impl Frase {
+    /// As palavras, na ordem, separadas por um espaco.
+    #[must_use]
+    pub fn texto(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Debug for Frase {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Frase(..)")
+    }
+}
+
+/// Como a guarda esta': o que pedir a quem usa e quanto falta para a proxima tentativa.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Situacao {
+    /// O que quem usa digita para abrir.
+    pub tipo: Tipo,
+    /// Quantos erros seguidos ja' aconteceram.
+    pub erros: u32,
+    /// Quantos segundos faltam para a proxima tentativa ser aceita; zero se ja' pode.
+    pub espera_s: u32,
+}
+
+/// O lugar de um embrulho no arquivo. Entra nos dados associados da cifra.
+#[derive(Clone, Copy)]
+enum Lugar {
+    Segredo,
+    Frase,
+}
+
+impl Lugar {
+    const fn rotulo(self) -> &'static [u8] {
+        match self {
+            Self::Segredo => b"gaiafin guarda v1 segredo",
+            Self::Frase => b"gaiafin guarda v1 frase",
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+struct Arquivo {
+    versao: u32,
+    tipo: Tipo,
+    segredo: Embrulho,
+    frase: Embrulho,
+    erros: u32,
+    ultimo_erro_ms: i64,
+}
+
+/// A chave do banco embrulhada por um segredo: o custo e o sal da derivacao, e a chave cifrada.
+#[derive(Serialize, Deserialize)]
+struct Embrulho {
+    memoria_kib: u32,
+    voltas: u32,
+    sal: String,
+    nonce: String,
+    chave: String,
+}
+
+const TAMANHO_DO_SAL: usize = 16;
+const TAMANHO_DO_NONCE: usize = 12;
+/// A chave cifrada: os 32 bytes dela mais os 16 da conferencia da cifra.
+const TAMANHO_DO_EMBRULHO: usize = 48;
+
+/// A guarda da chave de um banco.
+#[derive(Debug, Clone)]
+pub struct Guarda {
+    banco: PathBuf,
+    arquivo: PathBuf,
+    custo: Custo,
+}
+
+impl Guarda {
+    /// A guarda do banco que fica (ou vai ficar) no caminho informado. O arquivo dela mora ao lado.
+    #[must_use]
+    pub fn do_banco(banco: &Path) -> Self {
+        let mut nome = banco.as_os_str().to_owned();
+        nome.push(".guarda");
+        Self {
+            banco: banco.to_path_buf(),
+            arquivo: PathBuf::from(nome),
+            custo: Custo::PADRAO,
+        }
+    }
+
+    /// Troca o custo dos embrulhos que esta guarda fizer daqui em diante. Os que ja' existem continuam abrindo
+    /// com o custo gravado neles.
+    #[must_use]
+    pub fn com_custo(mut self, custo: Custo) -> Self {
+        self.custo = custo;
+        self
+    }
+
+    /// O arquivo da guarda existe.
+    #[must_use]
+    pub fn existe(&self) -> bool {
+        self.arquivo.exists()
+    }
+
+    /// Como a guarda esta'; `None` se ela ainda nao foi criada.
+    ///
+    /// # Errors
+    /// [`Erro::GuardaIlegivel`] se o arquivo estiver estragado; [`Erro::Arquivo`] se nao puder ser lido.
+    pub fn situacao(&self, agora_ms: i64) -> Result<Option<Situacao>, Erro> {
+        if !self.existe() {
+            return Ok(None);
+        }
+        let arquivo = self.ler()?;
+        Ok(Some(Situacao {
+            tipo: arquivo.tipo,
+            erros: arquivo.erros,
+            espera_s: espera_s(arquivo.erros, arquivo.ultimo_erro_ms, agora_ms),
+        }))
+    }
+
+    /// Cria a guarda: sorteia a chave do banco e a frase de recuperacao e grava os dois embrulhos. A frase so'
+    /// existe no que esta funcao devolve.
+    ///
+    /// # Errors
+    /// [`Erro::GuardaJaExiste`] se ja' houver guarda ou banco no lugar (chave nova por cima de dado vivo perderia
+    /// tudo); [`Erro::SegredoFraco`] se o segredo for recusado; [`Erro::Sorteio`] e [`Erro::Arquivo`] nas falhas
+    /// do sistema.
+    pub fn criar(&self, segredo: &str, tipo: Tipo) -> Result<(Chave, Frase), Erro> {
+        if self.existe() || self.banco.exists() {
+            return Err(Erro::GuardaJaExiste);
+        }
+        conferir_segredo(segredo, tipo)?;
+        let chave = Chave::sortear()?;
+        let (frase, semente) = sortear_frase()?;
+        let arquivo = Arquivo {
+            versao: VERSAO,
+            tipo,
+            segredo: self.embrulhar(&chave, segredo.as_bytes(), Lugar::Segredo)?,
+            frase: self.embrulhar(&chave, semente.as_slice(), Lugar::Frase)?,
+            erros: 0,
+            ultimo_erro_ms: 0,
+        };
+        self.gravar(&arquivo)?;
+        Ok((chave, frase))
+    }
+
+    /// Abre com o segredo e devolve a chave do banco.
+    ///
+    /// # Errors
+    /// [`Erro::Aguarde`] se ainda falta esperar (o segredo nem e' conferido); [`Erro::SegredoErrado`] se ele nao
+    /// abre; [`Erro::SemGuarda`] se a guarda nao foi criada; [`Erro::GuardaIlegivel`] se o arquivo estiver
+    /// estragado.
+    pub fn abrir(&self, segredo: &str, agora_ms: i64) -> Result<Chave, Erro> {
+        let mut arquivo = self.ler()?;
+        self.abrir_lido(&mut arquivo, segredo, agora_ms)
+    }
+
+    /// Troca o segredo (e o tipo dele). Pede o segredo atual, com a mesma contagem de erros de [`Guarda::abrir`].
+    ///
+    /// # Errors
+    /// [`Erro::SegredoFraco`] se o novo for recusado; os de [`Guarda::abrir`] para o segredo atual.
+    pub fn trocar_segredo(
+        &self,
+        atual: &str,
+        novo: &str,
+        tipo: Tipo,
+        agora_ms: i64,
+    ) -> Result<(), Erro> {
+        conferir_segredo(novo, tipo)?;
+        let mut arquivo = self.ler()?;
+        let chave = self.abrir_lido(&mut arquivo, atual, agora_ms)?;
+        arquivo.segredo = self.embrulhar(&chave, novo.as_bytes(), Lugar::Segredo)?;
+        arquivo.tipo = tipo;
+        self.gravar(&arquivo)
+    }
+
+    /// Sorteia outra frase de recuperacao; a anterior deixa de abrir. Pede o segredo atual.
+    ///
+    /// # Errors
+    /// Os de [`Guarda::abrir`].
+    pub fn nova_frase(&self, segredo: &str, agora_ms: i64) -> Result<Frase, Erro> {
+        let mut arquivo = self.ler()?;
+        let chave = self.abrir_lido(&mut arquivo, segredo, agora_ms)?;
+        let (frase, semente) = sortear_frase()?;
+        arquivo.frase = self.embrulhar(&chave, semente.as_slice(), Lugar::Frase)?;
+        self.gravar(&arquivo)?;
+        Ok(frase)
+    }
+
+    /// Abre pela frase de recuperacao e ja' grava um segredo novo no lugar do esquecido. Devolve a chave do banco.
+    /// A frase e' lida sem ligar para maiusculas, acentos ou espacos a mais.
+    ///
+    /// # Errors
+    /// [`Erro::SegredoFraco`] se o segredo novo for recusado; [`Erro::FraseErrada`] se a frase nao for uma frase
+    /// valida ou nao abrir; [`Erro::SemGuarda`] e [`Erro::GuardaIlegivel`] como em [`Guarda::abrir`].
+    pub fn recuperar(&self, frase: &str, novo: &str, tipo: Tipo) -> Result<Chave, Erro> {
+        conferir_segredo(novo, tipo)?;
+        let mut arquivo = self.ler()?;
+        let semente = semente_da_frase(frase).ok_or(Erro::FraseErrada)?;
+        let chave = desembrulhar(&arquivo.frase, semente.as_slice(), Lugar::Frase)?
+            .ok_or(Erro::FraseErrada)?;
+        arquivo.segredo = self.embrulhar(&chave, novo.as_bytes(), Lugar::Segredo)?;
+        arquivo.tipo = tipo;
+        arquivo.erros = 0;
+        arquivo.ultimo_erro_ms = 0;
+        self.gravar(&arquivo)?;
+        Ok(chave)
+    }
+
+    /// A tentativa com o segredo: confere a espera, anota o erro antes de conferir e zera a contagem no acerto.
+    fn abrir_lido(
+        &self,
+        arquivo: &mut Arquivo,
+        segredo: &str,
+        agora_ms: i64,
+    ) -> Result<Chave, Erro> {
+        let espera = espera_s(arquivo.erros, arquivo.ultimo_erro_ms, agora_ms);
+        if espera > 0 {
+            if agora_ms < arquivo.ultimo_erro_ms {
+                // o relogio do aparelho voltou: a espera recomeca de agora, e nao de um futuro que nao chega
+                arquivo.ultimo_erro_ms = agora_ms;
+                self.gravar(arquivo)?;
+            }
+            return Err(Erro::Aguarde(espera));
+        }
+        // o erro e' anotado antes: fechar o programa no meio da conferencia nao devolve a tentativa
+        arquivo.erros = arquivo.erros.saturating_add(1);
+        arquivo.ultimo_erro_ms = agora_ms;
+        self.gravar(arquivo)?;
+        let chave = desembrulhar(&arquivo.segredo, segredo.as_bytes(), Lugar::Segredo)?
+            .ok_or(Erro::SegredoErrado)?;
+        arquivo.erros = 0;
+        arquivo.ultimo_erro_ms = 0;
+        self.gravar(arquivo)?;
+        Ok(chave)
+    }
+
+    fn embrulhar(&self, chave: &Chave, segredo: &[u8], lugar: Lugar) -> Result<Embrulho, Erro> {
+        let mut sal = [0u8; TAMANHO_DO_SAL];
+        let mut nonce = [0u8; TAMANHO_DO_NONCE];
+        getrandom::fill(&mut sal).map_err(|_| Erro::Sorteio)?;
+        getrandom::fill(&mut nonce).map_err(|_| Erro::Sorteio)?;
+        let derivada = derivar(segredo, &sal, self.custo)?;
+        let cifra = Aes256Gcm::new(&Key::<Aes256Gcm>::from(*derivada));
+        let cifrada = cifra
+            .encrypt(
+                &Nonce::from(nonce),
+                Payload {
+                    msg: chave.bytes(),
+                    aad: lugar.rotulo(),
+                },
+            )
+            .map_err(|_| Erro::GuardaIlegivel)?;
+        Ok(Embrulho {
+            memoria_kib: self.custo.memoria_kib,
+            voltas: self.custo.voltas,
+            sal: em_hex(&sal),
+            nonce: em_hex(&nonce),
+            chave: em_hex(&cifrada),
+        })
+    }
+
+    fn ler(&self) -> Result<Arquivo, Erro> {
+        let bytes = match std::fs::read(&self.arquivo) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(Erro::SemGuarda),
+            Err(e) => return Err(e.into()),
+        };
+        let arquivo: Arquivo = serde_json::from_slice(&bytes).map_err(|_| Erro::GuardaIlegivel)?;
+        if arquivo.versao != VERSAO {
+            return Err(Erro::GuardaIlegivel);
+        }
+        Ok(arquivo)
+    }
+
+    /// Grava num arquivo ao lado e troca pelo definitivo de uma vez.
+    fn gravar(&self, arquivo: &Arquivo) -> Result<(), Erro> {
+        let texto = serde_json::to_vec_pretty(arquivo).map_err(|_| Erro::GuardaIlegivel)?;
+        let mut nome = self.arquivo.as_os_str().to_owned();
+        nome.push(".novo");
+        let novo = PathBuf::from(nome);
+        {
+            let mut saida = std::fs::File::create(&novo)?;
+            saida.write_all(&texto)?;
+            saida.sync_all()?;
+        }
+        std::fs::rename(&novo, &self.arquivo)?;
+        Ok(())
+    }
+}
+
+/// Quantos segundos faltam para a proxima tentativa, dados os erros seguidos e a hora do ultimo.
+///
+/// Os primeiros [`ERROS_SEM_ESPERA`] erros nao esperam. Depois do quinto a espera e' de [`ESPERA_INICIAL_S`] e
+/// dobra a cada erro, ate' [`ESPERA_MAXIMA_S`]. Relogio que voltou para antes do ultimo erro conta como tempo
+/// nenhum passado.
+#[must_use]
+pub fn espera_s(erros: u32, ultimo_erro_ms: i64, agora_ms: i64) -> u32 {
+    if erros < ERROS_SEM_ESPERA {
+        return 0;
+    }
+    let dobras = (erros - ERROS_SEM_ESPERA).min(16);
+    let total_s = (u64::from(ESPERA_INICIAL_S) << dobras).min(u64::from(ESPERA_MAXIMA_S));
+    let passado_ms = u64::try_from(agora_ms.saturating_sub(ultimo_erro_ms)).unwrap_or(0);
+    let falta_ms = (total_s * 1000).saturating_sub(passado_ms);
+    u32::try_from(falta_ms.div_ceil(1000)).unwrap_or(ESPERA_MAXIMA_S)
+}
+
+/// Confere se o segredo pode ser usado.
+///
+/// PIN: so' digitos, de [`PIN_MINIMO`] a [`PIN_MAXIMO`], sem ser um digito repetido (`000000`) nem uma escada
+/// (`123456`, `987654`). Senha: de [`SENHA_MINIMA`] a [`SENHA_MAXIMA`] caracteres, sem caractere de controle.
+///
+/// # Errors
+/// [`Erro::SegredoFraco`] se o segredo for recusado.
+pub fn conferir_segredo(segredo: &str, tipo: Tipo) -> Result<(), Erro> {
+    let aceito = match tipo {
+        Tipo::Pin => {
+            let digitos = segredo.as_bytes();
+            (PIN_MINIMO..=PIN_MAXIMO).contains(&digitos.len())
+                && digitos.iter().all(u8::is_ascii_digit)
+                && !passo_constante(digitos)
+        }
+        Tipo::Senha => {
+            (SENHA_MINIMA..=SENHA_MAXIMA).contains(&segredo.chars().count())
+                && !segredo.chars().any(char::is_control)
+        }
+    };
+    if aceito {
+        Ok(())
+    } else {
+        Err(Erro::SegredoFraco)
+    }
+}
+
+/// Os digitos andam sempre o mesmo passo de zero, de mais um ou de menos um: repetidos ou em escada.
+fn passo_constante(digitos: &[u8]) -> bool {
+    [0i16, 1, -1].iter().any(|passo| {
+        digitos
+            .windows(2)
+            .all(|par| i16::from(par[1]) - i16::from(par[0]) == *passo)
+    })
+}
+
+/// Palavras da lista que a frase sorteada nao usa e que o completar nao sugere: as que constrangem quem le a frase
+/// em voz alta ou a anota num papel. A frase perde cerca de 0,2 bit dos 256 e continua no formato da lista; uma
+/// frase que traga alguma delas segue aceita na recuperacao.
+const EVITADAS: [&str; 12] = [
+    "crioulo", "ereto", "excitar", "libido", "mamilo", "motel", "mulata", "nudez", "orgasmo",
+    "sensual", "veado", "vibrador",
+];
+
+/// Quantas vezes a frase e' sorteada ate' sair uma sem palavra evitada. Cada sorteio serve em 87% das vezes.
+const SORTEIOS_DA_FRASE: usize = 64;
+
+fn evitada(palavra: &str) -> bool {
+    EVITADAS.contains(&palavra)
+}
+
+/// As palavras da lista da frase que comecam pelo trecho digitado (sem ligar para maiuscula nem acento), na ordem
+/// da lista, ate' o limite pedido, fora as evitadas. Serve para completar a palavra enquanto quem usa digita a frase.
+#[must_use]
+pub fn completar(inicio: &str, limite: usize) -> Vec<&'static str> {
+    let inicio = dobrar(inicio.trim());
+    if inicio.is_empty() {
+        return Vec::new();
+    }
+    Language::Portuguese
+        .word_list()
+        .iter()
+        .copied()
+        .filter(|palavra| palavra.starts_with(&inicio) && !evitada(palavra))
+        .take(limite)
+        .collect()
+}
+
+/// Sorteia a frase e devolve tambem os 32 bytes que ela escreve: sao eles que embrulham a chave. Frase com
+/// palavra evitada e' descartada e sorteada de novo.
+fn sortear_frase() -> Result<(Frase, Zeroizing<[u8; 32]>), Erro> {
+    for _ in 0..SORTEIOS_DA_FRASE {
+        let mut semente = Zeroizing::new([0u8; 32]);
+        getrandom::fill(semente.as_mut_slice()).map_err(|_| Erro::Sorteio)?;
+        let palavras = Mnemonic::from_entropy_in(Language::Portuguese, semente.as_slice())
+            .map_err(|_| Erro::Sorteio)?;
+        if palavras.words().any(evitada) {
+            continue;
+        }
+        let mut texto = Zeroizing::new(String::with_capacity(PALAVRAS * 9));
+        for (i, palavra) in palavras.words().enumerate() {
+            if i > 0 {
+                texto.push(' ');
+            }
+            texto.push_str(palavra);
+        }
+        return Ok((Frase(texto), semente));
+    }
+    Err(Erro::Sorteio)
+}
+
+/// Os 32 bytes que a frase digitada escreve; `None` se nao forem [`PALAVRAS`] palavras da lista com a soma de
+/// verificacao certa.
+fn semente_da_frase(frase: &str) -> Option<Zeroizing<[u8; 32]>> {
+    let dobrada = Zeroizing::new(dobrar(frase));
+    let limpa = Zeroizing::new(dobrada.split_whitespace().collect::<Vec<_>>().join(" "));
+    let palavras = Mnemonic::parse_in_normalized(Language::Portuguese, &limpa).ok()?;
+    if palavras.word_count() != PALAVRAS {
+        return None;
+    }
+    let (mut bytes, tamanho) = palavras.to_entropy_array();
+    let mut semente = Zeroizing::new([0u8; 32]);
+    let certo = tamanho == semente.len();
+    if certo {
+        semente.copy_from_slice(&bytes[..32]);
+    }
+    bytes.zeroize();
+    certo.then_some(semente)
+}
+
+/// A chave que o segredo vira, pelo Argon2id. A memoria usada na conta e' zerada no fim.
+fn derivar(segredo: &[u8], sal: &[u8], custo: Custo) -> Result<Zeroizing<[u8; 32]>, Erro> {
+    let parametros = Params::new(custo.memoria_kib, custo.voltas, 1, Some(32))
+        .map_err(|_| Erro::GuardaIlegivel)?;
+    let mut memoria = vec![Block::new(); parametros.block_count()];
+    let mut derivada = Zeroizing::new([0u8; 32]);
+    let conta = Argon2::new(Algorithm::Argon2id, Version::V0x13, parametros)
+        .hash_password_into_with_memory(segredo, sal, derivada.as_mut_slice(), &mut memoria);
+    memoria.zeroize();
+    conta.map_err(|_| Erro::GuardaIlegivel)?;
+    Ok(derivada)
+}
+
+/// A chave do banco tirada do embrulho; `None` se o segredo nao abre.
+fn desembrulhar(embrulho: &Embrulho, segredo: &[u8], lugar: Lugar) -> Result<Option<Chave>, Erro> {
+    let sal: [u8; TAMANHO_DO_SAL] = de_hex(&embrulho.sal).ok_or(Erro::GuardaIlegivel)?;
+    let nonce: [u8; TAMANHO_DO_NONCE] = de_hex(&embrulho.nonce).ok_or(Erro::GuardaIlegivel)?;
+    let cifrada: [u8; TAMANHO_DO_EMBRULHO] = de_hex(&embrulho.chave).ok_or(Erro::GuardaIlegivel)?;
+    // o custo vem do arquivo: fora da faixa que a guarda grava e' arquivo estragado, e nao pedido de memoria
+    let custo =
+        Custo::novo(embrulho.memoria_kib, embrulho.voltas).map_err(|_| Erro::GuardaIlegivel)?;
+    let derivada = derivar(segredo, &sal, custo)?;
+    let cifra = Aes256Gcm::new(&Key::<Aes256Gcm>::from(*derivada));
+    let aberta = cifra.decrypt(
+        &Nonce::from(nonce),
+        Payload {
+            msg: &cifrada,
+            aad: lugar.rotulo(),
+        },
+    );
+    let Ok(aberta) = aberta else {
+        return Ok(None);
+    };
+    let aberta = Zeroizing::new(aberta);
+    let bytes: [u8; 32] = aberta
+        .as_slice()
+        .try_into()
+        .map_err(|_| Erro::GuardaIlegivel)?;
+    Ok(Some(Chave::de_bytes(bytes)))
+}
+
+fn em_hex(bytes: &[u8]) -> String {
+    const DIGITOS: &[u8; 16] = b"0123456789abcdef";
+    let mut texto = String::with_capacity(bytes.len() * 2);
+    for b in bytes {
+        texto.push(char::from(DIGITOS[usize::from(b >> 4)]));
+        texto.push(char::from(DIGITOS[usize::from(b & 0x0f)]));
+    }
+    texto
+}
+
+/// Os `N` bytes escritos em hexadecimal minusculo; `None` se o texto tiver outro tamanho ou outro caractere.
+fn de_hex<const N: usize>(texto: &str) -> Option<[u8; N]> {
+    let digito = |b: u8| match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        _ => None,
+    };
+    let texto = texto.as_bytes();
+    if texto.len() != N * 2 {
+        return None;
+    }
+    let mut bytes = [0u8; N];
+    let (pares, _) = texto.as_chunks::<2>();
+    for (saida, [alto, baixo]) in bytes.iter_mut().zip(pares) {
+        *saida = (digito(*alto)? << 4) + digito(*baixo)?;
+    }
+    Some(bytes)
+}

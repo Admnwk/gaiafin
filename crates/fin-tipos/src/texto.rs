@@ -2,7 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Os textos que quem usa digita: nome e descricao.
+//! Os textos que quem usa digita (nome e descricao), o simbolo que o aplicativo traduz em cor ou icone e o texto
+//! dobrado, que serve para comparar sem ligar para maiuscula nem acento.
 
 use crate::Invalido;
 
@@ -11,6 +12,9 @@ pub const NOME_MAXIMO: usize = 60;
 
 /// Quantos caracteres, no maximo, tem a descricao de um lancamento ou de uma transferencia.
 pub const DESCRICAO_MAXIMA: usize = 200;
+
+/// Quantos caracteres, no maximo, tem um simbolo (a cor ou o icone de uma conta ou de uma categoria).
+pub const SIMBOLO_MAXIMO: usize = 24;
 
 /// O nome pronto para gravar: sem espacos nas pontas.
 ///
@@ -39,4 +43,43 @@ fn limpar(texto: &str, maximo: usize) -> Result<String, Invalido> {
         return Err(Invalido::Texto);
     }
     Ok(limpo.to_string())
+}
+
+/// O simbolo pronto para gravar: um nome curto que o aplicativo traduz numa cor ou num icone. O nucleo nao sabe
+/// o que ele mostra; so' confere a forma.
+///
+/// # Errors
+/// [`Invalido::Texto`] se estiver vazio, passar de [`SIMBOLO_MAXIMO`] caracteres ou tiver algo alem de letra
+/// minuscula sem acento, digito e `_`.
+pub fn simbolo(texto: &str) -> Result<String, Invalido> {
+    let aceito = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_';
+    if texto.is_empty() || texto.len() > SIMBOLO_MAXIMO || !texto.bytes().all(aceito) {
+        return Err(Invalido::Texto);
+    }
+    Ok(texto.to_string())
+}
+
+/// O texto dobrado: em minusculas e sem os acentos do portugues (e os vizinhos do alfabeto latino). Dois textos
+/// que dobram no mesmo sao o mesmo para quem busca: `Açúcar` e `acucar`.
+#[must_use]
+pub fn dobrar(texto: &str) -> String {
+    texto
+        .chars()
+        .flat_map(char::to_lowercase)
+        .map(sem_acento)
+        .collect()
+}
+
+/// A letra minuscula sem o acento; o que nao for letra acentuada volta como veio.
+const fn sem_acento(letra: char) -> char {
+    match letra {
+        'á' | 'à' | 'â' | 'ã' | 'ä' | 'å' => 'a',
+        'é' | 'è' | 'ê' | 'ë' => 'e',
+        'í' | 'ì' | 'î' | 'ï' => 'i',
+        'ó' | 'ò' | 'ô' | 'õ' | 'ö' => 'o',
+        'ú' | 'ù' | 'û' | 'ü' => 'u',
+        'ç' => 'c',
+        'ñ' => 'n',
+        outra => outra,
+    }
 }

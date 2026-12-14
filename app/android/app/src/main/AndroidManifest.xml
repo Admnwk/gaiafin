@@ -1,6 +1,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Abrir com a digital ou o rosto, para quem ligar. O aplicativo nao pede a permissao de internet. -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC"/>
     <application
         android:label="gaiafin"
+        android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/regras_de_extracao"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

@@ -35,10 +35,143 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   bool dco_decode_bool(dynamic raw);
 
   @protected
+  DadosDaCategoria dco_decode_box_autoadd_dados_da_categoria(dynamic raw);
+
+  @protected
+  DadosDaConta dco_decode_box_autoadd_dados_da_conta(dynamic raw);
+
+  @protected
+  DadosDaTransferencia dco_decode_box_autoadd_dados_da_transferencia(
+    dynamic raw,
+  );
+
+  @protected
+  DadosDoLancamento dco_decode_box_autoadd_dados_do_lancamento(dynamic raw);
+
+  @protected
+  FiltroDeMovimentos dco_decode_box_autoadd_filtro_de_movimentos(dynamic raw);
+
+  @protected
+  PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw);
+
+  @protected
+  SentidoDoMovimento dco_decode_box_autoadd_sentido_do_movimento(dynamic raw);
+
+  @protected
+  SituacaoDaGuarda dco_decode_box_autoadd_situacao_da_guarda(dynamic raw);
+
+  @protected
+  Categoria dco_decode_categoria(dynamic raw);
+
+  @protected
+  Conta dco_decode_conta(dynamic raw);
+
+  @protected
+  DadosDaCategoria dco_decode_dados_da_categoria(dynamic raw);
+
+  @protected
+  DadosDaConta dco_decode_dados_da_conta(dynamic raw);
+
+  @protected
+  DadosDaTransferencia dco_decode_dados_da_transferencia(dynamic raw);
+
+  @protected
+  DadosDoLancamento dco_decode_dados_do_lancamento(dynamic raw);
+
+  @protected
+  Espaco dco_decode_espaco(dynamic raw);
+
+  @protected
+  EstadoDaSessao dco_decode_estado_da_sessao(dynamic raw);
+
+  @protected
   Falha dco_decode_falha(dynamic raw);
 
   @protected
+  FiltroDeMovimentos dco_decode_filtro_de_movimentos(dynamic raw);
+
+  @protected
+  Habitos dco_decode_habitos(dynamic raw);
+
+  @protected
+  int dco_decode_i_32(dynamic raw);
+
+  @protected
+  PlatformInt64 dco_decode_i_64(dynamic raw);
+
+  @protected
+  List<String> dco_decode_list_String(dynamic raw);
+
+  @protected
+  List<Categoria> dco_decode_list_categoria(dynamic raw);
+
+  @protected
+  List<Conta> dco_decode_list_conta(dynamic raw);
+
+  @protected
+  List<Espaco> dco_decode_list_espaco(dynamic raw);
+
+  @protected
+  List<Movimento> dco_decode_list_movimento(dynamic raw);
+
+  @protected
+  List<int> dco_decode_list_prim_u_8_loose(dynamic raw);
+
+  @protected
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw);
+
+  @protected
+  List<SaldoDaConta> dco_decode_list_saldo_da_conta(dynamic raw);
+
+  @protected
+  Movimento dco_decode_movimento(dynamic raw);
+
+  @protected
+  NaturezaDaCategoria dco_decode_natureza_da_categoria(dynamic raw);
+
+  @protected
+  String? dco_decode_opt_String(dynamic raw);
+
+  @protected
+  PlatformInt64? dco_decode_opt_box_autoadd_i_64(dynamic raw);
+
+  @protected
+  SentidoDoMovimento? dco_decode_opt_box_autoadd_sentido_do_movimento(
+    dynamic raw,
+  );
+
+  @protected
+  SituacaoDaGuarda? dco_decode_opt_box_autoadd_situacao_da_guarda(dynamic raw);
+
+  @protected
+  Posicao dco_decode_posicao(dynamic raw);
+
+  @protected
+  Rascunho dco_decode_rascunho(dynamic raw);
+
+  @protected
+  SaldoDaConta dco_decode_saldo_da_conta(dynamic raw);
+
+  @protected
+  SentidoDoMovimento dco_decode_sentido_do_movimento(dynamic raw);
+
+  @protected
+  SituacaoDaGuarda dco_decode_situacao_da_guarda(dynamic raw);
+
+  @protected
+  TipoDeConta dco_decode_tipo_de_conta(dynamic raw);
+
+  @protected
+  TipoDeEspaco dco_decode_tipo_de_espaco(dynamic raw);
+
+  @protected
+  TipoDeRegistro dco_decode_tipo_de_registro(dynamic raw);
+
+  @protected
+  TipoDeSegredo dco_decode_tipo_de_segredo(dynamic raw);
+
+  @protected
+  Totais dco_decode_totais(dynamic raw);
 
   @protected
   int dco_decode_u_32(dynamic raw);
@@ -59,10 +192,169 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   bool sse_decode_bool(SseDeserializer deserializer);
 
   @protected
+  DadosDaCategoria sse_decode_box_autoadd_dados_da_categoria(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  DadosDaConta sse_decode_box_autoadd_dados_da_conta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  DadosDaTransferencia sse_decode_box_autoadd_dados_da_transferencia(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  DadosDoLancamento sse_decode_box_autoadd_dados_do_lancamento(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  FiltroDeMovimentos sse_decode_box_autoadd_filtro_de_movimentos(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer);
+
+  @protected
+  SentidoDoMovimento sse_decode_box_autoadd_sentido_do_movimento(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  SituacaoDaGuarda sse_decode_box_autoadd_situacao_da_guarda(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  Categoria sse_decode_categoria(SseDeserializer deserializer);
+
+  @protected
+  Conta sse_decode_conta(SseDeserializer deserializer);
+
+  @protected
+  DadosDaCategoria sse_decode_dados_da_categoria(SseDeserializer deserializer);
+
+  @protected
+  DadosDaConta sse_decode_dados_da_conta(SseDeserializer deserializer);
+
+  @protected
+  DadosDaTransferencia sse_decode_dados_da_transferencia(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  DadosDoLancamento sse_decode_dados_do_lancamento(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  Espaco sse_decode_espaco(SseDeserializer deserializer);
+
+  @protected
+  EstadoDaSessao sse_decode_estado_da_sessao(SseDeserializer deserializer);
+
+  @protected
   Falha sse_decode_falha(SseDeserializer deserializer);
 
   @protected
+  FiltroDeMovimentos sse_decode_filtro_de_movimentos(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  Habitos sse_decode_habitos(SseDeserializer deserializer);
+
+  @protected
+  int sse_decode_i_32(SseDeserializer deserializer);
+
+  @protected
+  PlatformInt64 sse_decode_i_64(SseDeserializer deserializer);
+
+  @protected
+  List<String> sse_decode_list_String(SseDeserializer deserializer);
+
+  @protected
+  List<Categoria> sse_decode_list_categoria(SseDeserializer deserializer);
+
+  @protected
+  List<Conta> sse_decode_list_conta(SseDeserializer deserializer);
+
+  @protected
+  List<Espaco> sse_decode_list_espaco(SseDeserializer deserializer);
+
+  @protected
+  List<Movimento> sse_decode_list_movimento(SseDeserializer deserializer);
+
+  @protected
+  List<int> sse_decode_list_prim_u_8_loose(SseDeserializer deserializer);
+
+  @protected
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer);
+
+  @protected
+  List<SaldoDaConta> sse_decode_list_saldo_da_conta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  Movimento sse_decode_movimento(SseDeserializer deserializer);
+
+  @protected
+  NaturezaDaCategoria sse_decode_natureza_da_categoria(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  String? sse_decode_opt_String(SseDeserializer deserializer);
+
+  @protected
+  PlatformInt64? sse_decode_opt_box_autoadd_i_64(SseDeserializer deserializer);
+
+  @protected
+  SentidoDoMovimento? sse_decode_opt_box_autoadd_sentido_do_movimento(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  SituacaoDaGuarda? sse_decode_opt_box_autoadd_situacao_da_guarda(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  Posicao sse_decode_posicao(SseDeserializer deserializer);
+
+  @protected
+  Rascunho sse_decode_rascunho(SseDeserializer deserializer);
+
+  @protected
+  SaldoDaConta sse_decode_saldo_da_conta(SseDeserializer deserializer);
+
+  @protected
+  SentidoDoMovimento sse_decode_sentido_do_movimento(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  SituacaoDaGuarda sse_decode_situacao_da_guarda(SseDeserializer deserializer);
+
+  @protected
+  TipoDeConta sse_decode_tipo_de_conta(SseDeserializer deserializer);
+
+  @protected
+  TipoDeEspaco sse_decode_tipo_de_espaco(SseDeserializer deserializer);
+
+  @protected
+  TipoDeRegistro sse_decode_tipo_de_registro(SseDeserializer deserializer);
+
+  @protected
+  TipoDeSegredo sse_decode_tipo_de_segredo(SseDeserializer deserializer);
+
+  @protected
+  Totais sse_decode_totais(SseDeserializer deserializer);
 
   @protected
   int sse_decode_u_32(SseDeserializer deserializer);
@@ -74,9 +366,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_decode_unit(SseDeserializer deserializer);
 
   @protected
-  int sse_decode_i_32(SseDeserializer deserializer);
-
-  @protected
   void sse_encode_String(String self, SseSerializer serializer);
 
   @protected
@@ -86,13 +375,211 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_bool(bool self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_dados_da_categoria(
+    DadosDaCategoria self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_dados_da_conta(
+    DadosDaConta self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_dados_da_transferencia(
+    DadosDaTransferencia self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_dados_do_lancamento(
+    DadosDoLancamento self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_filtro_de_movimentos(
+    FiltroDeMovimentos self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_i_64(
+    PlatformInt64 self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_sentido_do_movimento(
+    SentidoDoMovimento self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_situacao_da_guarda(
+    SituacaoDaGuarda self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_categoria(Categoria self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_conta(Conta self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_dados_da_categoria(
+    DadosDaCategoria self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_dados_da_conta(DadosDaConta self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_dados_da_transferencia(
+    DadosDaTransferencia self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_dados_do_lancamento(
+    DadosDoLancamento self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_espaco(Espaco self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_estado_da_sessao(
+    EstadoDaSessao self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_falha(Falha self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_filtro_de_movimentos(
+    FiltroDeMovimentos self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_habitos(Habitos self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_i_32(int self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_i_64(PlatformInt64 self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_String(List<String> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_categoria(
+    List<Categoria> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_conta(List<Conta> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_espaco(List<Espaco> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_movimento(
+    List<Movimento> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_prim_u_8_loose(List<int> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_prim_u_8_strict(
     Uint8List self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_list_saldo_da_conta(
+    List<SaldoDaConta> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_movimento(Movimento self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_natureza_da_categoria(
+    NaturezaDaCategoria self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_String(String? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_i_64(
+    PlatformInt64? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_sentido_do_movimento(
+    SentidoDoMovimento? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_situacao_da_guarda(
+    SituacaoDaGuarda? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_posicao(Posicao self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_rascunho(Rascunho self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_saldo_da_conta(SaldoDaConta self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_sentido_do_movimento(
+    SentidoDoMovimento self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_situacao_da_guarda(
+    SituacaoDaGuarda self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_tipo_de_conta(TipoDeConta self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_tipo_de_espaco(TipoDeEspaco self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_tipo_de_registro(
+    TipoDeRegistro self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_tipo_de_segredo(TipoDeSegredo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_totais(Totais self, SseSerializer serializer);
 
   @protected
   void sse_encode_u_32(int self, SseSerializer serializer);
@@ -102,9 +589,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_unit(void self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_i_32(int self, SseSerializer serializer);
 }
 
 // Section: wire_class

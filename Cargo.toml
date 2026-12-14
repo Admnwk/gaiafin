@@ -12,16 +12,28 @@ repository = "https://github.com/Admnwk/gaiafin"
 
 # Versoes num lugar so'.
 [workspace.dependencies]
+# A guarda da chave: o segredo de quem usa vira chave pelo Argon2id e embrulha a chave do banco com AES-256-GCM.
+aes-gcm = { version = "0.11.1", default-features = false, features = ["aes", "alloc", "zeroize"] }
+argon2 = { version = "0.6.0", default-features = false, features = ["alloc", "zeroize"] }
+# A frase de recuperacao: a lista de 2048 palavras em portugues e a soma de verificacao dela.
+bip39 = { version = "3.0.0", default-features = false, features = ["portuguese"] }
 getrandom = "0.4.3"
 # O SQLite e' o SQLCipher: o arquivo do banco inteiro fica cifrado. O OpenSSL vem embutido (sem ele o build pede um
 # OpenSSL instalado); para apontar um ja' compilado, defina OPENSSL_NO_VENDOR=1 e as variaveis OPENSSL_* do alvo.
-rusqlite = { version = "0.44.0", default-features = false, features = ["bundled-sqlcipher-vendored-openssl"] }
+rusqlite = { version = "0.44.0", default-features = false, features = ["bundled-sqlcipher-vendored-openssl", "functions"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 thiserror = "2.0.21"
 zeroize = "1.9.2"
 fin-core = { path = "crates/fin-core" }
 fin-tipos = { path = "crates/fin-tipos" }
+
+# Derivar a chave do segredo e' caro de proposito; sem otimizacao cada teste da guarda levaria segundos.
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

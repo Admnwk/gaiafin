@@ -5,8 +5,8 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:gaiafin/aplicativo.dart';
 import 'package:gaiafin/ponte/api.dart';
+import 'package:gaiafin/telas/tela_autoteste.dart';
 import 'package:material_ui/material_ui.dart';
 
 Autoteste resultado({bool ilegivel = true}) => Autoteste(
@@ -18,6 +18,9 @@ Autoteste resultado({bool ilegivel = true}) => Autoteste(
   outraChaveRecusada: true,
   passou: ilegivel,
 );
+
+Widget tela(Future<Autoteste> Function() executar) =>
+    MaterialApp(home: TelaAutoteste(executar: executar));
 
 Future<void> naTelaDoCelular(WidgetTester tester) async {
   tester.view.physicalSize = const Size(390, 800);
@@ -31,7 +34,7 @@ void main() {
   ) async {
     await naTelaDoCelular(tester);
     final pronto = Completer<Autoteste>();
-    await tester.pumpWidget(Aplicativo(executarAutoteste: () => pronto.future));
+    await tester.pumpWidget(tela(() => pronto.future));
     expect(find.byKey(const Key('autoteste_rodando')), findsOneWidget);
 
     pronto.complete(resultado());
@@ -51,9 +54,7 @@ void main() {
     tester,
   ) async {
     await naTelaDoCelular(tester);
-    await tester.pumpWidget(
-      Aplicativo(executarAutoteste: () async => resultado(ilegivel: false)),
-    );
+    await tester.pumpWidget(tela(() async => resultado(ilegivel: false)));
     await tester.pumpAndSettle();
 
     expect(find.text('O banco cifrado não passou no teste.'), findsOneWidget);
@@ -68,15 +69,13 @@ void main() {
     await naTelaDoCelular(tester);
     var chamadas = 0;
     await tester.pumpWidget(
-      Aplicativo(
-        executarAutoteste: () async {
-          chamadas++;
-          if (chamadas == 1) {
-            throw const Falha(codigo: 'banco.sem_cifra');
-          }
-          return resultado();
-        },
-      ),
+      tela(() async {
+        chamadas++;
+        if (chamadas == 1) {
+          throw const Falha(codigo: 'banco.sem_cifra', esperaS: 0);
+        }
+        return resultado();
+      }),
     );
     await tester.pumpAndSettle();
 
@@ -101,12 +100,10 @@ void main() {
     await naTelaDoCelular(tester);
     var chamadas = 0;
     await tester.pumpWidget(
-      Aplicativo(
-        executarAutoteste: () async {
-          chamadas++;
-          return resultado();
-        },
-      ),
+      tela(() async {
+        chamadas++;
+        return resultado();
+      }),
     );
     await tester.pumpAndSettle();
     expect(chamadas, 1);

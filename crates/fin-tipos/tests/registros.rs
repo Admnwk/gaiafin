@@ -5,7 +5,9 @@
 //! Os registros e as mudancas: o que criar pede, o que alterar mantem, o que cada registro recusa e como a
 //! operacao fica gravada.
 
-use fin_tipos::texto::{descricao, nome, DESCRICAO_MAXIMA, NOME_MAXIMO};
+use fin_tipos::texto::{
+    descricao, dobrar, nome, simbolo, DESCRICAO_MAXIMA, NOME_MAXIMO, SIMBOLO_MAXIMO,
+};
 use fin_tipos::{
     Campos, CamposCategoria, CamposConta, CamposEspaco, CamposLancamento, CamposTransferencia,
     Categoria, Conta, Data, Dinheiro, Espaco, Id, Instante, Invalido, Lancamento, Mudanca,
@@ -189,6 +191,8 @@ fn conta_cria_com_saldo_zero_e_altera_so_o_que_veio() {
             tipo: TipoConta::Dinheiro,
             saldo_inicial: Dinheiro::ZERO,
             arquivada: false,
+            cor: None,
+            icone: None,
             criado_em: ANTES,
             alterado_em: ANTES,
             excluido: false,
@@ -300,6 +304,8 @@ fn categoria_cria_no_primeiro_nivel_e_troca_de_mae() {
             natureza: Natureza::Despesa,
             pai: None,
             arquivada: false,
+            cor: None,
+            icone: None,
             criado_em: ANTES,
             alterado_em: ANTES,
             excluido: false,
@@ -930,6 +936,171 @@ fn campo_que_o_programa_nao_conhece_e_ignorado_e_valor_ruim_e_recusado() {
     ] {
         assert!(serde_json::from_str::<Mudanca>(ruim).is_err(), "{ruim}");
     }
+}
+
+// ---------------------------------------------------------------- simbolo, cor e icone
+
+#[test]
+fn simbolo_so_tem_minuscula_sem_acento_digito_e_sublinhado() {
+    assert_eq!(simbolo("verde"), Ok("verde".to_string()));
+    assert_eq!(simbolo("cor_2"), Ok("cor_2".to_string()));
+    assert_eq!(simbolo("a"), Ok("a".to_string()));
+    assert_eq!(SIMBOLO_MAXIMO, 24);
+    assert_eq!(simbolo(&"a".repeat(24)), Ok("a".repeat(24)));
+    assert_eq!(simbolo(&"a".repeat(25)), Err(Invalido::Texto));
+    for ruim in ["", "Verde", "azul claro", "aço", "a-b", " a", "a\n", "a.b"] {
+        assert_eq!(simbolo(ruim), Err(Invalido::Texto), "{ruim:?}");
+    }
+}
+
+#[test]
+fn dobrar_tira_a_maiuscula_e_o_acento_e_deixa_o_resto() {
+    assert_eq!(dobrar("Açúcar"), "acucar");
+    assert_eq!(dobrar("PÃO DE QUEIJO"), "pao de queijo");
+    assert_eq!(
+        dobrar("àáâãäå èéêë ìíîï òóôõö ùúûü ç ñ"),
+        "aaaaaa eeee iiii ooooo uuuu c n"
+    );
+    assert_eq!(
+        dobrar("ÀÁÂÃÄÅ ÈÉÊË ÌÍÎÏ ÒÓÔÕÖ ÙÚÛÜ Ç Ñ"),
+        "aaaaaa eeee iiii ooooo uuuu c n"
+    );
+    // digito, pontuacao e espaco ficam como estao: quem dobra nao apara
+    assert_eq!(dobrar("  Uber 99, R$ 23,50! "), "  uber 99, r$ 23,50! ");
+    assert_eq!(dobrar(""), "");
+}
+
+#[test]
+fn cor_e_icone_entram_ficam_e_saem() {
+    let com_cor = CamposConta {
+        cor: Some(Some("verde".to_string())),
+        icone: Some(Some("carteira".to_string())),
+        ..campos_da_conta()
+    };
+    let criada = com_cor.sobre(None, id(2), id(1), ANTES).expect("criar");
+    assert_eq!(
+        (criada.cor.as_deref(), criada.icone.as_deref()),
+        (Some("verde"), Some("carteira"))
+    );
+    // mudanca que nao fala de cor nem de icone deixa os dois como estavam
+    let renomeada = CamposConta {
+        nome: Some("Bolso".to_string()),
+        ..Default::default()
+    }
+    .sobre(Some(&criada), id(2), id(1), DEPOIS)
+    .expect("alterar");
+    assert_eq!(
+        (renomeada.cor.as_deref(), renomeada.icone.as_deref()),
+        (Some("verde"), Some("carteira"))
+    );
+    // o campo vazio tira so' o que ele cita
+    let sem_cor = CamposConta {
+        cor: Some(None),
+        ..Default::default()
+    }
+    .sobre(Some(&renomeada), id(2), id(1), DEPOIS)
+    .expect("alterar");
+    assert_eq!(
+        (sem_cor.cor.as_deref(), sem_cor.icone.as_deref()),
+        (None, Some("carteira"))
+    );
+    let outro_icone = CamposConta {
+        icone: Some(Some("banco".to_string())),
+        ..Default::default()
+    }
+    .sobre(Some(&sem_cor), id(2), id(1), DEPOIS)
+    .expect("alterar");
+    assert_eq!(
+        (outro_icone.cor.as_deref(), outro_icone.icone.as_deref()),
+        (None, Some("banco"))
+    );
+
+    let categoria = CamposCategoria {
+        nome: Some("Mercado".to_string()),
+        natureza: Some(Natureza::Despesa),
+        cor: Some(Some("laranja".to_string())),
+        icone: Some(Some("cesta".to_string())),
+        ..Default::default()
+    }
+    .sobre(None, id(3), id(1), ANTES)
+    .expect("criar");
+    assert_eq!(
+        (categoria.cor.as_deref(), categoria.icone.as_deref()),
+        (Some("laranja"), Some("cesta"))
+    );
+    let limpa = CamposCategoria {
+        cor: Some(None),
+        icone: Some(None),
+        ..Default::default()
+    }
+    .sobre(Some(&categoria), id(3), id(1), DEPOIS)
+    .expect("alterar");
+    assert_eq!((limpa.cor, limpa.icone), (None, None));
+    let mantida = CamposCategoria::default()
+        .sobre(Some(&categoria), id(3), id(1), DEPOIS)
+        .expect("nada");
+    assert_eq!(
+        (mantida.cor.as_deref(), mantida.icone.as_deref()),
+        (Some("laranja"), Some("cesta"))
+    );
+}
+
+#[test]
+fn cor_e_icone_sao_conferidos_e_gravados_na_operacao() {
+    for ruim in [
+        CamposConta {
+            cor: Some(Some("Verde".to_string())),
+            ..Default::default()
+        },
+        CamposConta {
+            icone: Some(Some(String::new())),
+            ..Default::default()
+        },
+    ] {
+        assert_eq!(ruim.normalizar(), Err(Invalido::Texto));
+    }
+    for ruim in [
+        CamposCategoria {
+            cor: Some(Some("azul claro".to_string())),
+            ..Default::default()
+        },
+        CamposCategoria {
+            icone: Some(Some("a".repeat(25))),
+            ..Default::default()
+        },
+    ] {
+        assert_eq!(ruim.normalizar(), Err(Invalido::Texto));
+    }
+    // tirar a cor nao e' texto ruim
+    let tirar = CamposConta {
+        cor: Some(None),
+        icone: Some(Some("banco".to_string())),
+        ..Default::default()
+    };
+    assert_eq!(tirar.clone().normalizar(), Ok(tirar.clone()));
+    let gravada = serde_json::to_string(&tirar.clone().mudanca()).expect("gravar");
+    assert_eq!(
+        gravada,
+        "{\"entidade\":\"conta\",\"campos\":{\"cor\":null,\"icone\":\"banco\"}}"
+    );
+    assert_eq!(
+        serde_json::from_str::<Mudanca>(&gravada).expect("ler"),
+        tirar.mudanca()
+    );
+    let da_categoria = CamposCategoria {
+        cor: Some(Some("laranja".to_string())),
+        icone: Some(None),
+        ..Default::default()
+    };
+    let gravada = serde_json::to_string(&da_categoria.clone().mudanca()).expect("gravar");
+    assert_eq!(
+        gravada,
+        "{\"entidade\":\"categoria\",\"campos\":{\"cor\":\"laranja\",\"icone\":null}}"
+    );
+    assert_eq!(
+        serde_json::from_str::<Mudanca>(&gravada).expect("ler"),
+        da_categoria.mudanca()
+    );
 }
 
 #[test]

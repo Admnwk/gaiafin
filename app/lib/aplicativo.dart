@@ -4,28 +4,102 @@
 
 import 'package:material_ui/material_ui.dart';
 
-import 'ponte/api.dart' show Autoteste;
-import 'telas/tela_autoteste.dart';
+import 'sessao.dart';
+import 'telas/bloqueio.dart';
+import 'telas/casca.dart';
+import 'telas/primeira_vez.dart';
+import 'tema.dart';
 
-/// A cor de onde os dois temas saem.
-const Color corBase = Color(0xFF1F6F5B);
+/// Quanto tempo fora da tela faz o aplicativo fechar o banco sozinho.
+const Duration tempoParaBloquear = Duration(seconds: 60);
 
-/// O aplicativo. Recebe de fora o que chama o nucleo, para as telas serem testadas sem ele.
-class Aplicativo extends StatelessWidget {
-  const Aplicativo({super.key, required this.executarAutoteste});
+/// O aplicativo: o tema que quem usa escolheu e a tela da fase em que a sessao esta'.
+class Aplicativo extends StatefulWidget {
+  const Aplicativo({super.key, required this.sessao});
 
-  final Future<Autoteste> Function() executarAutoteste;
+  final Sessao sessao;
+
+  @override
+  State<Aplicativo> createState() => _EstadoDoAplicativo();
+}
+
+class _EstadoDoAplicativo extends State<Aplicativo>
+    with WidgetsBindingObserver {
+  final _navegador = GlobalKey<NavigatorState>();
+  late Fase _fase = widget.sessao.fase;
+  DateTime? _saiuDaTela;
+
+  Sessao get _sessao => widget.sessao;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _sessao.addListener(_aoMudarASessao);
+  }
+
+  @override
+  void dispose() {
+    _sessao.removeListener(_aoMudarASessao);
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  /// Mudou a fase: as telas abertas por cima (um formulario, a tela de lancar) pertencem a' fase antiga e saem.
+  void _aoMudarASessao() {
+    if (_sessao.fase == _fase) return;
+    _fase = _sessao.fase;
+    _navegador.currentState?.popUntil((rota) => rota.isFirst);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState estado) {
+    switch (estado) {
+      case .hidden || .paused:
+        _saiuDaTela ??= _sessao.agora();
+      case .resumed:
+        final saiu = _saiuDaTela;
+        _saiuDaTela = null;
+        if (saiu != null &&
+            _sessao.fase == .aberta &&
+            !_sessao.demonstracao &&
+            _sessao.agora().difference(saiu) >= tempoParaBloquear) {
+          _sessao.bloquear();
+        }
+      case .inactive || .detached:
+        break;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'gaiafin',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(colorScheme: .fromSeed(seedColor: corBase)),
-      darkTheme: ThemeData(
-        colorScheme: .fromSeed(seedColor: corBase, brightness: .dark),
-      ),
-      home: TelaAutoteste(executar: executarAutoteste),
+    return ListenableBuilder(
+      listenable: _sessao.preferencias,
+      builder: (context, _) {
+        final identidade = _sessao.preferencias.identidade;
+        return MaterialApp(
+          title: 'gaiafin',
+          debugShowCheckedModeBanner: false,
+          navigatorKey: _navegador,
+          locale: const Locale('pt', 'BR'),
+          supportedLocales: const [Locale('pt', 'BR')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          theme: temaDe(identidade, .light),
+          darkTheme: temaDe(identidade, .dark),
+          themeMode: _sessao.preferencias.modo,
+          home: ListenableBuilder(
+            listenable: _sessao,
+            builder: (context, _) => switch (_sessao.fase) {
+              Fase.carregando => const Scaffold(
+                body: Center(child: CircularProgressIndicator()),
+              ),
+              Fase.primeiraVez => PrimeiraVez(sessao: _sessao),
+              Fase.bloqueada => TelaBloqueio(sessao: _sessao),
+              Fase.aberta => Casca(sessao: _sessao),
+            },
+          ),
+        );
+      },
     );
   }
 }

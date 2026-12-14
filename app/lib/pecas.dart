@@ -1,0 +1,377 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'formatos.dart';
+import 'tema.dart';
+import 'textos.dart';
+
+/// O teclado de numeros do aplicativo: dez digitos, apagar e, se pedido, uma tecla a mais. Tambem ouve o teclado
+/// de verdade (digitos, apagar e Enter) quando esta' com o foco.
+class TecladoNumerico extends StatelessWidget {
+  const TecladoNumerico({
+    super.key,
+    required this.aoDigitar,
+    required this.aoApagar,
+    this.aoConfirmar,
+    this.extra,
+    this.comFoco = true,
+    this.ligado = true,
+  });
+
+  final ValueChanged<String> aoDigitar;
+  final VoidCallback aoApagar;
+
+  /// O que o Enter do teclado de verdade faz.
+  final VoidCallback? aoConfirmar;
+
+  /// A tecla do canto de baixo, a' esquerda (vazia se nao houver).
+  final Widget? extra;
+
+  /// Pega o foco ao aparecer, para o teclado de verdade valer sem um toque antes.
+  final bool comFoco;
+  final bool ligado;
+
+  KeyEventResult _tecla(FocusNode no, KeyEvent evento) {
+    if (!ligado || evento is KeyUpEvent) return .ignored;
+    final tecla = evento.logicalKey;
+    if (tecla == LogicalKeyboardKey.backspace) {
+      aoApagar();
+      return .handled;
+    }
+    if (tecla == LogicalKeyboardKey.enter ||
+        tecla == LogicalKeyboardKey.numpadEnter) {
+      aoConfirmar?.call();
+      return aoConfirmar == null ? .ignored : .handled;
+    }
+    final letra = evento.character;
+    if (letra != null && letra.length == 1 && '0123456789'.contains(letra)) {
+      aoDigitar(letra);
+      return .handled;
+    }
+    return .ignored;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    Widget tecla(String digito) => _Tecla(
+      key: Key('tecla_$digito'),
+      aoTocar: ligado ? () => aoDigitar(digito) : null,
+      child: Text(digito),
+    );
+    final linhas = [
+      for (final linha in const ['123', '456', '789'])
+        Row(children: [for (final d in linha.split('')) tecla(d)]),
+      Row(
+        children: [
+          Expanded(child: extra ?? const SizedBox.shrink()),
+          tecla('0'),
+          _Tecla(
+            key: const Key('tecla_apagar'),
+            aoTocar: ligado ? aoApagar : null,
+            rotulo: 'Apagar',
+            child: const Icon(Icons.backspace_outlined),
+          ),
+        ],
+      ),
+    ];
+    return Focus(
+      autofocus: comFoco,
+      onKeyEvent: _tecla,
+      child: Column(mainAxisSize: .min, children: linhas),
+    );
+  }
+}
+
+class _Tecla extends StatelessWidget {
+  const _Tecla({
+    super.key,
+    required this.aoTocar,
+    required this.child,
+    this.rotulo,
+  });
+
+  final VoidCallback? aoTocar;
+  final Widget child;
+  final String? rotulo;
+
+  @override
+  Widget build(BuildContext context) {
+    final tema = Theme.of(context);
+    return Expanded(
+      child: Padding(
+        padding: const .all(4),
+        child: Semantics(
+          label: rotulo,
+          button: true,
+          child: Material(
+            color: tema.colorScheme.surfaceContainer,
+            borderRadius: .circular(Aparencia.de(context).raio.clamp(0, 16)),
+            child: InkWell(
+              borderRadius: .circular(Aparencia.de(context).raio.clamp(0, 16)),
+              onTap: aoTocar == null
+                  ? null
+                  : () {
+                      HapticFeedback.selectionClick();
+                      aoTocar!();
+                    },
+              child: SizedBox(
+                height: 54,
+                child: Center(
+                  child: DefaultTextStyle.merge(
+                    style: tema.textTheme.headlineSmall?.copyWith(
+                      fontWeight: .w500,
+                      fontFeatures: algarismosDeTabela,
+                    ),
+                    child: child,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// As bolinhas do PIN: uma por digito esperado, cheia quando o digito foi dado.
+class PontosDoPin extends StatelessWidget {
+  const PontosDoPin({super.key, required this.digitados, this.total = 6});
+
+  final int digitados;
+  final int total;
+
+  @override
+  Widget build(BuildContext context) {
+    final cores = Theme.of(context).colorScheme;
+    return Semantics(
+      label: '$digitados de $total dígitos',
+      child: Row(
+        mainAxisSize: .min,
+        children: [
+          for (var i = 0; i < total; i++)
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 120),
+              margin: const .symmetric(horizontal: 7),
+              width: 16,
+              height: 16,
+              decoration: BoxDecoration(
+                shape: .circle,
+                color: i < digitados ? cores.primary : Colors.transparent,
+                border: Border.all(
+                  color: i < digitados ? cores.primary : cores.outline,
+                  width: 2,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Um valor em dinheiro. Com [oculto], mostra bolinhas no lugar dos numeros.
+class Valor extends StatelessWidget {
+  const Valor(
+    this.centavos, {
+    super.key,
+    this.estilo,
+    this.oculto = false,
+    this.comCor = false,
+    this.comMais = false,
+  });
+
+  final int centavos;
+  final TextStyle? estilo;
+  final bool oculto;
+
+  /// Pinta de entrada ou de saida conforme o sinal.
+  final bool comCor;
+  final bool comMais;
+
+  @override
+  Widget build(BuildContext context) {
+    final aparencia = Aparencia.de(context);
+    final cor = !comCor || centavos == 0
+        ? null
+        : (centavos > 0 ? aparencia.entrada : aparencia.saida);
+    return Text(
+      oculto ? valorOculto : dinheiro(centavos, comMais: comMais),
+      maxLines: 1,
+      softWrap: false,
+      style: (estilo ?? DefaultTextStyle.of(context).style).copyWith(
+        color: cor,
+        fontFeatures: algarismosDeTabela,
+      ),
+    );
+  }
+}
+
+/// O circulo com o icone e a cor que quem usa escolheu para uma conta ou uma categoria.
+class Marca extends StatelessWidget {
+  const Marca({super.key, this.cor, this.icone, this.tamanho = 40, this.dado});
+
+  /// O simbolo da cor.
+  final String? cor;
+
+  /// O simbolo do icone.
+  final String? icone;
+  final double tamanho;
+
+  /// Um icone que nao vem de simbolo (o da transferencia, por exemplo).
+  final IconData? dado;
+
+  @override
+  Widget build(BuildContext context) {
+    final tinta = corDoSimbolo(cor, Theme.of(context).brightness);
+    return Container(
+      width: tamanho,
+      height: tamanho,
+      decoration: BoxDecoration(
+        color: tinta.withValues(alpha: 0.16),
+        shape: .circle,
+      ),
+      child: Icon(
+        dado ?? iconeDoSimbolo(icone),
+        size: tamanho * 0.55,
+        color: tinta,
+      ),
+    );
+  }
+}
+
+/// Um campo de valor em dinheiro: quem usa digita so' os numeros e os centavos entram pela direita.
+class CampoDeValor extends StatefulWidget {
+  const CampoDeValor({
+    super.key,
+    required this.centavos,
+    required this.aoMudar,
+    required this.rotulo,
+  });
+
+  /// O valor ao abrir, sem sinal.
+  final int centavos;
+  final ValueChanged<int> aoMudar;
+  final String rotulo;
+
+  @override
+  State<CampoDeValor> createState() => _EstadoDoCampoDeValor();
+}
+
+class _EstadoDoCampoDeValor extends State<CampoDeValor> {
+  late final TextEditingController _texto = TextEditingController(
+    text: numero(widget.centavos.abs()),
+  );
+
+  @override
+  void dispose() {
+    _texto.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return TextField(
+      controller: _texto,
+      keyboardType: TextInputType.number,
+      textAlign: .end,
+      inputFormatters: [_SoCentavos()],
+      style: const TextStyle(fontFeatures: algarismosDeTabela),
+      decoration: InputDecoration(labelText: widget.rotulo, prefixText: 'R\$ '),
+      onChanged: (texto) => widget.aoMudar(centavosDoTexto(texto)),
+    );
+  }
+}
+
+/// O limite de digitos de um valor: o maior valor que o nucleo aceita tem doze.
+const int digitosDoValor = 12;
+
+/// Os centavos escritos num texto, olhando so' os digitos: `1.234,56` e `123456` dao 123456.
+int centavosDoTexto(String texto) {
+  final digitos = texto.replaceAll(RegExp('[^0-9]'), '');
+  if (digitos.isEmpty) return 0;
+  final cabem = digitos.length > digitosDoValor
+      ? digitos.substring(0, digitosDoValor)
+      : digitos;
+  return int.parse(cabem);
+}
+
+class _SoCentavos extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue antigo,
+    TextEditingValue novo,
+  ) {
+    final texto = numero(centavosDoTexto(novo.text));
+    return TextEditingValue(
+      text: texto,
+      selection: TextSelection.collapsed(offset: texto.length),
+    );
+  }
+}
+
+/// Mostra o erro numa faixa no pe' da tela, com o texto que o codigo dele tem.
+void mostrarFalha(BuildContext context, Object erro) {
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(textoDaFalha(erro))));
+}
+
+/// A largura a partir da qual o aplicativo usa o desenho de janela larga.
+const double larguraDeJanela = 760;
+
+/// Centraliza o conteudo e limita a largura: numa janela larga, um formulario nao vira uma faixa esticada.
+class Coluna extends StatelessWidget {
+  const Coluna({
+    super.key,
+    required this.child,
+    this.largura = 560,
+    this.rolavel = false,
+    this.justa = false,
+  });
+
+  final Widget child;
+  final double largura;
+
+  /// A tela ocupa a altura toda e, onde nao cabe (aparelho pequeno, letra grande), rola em vez de estourar.
+  final bool rolavel;
+
+  /// Fica da altura do filho, em vez de tomar a altura que houver (para o pe' fixo de um formulario).
+  final bool justa;
+
+  @override
+  Widget build(BuildContext context) {
+    final coluna = Align(
+      alignment: .topCenter,
+      heightFactor: justa ? 1 : null,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: largura),
+        child: child,
+      ),
+    );
+    return rolavel ? Pagina(child: coluna) : coluna;
+  }
+}
+
+/// Da' ao filho a altura toda da tela e deixa rolar quando ele e' mais alto que ela.
+class Pagina extends StatelessWidget {
+  const Pagina({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, espaco) => SingleChildScrollView(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: espaco.maxHeight),
+          child: IntrinsicHeight(child: child),
+        ),
+      ),
+    );
+  }
+}

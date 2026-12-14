@@ -155,6 +155,17 @@ fn nome_opcional(nome: Option<String>) -> Result<Option<String>, Invalido> {
     nome.as_deref().map(texto::nome).transpose()
 }
 
+fn simbolo_opcional(simbolo: Option<Option<String>>) -> Result<Option<Option<String>>, Invalido> {
+    simbolo
+        .map(|s| s.as_deref().map(texto::simbolo).transpose())
+        .transpose()
+}
+
+/// O campo que pode ser esvaziado: o que a mudanca traz ou, se ela nao trouxer, o que o registro ja' tinha.
+fn manter_opcional<T: Clone>(novo: &Option<Option<T>>, atual: Option<&Option<T>>) -> Option<T> {
+    novo.clone().or_else(|| atual.cloned()).unwrap_or(None)
+}
+
 fn descricao_opcional(descricao: Option<String>) -> Result<Option<String>, Invalido> {
     descricao.as_deref().map(texto::descricao).transpose()
 }
@@ -279,6 +290,10 @@ pub struct Conta {
     pub saldo_inicial: Dinheiro,
     /// Fora de uso: segue nos lancamentos antigos e sai das listas de escolha.
     pub arquivada: bool,
+    /// O simbolo da cor que o aplicativo mostra; `None` enquanto ninguem escolheu.
+    pub cor: Option<String>,
+    /// O simbolo do icone que o aplicativo mostra; `None` enquanto ninguem escolheu.
+    pub icone: Option<String>,
     /// Quando foi criada.
     pub criado_em: Instante,
     /// Quando mudou pela ultima vez.
@@ -303,6 +318,12 @@ pub struct CamposConta {
     /// Fora de uso.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub arquivada: Option<bool>,
+    /// O simbolo da cor: `Some(None)` tira a cor escolhida.
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "presente")]
+    pub cor: Option<Option<String>>,
+    /// O simbolo do icone: `Some(None)` tira o icone escolhido.
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "presente")]
+    pub icone: Option<Option<String>>,
     /// A marca de exclusao.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub excluido: Option<bool>,
@@ -333,6 +354,8 @@ impl Campos for CamposConta {
 
     fn normalizar(mut self) -> Result<Self, Invalido> {
         self.nome = nome_opcional(self.nome)?;
+        self.cor = simbolo_opcional(self.cor)?;
+        self.icone = simbolo_opcional(self.icone)?;
         Ok(self)
     }
 
@@ -356,6 +379,8 @@ impl Campos for CamposConta {
                 .arquivada
                 .or(atual.map(|a| a.arquivada))
                 .unwrap_or(false),
+            cor: manter_opcional(&self.cor, atual.map(|a| &a.cor)),
+            icone: manter_opcional(&self.icone, atual.map(|a| &a.icone)),
             criado_em: atual.map_or(quando, |a| a.criado_em),
             alterado_em: quando,
             excluido: self.excluido.or(atual.map(|a| a.excluido)).unwrap_or(false),
@@ -395,6 +420,10 @@ pub struct Categoria {
     pub pai: Option<Id>,
     /// Fora de uso: segue nos lancamentos antigos e sai das listas de escolha.
     pub arquivada: bool,
+    /// O simbolo da cor que o aplicativo mostra; `None` enquanto ninguem escolheu.
+    pub cor: Option<String>,
+    /// O simbolo do icone que o aplicativo mostra; `None` enquanto ninguem escolheu.
+    pub icone: Option<String>,
     /// Quando foi criada.
     pub criado_em: Instante,
     /// Quando mudou pela ultima vez.
@@ -419,6 +448,12 @@ pub struct CamposCategoria {
     /// Fora de uso.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub arquivada: Option<bool>,
+    /// O simbolo da cor: `Some(None)` tira a cor escolhida.
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "presente")]
+    pub cor: Option<Option<String>>,
+    /// O simbolo do icone: `Some(None)` tira o icone escolhido.
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "presente")]
+    pub icone: Option<Option<String>>,
     /// A marca de exclusao.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub excluido: Option<bool>,
@@ -449,6 +484,8 @@ impl Campos for CamposCategoria {
 
     fn normalizar(mut self) -> Result<Self, Invalido> {
         self.nome = nome_opcional(self.nome)?;
+        self.cor = simbolo_opcional(self.cor)?;
+        self.icone = simbolo_opcional(self.icone)?;
         Ok(self)
     }
 
@@ -469,6 +506,8 @@ impl Campos for CamposCategoria {
                 .arquivada
                 .or(atual.map(|a| a.arquivada))
                 .unwrap_or(false),
+            cor: manter_opcional(&self.cor, atual.map(|a| &a.cor)),
+            icone: manter_opcional(&self.icone, atual.map(|a| &a.icone)),
             criado_em: atual.map_or(quando, |a| a.criado_em),
             alterado_em: quando,
             excluido: self.excluido.or(atual.map(|a| a.excluido)).unwrap_or(false),

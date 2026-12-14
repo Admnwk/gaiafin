@@ -55,6 +55,30 @@ pub enum Erro {
     /// A operacao recebida nao e' a seguinte do aparelho de origem, ou ha' outra mais nova do mesmo registro.
     #[error("operacao recebida fora de ordem")]
     ForaDeOrdem,
+    /// O PIN ou a senha nao abre a guarda da chave.
+    #[error("o segredo nao abre a guarda da chave")]
+    SegredoErrado,
+    /// A frase de recuperacao nao e' uma frase valida ou nao abre a guarda da chave.
+    #[error("a frase de recuperacao nao abre a guarda da chave")]
+    FraseErrada,
+    /// Houve erros demais: a proxima tentativa so' e' aceita depois destes segundos.
+    #[error("erros demais: aguarde {0} s")]
+    Aguarde(u32),
+    /// O PIN ou a senha escolhidos sao curtos ou faceis demais.
+    #[error("o segredo escolhido e' curto ou facil demais")]
+    SegredoFraco,
+    /// O custo pedido para a guarda esta' fora do aceito.
+    #[error("custo da guarda fora do aceito")]
+    Custo,
+    /// Ja' existe guarda ou banco no lugar: uma chave nova nao e' criada por cima.
+    #[error("ja' existe guarda ou banco no lugar")]
+    GuardaJaExiste,
+    /// A guarda da chave ainda nao foi criada.
+    #[error("a guarda da chave nao existe")]
+    SemGuarda,
+    /// O arquivo da guarda da chave nao pode ser lido.
+    #[error("o arquivo da guarda da chave esta' ilegivel")]
+    GuardaIlegivel,
 }
 
 impl Erro {
@@ -77,6 +101,14 @@ impl Erro {
             Self::CategoriaNatureza => "categoria.natureza",
             Self::OperacaoIlegivel => "operacao.ilegivel",
             Self::ForaDeOrdem => "operacao.fora_de_ordem",
+            Self::SegredoErrado => "guarda.segredo_errado",
+            Self::FraseErrada => "guarda.frase_errada",
+            Self::Aguarde(_) => "guarda.aguarde",
+            Self::SegredoFraco => "guarda.segredo_fraco",
+            Self::Custo => "guarda.custo",
+            Self::GuardaJaExiste => "guarda.ja_existe",
+            Self::SemGuarda => "guarda.ausente",
+            Self::GuardaIlegivel => "guarda.ilegivel",
         }
     }
 }

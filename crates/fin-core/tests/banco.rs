@@ -124,6 +124,15 @@ fn chave_sorteada_nunca_repete_e_nao_aparece_no_debug() {
 }
 
 #[test]
+fn a_chave_exposta_e_a_mesma_que_entrou() {
+    let mut bytes = [0u8; 32];
+    for (i, b) in bytes.iter_mut().enumerate() {
+        *b = u8::try_from(i).expect("cabe") + 3;
+    }
+    assert_eq!(*Chave::de_bytes(bytes).expor(), bytes);
+}
+
+#[test]
 fn o_erro_do_banco_nao_leva_o_caminho() {
     let pasta = pasta();
     // uma pasta no lugar do arquivo: o banco nao consegue abrir
@@ -194,8 +203,8 @@ fn banco_da_versao_anterior_e_atualizado_sem_perder_nada() {
     }
     let chave = Chave::de_bytes([9u8; 32]);
     let mut banco = Banco::abrir(&caminho, &chave).expect("atualizar");
-    assert_eq!(ESQUEMA, 2);
-    assert_eq!(banco.esquema(), Ok(2));
+    assert_eq!(ESQUEMA, 3);
+    assert_eq!(banco.esquema(), Ok(3));
     assert_eq!(banco.ler_meta("saudacao"), Ok(Some("bom dia".to_string())));
     let aparelho = banco.aparelho().expect("aparelho");
     let casa = banco.criar_espaco(espaco_de_teste()).expect("criar");
@@ -203,7 +212,7 @@ fn banco_da_versao_anterior_e_atualizado_sem_perder_nada() {
 
     // abrir de novo nao refaz nada: o aparelho e os dados sao os mesmos
     let banco = Banco::abrir(&caminho, &chave).expect("reabrir");
-    assert_eq!(banco.esquema(), Ok(2));
+    assert_eq!(banco.esquema(), Ok(3));
     assert_eq!(banco.aparelho(), Ok(aparelho));
     assert_eq!(banco.espacos(), Ok(vec![casa]));
     assert_eq!(banco.ler_meta("saudacao"), Ok(Some("bom dia".to_string())));
@@ -310,28 +319,163 @@ fn as_tabelas_tambem_recusam_valor_e_data_que_o_programa_recusa() {
     };
     recusa("INSERT INTO espaco VALUES ('x' || ?1, 'Outro', 'empresa', 0, 0, 0)");
     recusa("INSERT INTO espaco VALUES ('x' || ?1, 'Outro', 'casa', 0, 0, 2)");
-    recusa("INSERT INTO conta VALUES ('x', ?1, 'Cofre', 'cofre', 0, 0, 0, 0, 0)");
-    recusa("INSERT INTO conta VALUES ('x', ?1, 'Cofre', 'corrente', 'muito', 0, 0, 0, 0)");
-    recusa("INSERT INTO conta VALUES ('x', ?1, 'Cofre', 'corrente', 0, 2, 0, 0, 0)");
-    recusa("INSERT INTO conta VALUES ('x', 'y' || ?1, 'Cofre', 'corrente', 0, 0, 0, 0, 0)");
-    recusa("INSERT INTO categoria VALUES ('x', ?1, 'Outra', 'outra', NULL, 0, 0, 0, 0)");
-    recusa("INSERT INTO categoria VALUES ('x', ?1, 'Mae de si', 'despesa', 'x', 0, 0, 0, 0)");
+    recusa("INSERT INTO conta VALUES ('x', ?1, 'Cofre', 'cofre', 0, 0, 0, 0, 0, NULL, NULL)");
+    recusa(
+        "INSERT INTO conta VALUES ('x', ?1, 'Cofre', 'corrente', 'muito', 0, 0, 0, 0, NULL, NULL)",
+    );
+    recusa("INSERT INTO conta VALUES ('x', ?1, 'Cofre', 'corrente', 0, 2, 0, 0, 0, NULL, NULL)");
+    recusa(
+        "INSERT INTO conta VALUES ('x', 'y' || ?1, 'Cofre', 'corrente', 0, 0, 0, 0, 0, NULL, NULL)",
+    );
+    recusa(
+        "INSERT INTO categoria VALUES ('x', ?1, 'Outra', 'outra', NULL, 0, 0, 0, 0, NULL, NULL)",
+    );
+    recusa(
+        "INSERT INTO categoria VALUES ('x', ?1, 'Mae de si', 'despesa', 'x', 0, 0, 0, 0, NULL, NULL)",
+    );
     recusa("INSERT INTO operacao VALUES (?1, 0, 1, ?1, ?1, '{}')");
+    // cor e icone sao simbolos: minusculas sem acento, digitos e sublinhado, de 1 a 24
+    for ruim in [
+        "''",
+        "'Verde'",
+        "'azul claro'",
+        "'aço'",
+        "'a-b'",
+        "'aaaaaaaaaaaaaaaaaaaaaaaaa'",
+        "x'00'",
+    ] {
+        for (cor, icone) in [(ruim, "NULL"), ("NULL", ruim)] {
+            recusa(&format!(
+                "INSERT INTO conta VALUES ('x', ?1, 'Cofre', 'corrente', 0, 0, 0, 0, 0, {cor}, {icone})"
+            ));
+            recusa(&format!(
+                "INSERT INTO categoria VALUES ('x', ?1, 'Outra', 'despesa', NULL, 0, 0, 0, 0, {cor}, {icone})"
+            ));
+        }
+    }
     // e aceitam o que esta' certo
     assert_eq!(
         con.execute(
-            "INSERT INTO conta VALUES ('x', ?1, 'Cofre', 'corrente', 0, 0, 0, 0, 0)",
+            "INSERT INTO conta VALUES ('x', ?1, 'Cofre', 'corrente', 0, 0, 0, 0, 0, NULL, NULL)",
             [&casa]
         ),
         Ok(1)
     );
     assert_eq!(
         con.execute(
-            "INSERT INTO categoria VALUES ('x', ?1, 'Outra', 'despesa', NULL, 0, 0, 0, 0)",
+            "INSERT INTO conta VALUES
+                ('y', ?1, 'Cofre', 'corrente', 0, 0, 0, 0, 0, 'verde_2', 'aaaaaaaaaaaaaaaaaaaaaaaa')",
             [&casa]
         ),
         Ok(1)
     );
+    assert_eq!(
+        con.execute(
+            "INSERT INTO categoria VALUES ('x', ?1, 'Outra', 'despesa', NULL, 0, 0, 0, 0, 'a', '0')",
+            [&casa]
+        ),
+        Ok(1)
+    );
+}
+
+#[test]
+fn banco_da_versao_2_ganha_cor_e_icone_sem_perder_o_que_tinha() {
+    let pasta = pasta();
+    let caminho = pasta.path().join("banco.db");
+    let chave = [4u8; 32];
+    // um banco como o da versao 2 deixava: as tabelas sem as colunas novas, com uma conta e uma categoria
+    let (casa, conta, categoria) = {
+        let mut banco = Banco::abrir(&caminho, &Chave::de_bytes(chave)).expect("criar");
+        let casa = banco.criar_espaco(espaco_de_teste()).expect("espaco");
+        let conta: fin_core::tipos::Conta = banco
+            .criar(
+                casa.id,
+                fin_core::tipos::CamposConta {
+                    nome: Some("Carteira".to_string()),
+                    tipo: Some(fin_core::tipos::TipoConta::Dinheiro),
+                    saldo_inicial: Some(fin_core::tipos::Dinheiro::de_centavos(1234)),
+                    ..Default::default()
+                },
+            )
+            .expect("conta");
+        let categoria: fin_core::tipos::Categoria = banco
+            .criar(
+                casa.id,
+                fin_core::tipos::CamposCategoria {
+                    nome: Some("Mercado".to_string()),
+                    natureza: Some(fin_core::tipos::Natureza::Despesa),
+                    ..Default::default()
+                },
+            )
+            .expect("categoria");
+        (casa, conta, categoria)
+    };
+    {
+        let con = abrir_cru(&caminho, chave);
+        con.execute_batch(
+            "ALTER TABLE conta DROP COLUMN cor;
+             ALTER TABLE conta DROP COLUMN icone;
+             ALTER TABLE categoria DROP COLUMN cor;
+             ALTER TABLE categoria DROP COLUMN icone;
+             PRAGMA user_version = 2;",
+        )
+        .expect("voltar para a versao 2");
+        let colunas: i64 = con
+            .query_row("SELECT count(*) FROM pragma_table_info('conta')", [], |l| {
+                l.get(0)
+            })
+            .expect("colunas");
+        assert_eq!(colunas, 9);
+    }
+
+    let mut banco = Banco::abrir(&caminho, &Chave::de_bytes(chave)).expect("atualizar");
+    assert_eq!(banco.esquema(), Ok(3));
+    assert_eq!(banco.espacos(), Ok(vec![casa.clone()]));
+    // os registros de antes voltam iguais, sem cor e sem icone
+    assert_eq!((conta.cor.as_deref(), conta.icone.as_deref()), (None, None));
+    assert_eq!(banco.contas(casa.id), Ok(vec![conta.clone()]));
+    assert_eq!(banco.categorias(casa.id), Ok(vec![categoria.clone()]));
+    assert_eq!(
+        banco.saldo(conta.id, None),
+        Ok(fin_core::tipos::Dinheiro::de_centavos(1234))
+    );
+    // e as colunas novas gravam e leem
+    let pintada: fin_core::tipos::Conta = banco
+        .alterar(
+            conta.id,
+            fin_core::tipos::CamposConta {
+                cor: Some(Some("verde".to_string())),
+                icone: Some(Some("carteira".to_string())),
+                ..Default::default()
+            },
+        )
+        .expect("pintar");
+    assert_eq!(
+        (pintada.cor.as_deref(), pintada.icone.as_deref()),
+        (Some("verde"), Some("carteira"))
+    );
+    let pintada: fin_core::tipos::Categoria = banco
+        .alterar(
+            categoria.id,
+            fin_core::tipos::CamposCategoria {
+                cor: Some(Some("laranja".to_string())),
+                icone: Some(Some("cesta".to_string())),
+                ..Default::default()
+            },
+        )
+        .expect("pintar");
+    drop(banco);
+    let banco = Banco::abrir(&caminho, &Chave::de_bytes(chave)).expect("reabrir");
+    assert_eq!(
+        banco.obter::<fin_core::tipos::Categoria>(categoria.id),
+        Ok(pintada.clone())
+    );
+    assert_eq!(
+        (pintada.cor.as_deref(), pintada.icone.as_deref()),
+        (Some("laranja"), Some("cesta"))
+    );
+    let tirada: fin_core::tipos::Conta = banco.obter(conta.id).expect("obter");
+    assert_eq!(tirada.cor.as_deref(), Some("verde"));
 }
 
 // ---------------------------------------------------------------- o inicio do arquivo

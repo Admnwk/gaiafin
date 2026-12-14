@@ -4,11 +4,18 @@ Gerenciador de finanças pessoais para o celular e para o Windows, com os dados 
 
 ## Estado
 
-**Em construção: ainda não há versão para usar.** O que existe hoje é o núcleo em Rust, sem telas: espaços, contas,
-categorias, lançamentos e transferências gravados num banco cifrado, com o dinheiro em centavos inteiros, o saldo
-de cada conta e os totais do período. Toda escrita fica num registro de operações, que refaz o banco em outro
-aparelho. No aplicativo há a ponte com o núcleo e uma tela de autoteste que prova, no aparelho, que o banco
-cifrado funciona de ponta a ponta.
+**Em construção: ainda não há versão para usar.** O que existe hoje:
+
+* o núcleo em Rust: espaços, contas, categorias, lançamentos e transferências gravados num banco cifrado, com o
+  dinheiro em centavos inteiros, o saldo de cada conta e os totais do período. Toda escrita fica num registro de
+  operações, que refaz o banco em outro aparelho;
+* a guarda da chave do banco: PIN ou senha, frase de recuperação de 24 palavras e, no Android, a biometria do
+  aparelho;
+* o aplicativo essencial, para Android e Windows: primeira abertura, bloqueio, início com saldo, busca e filtro,
+  lançar (inclusive escrevendo tudo numa linha, como `mercado 84,90 carteira`), contas, categorias, duas
+  aparências em claro e escuro e um modo com dados de exemplo, que não grava nada.
+
+Ainda não há cartão de crédito, contas fixas, metas, importação de extrato nem sincronização entre aparelhos.
 
 ## O que o projeto pretende ser
 
@@ -39,7 +46,7 @@ Os testes do núcleo e da ponte:
 
 ```
 cargo test -p fin-tipos
-cargo test -p fin-core --test banco --test registros --test operacoes --test consultas
+cargo test -p fin-core --test banco --test registros --test operacoes --test consultas --test guarda --test movimentos --test rascunho
 cargo test -p fin-ffi --test ffi_smoke
 ```
 
@@ -63,7 +70,7 @@ Os testes das telas:
 
 ```
 cd app
-flutter test test/tela_autoteste_test.dart
+flutter test test/base_test.dart test/jornada_test.dart test/tela_autoteste_test.dart
 ```
 
 Mudou uma função de `crates/fin-ffi/src/api.rs`: gere a ponte de novo com

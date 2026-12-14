@@ -1,0 +1,629 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../formatos.dart';
+import '../nucleo.dart';
+import '../pecas.dart';
+import '../sessao.dart';
+import '../tema.dart';
+import '../textos.dart';
+import 'escolhas.dart';
+
+/// O que a tela de lancar fez com o movimento.
+enum Feito { criado, alterado, excluido }
+
+enum _Tipo { despesa, receita, transferencia }
+
+TipoDeRegistro _registroDe(Movimento movimento) =>
+    movimento.transferencia ? .transferencia : .lancamento;
+
+/// Abre a tela de lancar (ou de alterar, com [movimento]) e, na volta, avisa o que foi feito, com o desfazer de
+/// quem criou ou excluiu.
+Future<void> abrirLancar(
+  BuildContext context,
+  Sessao sessao, {
+  Movimento? movimento,
+}) async {
+  // o aviso do lancamento anterior ficaria por cima do teclado e do botao de salvar
+  final avisos = ScaffoldMessenger.of(context)..removeCurrentSnackBar();
+  final feito = await Navigator.of(context).push<(Feito, Movimento)>(
+    MaterialPageRoute(
+      fullscreenDialog: true,
+      builder: (_) => TelaLancar(sessao: sessao, movimento: movimento),
+    ),
+  );
+  if (feito == null) return;
+  avisarMovimento(avisos, sessao, feito.$1, feito.$2);
+}
+
+/// Avisa no pe' da tela o que aconteceu com o movimento e oferece o desfazer.
+void avisarMovimento(
+  ScaffoldMessengerState avisos,
+  Sessao sessao,
+  Feito feito,
+  Movimento movimento,
+) {
+  final registro = _registroDe(movimento);
+  final nome = movimento.transferencia ? 'Transferência' : 'Lançamento';
+  final (texto, desfazer) = switch (feito) {
+    Feito.criado => (
+      '$nome de ${dinheiro(movimento.valor.abs())} ${movimento.transferencia ? 'salva' : 'salvo'}',
+      () => sessao.nucleo.excluir(registro, movimento.id),
+    ),
+    Feito.excluido => (
+      '$nome ${movimento.transferencia ? 'excluída' : 'excluído'}',
+      () => sessao.nucleo.restaurar(registro, movimento.id),
+    ),
+    Feito.alterado => (
+      '$nome ${movimento.transferencia ? 'alterada' : 'alterado'}',
+      null,
+    ),
+  };
+  avisos
+    ..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(
+        content: Text(texto),
+        duration: const Duration(seconds: 6),
+        // aviso com acao, por padrao, fica ate' alguem fechar: este some sozinho
+        persist: false,
+        action: desfazer == null
+            ? null
+            : SnackBarAction(
+                label: 'Desfazer',
+                onPressed: () async {
+                  try {
+                    await desfazer();
+                    await sessao.recarregar();
+                  } on Object catch (erro) {
+                    avisos.showSnackBar(
+                      SnackBar(content: Text(textoDaFalha(erro))),
+                    );
+                  }
+                },
+              ),
+      ),
+    );
+}
+
+/// Lancar rapido: o valor no teclado do aplicativo, ou tudo numa linha (`mercado 84,90 carteira`), e salvar.
+class TelaLancar extends StatefulWidget {
+  const TelaLancar({super.key, required this.sessao, this.movimento});
+
+  final Sessao sessao;
+
+  /// O movimento a alterar; vazio para criar.
+  final Movimento? movimento;
+
+  @override
+  State<TelaLancar> createState() => _EstadoDeLancar();
+}
+
+class _EstadoDeLancar extends State<TelaLancar> {
+  late _Tipo _tipo;
+  int _centavos = 0;
+  String? _conta;
+  String? _destino;
+  String? _categoria;
+  late String _data;
+  final _linha = TextEditingController();
+  final _focoDaLinha = FocusNode();
+
+  /// O texto que ja' foi lido e a descricao que saiu dele.
+  String _lido = '';
+  String _descricao = '';
+  Timer? _pausa;
+  Habitos? _habitos;
+  bool _contaEscolhida = false;
+  bool _categoriaEscolhida = false;
+  bool _ocupado = false;
+  String? _aviso;
+
+  Sessao get _sessao => widget.sessao;
+  bool get _alterando => widget.movimento != null;
+
+  @override
+  void initState() {
+    super.initState();
+    final movimento = widget.movimento;
+    _data = movimento?.data ?? _sessao.hoje;
+    if (movimento == null) {
+      _tipo = .despesa;
+      _conta = _sessao.contasEmUso.firstOrNull?.id;
+    } else {
+      _tipo = movimento.transferencia
+          ? .transferencia
+          : (movimento.valor > 0 ? .receita : .despesa);
+      _centavos = movimento.valor.abs();
+      _conta = movimento.conta;
+      _destino = movimento.destino;
+      _categoria = movimento.categoria;
+      _linha.text = movimento.descricao;
+      _lido = movimento.descricao;
+      _descricao = movimento.descricao;
+      _contaEscolhida = true;
+      _categoriaEscolhida = true;
+    }
+    _lerHabitos();
+  }
+
+  @override
+  void dispose() {
+    _pausa?.cancel();
+    _linha.dispose();
+    _focoDaLinha.dispose();
+    super.dispose();
+  }
+
+  Future<void> _lerHabitos() async {
+    try {
+      final habitos = await _sessao.nucleo.habitos(_sessao.espaco);
+      if (!mounted) return;
+      setState(() {
+        _habitos = habitos;
+        final conta = _sessao.conta(habitos.conta);
+        if (!_contaEscolhida && conta != null && !conta.dados.arquivada) {
+          _conta = conta.id;
+        }
+      });
+    } on Falha {
+      // sem habitos a tela funciona igual, so' nao sugere
+    }
+  }
+
+  NaturezaDaCategoria get _natureza => _tipo == .receita ? .receita : .despesa;
+
+  void _mudarTipo(_Tipo tipo) {
+    setState(() {
+      _tipo = tipo;
+      _aviso = null;
+      final categoria = _sessao.categoria(_categoria);
+      if (tipo == .transferencia ||
+          (categoria != null && categoria.dados.natureza != _natureza)) {
+        _categoria = null;
+        _categoriaEscolhida = false;
+      }
+      if (tipo == .transferencia && _destino == _conta) _destino = null;
+    });
+  }
+
+  void _digito(String digito) {
+    if (_centavos.toString().length >= digitosDoValor) return;
+    setState(() {
+      _centavos = _centavos * 10 + int.parse(digito);
+      _aviso = null;
+    });
+  }
+
+  void _apagar() => setState(() => _centavos = _centavos ~/ 10);
+
+  void _aoEscrever(String _) {
+    _pausa?.cancel();
+    _pausa = Timer(const Duration(milliseconds: 250), _lerLinha);
+  }
+
+  /// Entrega a linha ao nucleo e aplica o que ele entendeu, sem passar por cima do que quem usa escolheu a' mao.
+  Future<void> _lerLinha() async {
+    _pausa?.cancel();
+    final texto = _linha.text;
+    if (texto == _lido) return;
+    if (_tipo == .transferencia) {
+      _lido = texto;
+      _descricao = texto.trim();
+      return;
+    }
+    final Rascunho rascunho;
+    try {
+      rascunho = await _sessao.nucleo.interpretar(_sessao.espaco, texto);
+    } on Falha {
+      _lido = texto;
+      _descricao = texto.trim();
+      return;
+    }
+    if (!mounted || _linha.text != texto) return;
+    setState(() {
+      _lido = texto;
+      _descricao = rascunho.descricao;
+      final valor = rascunho.valor;
+      if (valor != null) {
+        _centavos = valor.abs();
+        _tipo = valor > 0 ? .receita : .despesa;
+        _aviso = null;
+      }
+      if (rascunho.conta != null && !_contaEscolhida) _conta = rascunho.conta;
+      if (!_categoriaEscolhida) {
+        final sugerida = _sessao.categoria(rascunho.categoria);
+        if (sugerida != null && sugerida.dados.natureza == _natureza) {
+          _categoria = sugerida.id;
+        } else if (valor != null) {
+          _categoria = null;
+        }
+      }
+    });
+  }
+
+  Future<void> _escolherData() async {
+    final hoje = _sessao.agora();
+    final escolhido = await showDatePicker(
+      context: context,
+      initialDate: deIso(_data),
+      firstDate: DateTime(hoje.year - 10),
+      lastDate: DateTime(hoje.year + 2, 12, 31),
+    );
+    if (escolhido != null) setState(() => _data = paraIso(escolhido));
+  }
+
+  Future<void> _salvar() async {
+    if (_ocupado) return;
+    await _lerLinha();
+    if (!mounted) return;
+    final conta = _conta;
+    final destino = _destino;
+    final falta = _centavos == 0
+        ? 'Digite o valor.'
+        : conta == null
+        ? 'Escolha a conta.'
+        : _tipo == .transferencia && destino == null
+        ? 'Escolha a conta de destino.'
+        : null;
+    if (falta != null || conta == null) {
+      setState(() => _aviso = falta);
+      return;
+    }
+    setState(() => _ocupado = true);
+    try {
+      final id = widget.movimento?.id;
+      final Movimento salvo;
+      if (_tipo == .transferencia) {
+        salvo = await _sessao.nucleo.salvarTransferencia(
+          _sessao.espaco,
+          id,
+          DadosDaTransferencia(
+            origem: conta,
+            destino: destino!,
+            valor: _centavos,
+            data: _data,
+            descricao: _descricao,
+          ),
+        );
+      } else {
+        salvo = await _sessao.nucleo.salvarLancamento(
+          _sessao.espaco,
+          id,
+          DadosDoLancamento(
+            conta: conta,
+            categoria: _categoria,
+            valor: _tipo == .receita ? _centavos : -_centavos,
+            data: _data,
+            descricao: _descricao,
+          ),
+        );
+      }
+      await _sessao.recarregar();
+      if (!mounted) return;
+      Navigator.pop(context, (
+        _alterando ? Feito.alterado : Feito.criado,
+        salvo,
+      ));
+    } on Object catch (erro) {
+      if (!mounted) return;
+      setState(() {
+        _ocupado = false;
+        _aviso = textoDaFalha(erro);
+      });
+    }
+  }
+
+  Future<void> _excluir() async {
+    final movimento = widget.movimento;
+    if (movimento == null || _ocupado) return;
+    setState(() => _ocupado = true);
+    try {
+      await _sessao.nucleo.excluir(_registroDe(movimento), movimento.id);
+      await _sessao.recarregar();
+      if (!mounted) return;
+      Navigator.pop(context, (Feito.excluido, movimento));
+    } on Object catch (erro) {
+      if (!mounted) return;
+      setState(() {
+        _ocupado = false;
+        _aviso = textoDaFalha(erro);
+      });
+    }
+  }
+
+  /// As categorias oferecidas de pronto: as mais usadas e, para completar, as primeiras da lista.
+  List<Categoria> _sugeridas() {
+    final emUso = _sessao.categoriasEmUso
+        .where((c) => c.dados.natureza == _natureza)
+        .toList();
+    final habitos = _natureza == .receita
+        ? _habitos?.receitas
+        : _habitos?.despesas;
+    final ids = <String>{
+      ?_categoria,
+      ...?habitos,
+      ...emUso.where((c) => c.dados.pai == null).map((c) => c.id),
+    };
+    return [for (final id in ids) ?emUso.where((c) => c.id == id).firstOrNull]
+        .take(6)
+        .toList();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tema = Theme.of(context);
+    final aparencia = Aparencia.de(context);
+    final transferencia = _tipo == .transferencia;
+    final tecladoDoSistema = MediaQuery.viewInsetsOf(context).bottom > 0;
+    // no computador a linha recebe o foco: quem tem teclado escreve tudo de uma vez
+    final noBolso =
+        defaultTargetPlatform == TargetPlatform.android ||
+        defaultTargetPlatform == TargetPlatform.iOS;
+    final ontem = paraIso(_sessao.agora().subtract(const Duration(days: 1)));
+    final corDoValor = switch (_tipo) {
+      _Tipo.despesa => aparencia.saida,
+      _Tipo.receita => aparencia.entrada,
+      _Tipo.transferencia => tema.colorScheme.onSurface,
+    };
+
+    Widget titulo(String texto) => Padding(
+      padding: const .only(top: 12, bottom: 4),
+      child: Text(
+        texto,
+        style: tema.textTheme.labelLarge?.copyWith(
+          color: tema.colorScheme.onSurfaceVariant,
+        ),
+      ),
+    );
+
+    // as fichas ficam numa linha so', que rola de lado: com o teclado embaixo, a tela cabe sem rolar
+    Widget fila(List<Widget> fichas) => SizedBox(
+      height: 44,
+      child: ListView.separated(
+        scrollDirection: .horizontal,
+        itemCount: fichas.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 8),
+        itemBuilder: (_, i) => Center(child: fichas[i]),
+      ),
+    );
+
+    Widget contas(
+      String? escolhida,
+      ValueChanged<String> aoEscolher, {
+      String? menos,
+      required String chave,
+    }) {
+      return fila([
+        for (final conta in _sessao.contasEmUso)
+          if (conta.id != menos)
+            ChoiceChip(
+              key: Key('${chave}_${conta.dados.nome}'),
+              avatar: Icon(
+                iconeDoSimbolo(conta.dados.icone),
+                size: 18,
+                color: corDoSimbolo(conta.dados.cor, tema.brightness),
+              ),
+              showCheckmark: false,
+              label: Text(conta.dados.nome),
+              selected: conta.id == escolhida,
+              onSelected: (_) => aoEscolher(conta.id),
+            ),
+      ]);
+    }
+
+    return Scaffold(
+      appBar: AppBar(
+        leading: IconButton(
+          tooltip: 'Fechar',
+          icon: const Icon(Icons.close),
+          onPressed: () => Navigator.pop(context),
+        ),
+        title: Text(_alterando ? 'Alterar' : 'Lançar'),
+        actions: [
+          if (_alterando)
+            IconButton(
+              key: const Key('excluir'),
+              tooltip: 'Excluir',
+              icon: const Icon(Icons.delete_outline),
+              onPressed: _ocupado ? null : _excluir,
+            ),
+        ],
+      ),
+      body: SafeArea(
+        child: Coluna(
+          child: Column(
+            children: [
+              Expanded(
+                child: ListView(
+                  padding: const .fromLTRB(20, 4, 20, 12),
+                  children: [
+                    SegmentedButton<_Tipo>(
+                      showSelectedIcon: false,
+                      segments: const [
+                        ButtonSegment(value: .despesa, label: Text('Despesa')),
+                        ButtonSegment(value: .receita, label: Text('Receita')),
+                        ButtonSegment(
+                          value: .transferencia,
+                          label: Text('Transferir'),
+                        ),
+                      ],
+                      selected: {_tipo},
+                      // um lancamento nao vira transferencia (nem o contrario): sao registros diferentes
+                      onSelectionChanged: (escolha) {
+                        final novo = escolha.first;
+                        if (_alterando &&
+                            (novo == .transferencia) != transferencia) {
+                          return;
+                        }
+                        _mudarTipo(novo);
+                      },
+                    ),
+                    const SizedBox(height: 16),
+                    Center(
+                      child: FittedBox(
+                        child: Text(
+                          dinheiro(_tipo == .despesa ? -_centavos : _centavos),
+                          key: const Key('valor'),
+                          style: tema.textTheme.displaySmall?.copyWith(
+                            color: corDoValor,
+                            fontFeatures: algarismosDeTabela,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      key: const Key('linha'),
+                      controller: _linha,
+                      focusNode: _focoDaLinha,
+                      autofocus: !noBolso,
+                      textCapitalization: .sentences,
+                      textInputAction: .done,
+                      maxLength: 200,
+                      decoration: InputDecoration(
+                        counterText: '',
+                        labelText: 'Descrição',
+                        hintText: transferencia
+                            ? 'Ex.: saque'
+                            : 'Ex.: mercado 84,90 carteira',
+                        helperText: transferencia || _alterando ? null : 'Dá para escrever tudo numa linha: o que foi, o valor e a conta.',
+                        helperMaxLines: 2,
+                      ),
+                      onChanged: _aoEscrever,
+                      onSubmitted: (_) => _salvar(),
+                    ),
+                    titulo(transferencia ? 'Sai de' : 'Conta'),
+                    contas(_conta, chave: 'conta', (id) {
+                      setState(() {
+                        _conta = id;
+                        _contaEscolhida = true;
+                        if (_destino == id) _destino = null;
+                        _aviso = null;
+                      });
+                    }),
+                    if (transferencia) ...[
+                      titulo('Entra em'),
+                      contas(_destino, chave: 'destino', menos: _conta, (id) {
+                        setState(() {
+                          _destino = id;
+                          _aviso = null;
+                        });
+                      }),
+                    ] else ...[
+                      titulo('Categoria'),
+                      fila([
+                        ActionChip(
+                          key: const Key('outra_categoria'),
+                          avatar: const Icon(Icons.list, size: 18),
+                          label: const Text('Todas'),
+                          onPressed: () async {
+                            final id = await escolherCategoria(
+                              context,
+                              _sessao,
+                              natureza: _natureza,
+                            );
+                            if (id == null || !mounted) return;
+                            setState(() {
+                              _categoria = id;
+                              _categoriaEscolhida = true;
+                            });
+                          },
+                        ),
+                        for (final categoria in _sugeridas())
+                          ChoiceChip(
+                            key: Key('categoria_${categoria.dados.nome}'),
+                            showCheckmark: false,
+                            avatar: Icon(
+                              iconeDoSimbolo(categoria.dados.icone),
+                              size: 18,
+                              color: corDoSimbolo(
+                                categoria.dados.cor,
+                                tema.brightness,
+                              ),
+                            ),
+                            label: Text(categoria.dados.nome),
+                            selected: categoria.id == _categoria,
+                            onSelected: (marcou) => setState(() {
+                              _categoria = marcou ? categoria.id : null;
+                              _categoriaEscolhida = true;
+                            }),
+                          ),
+                      ]),
+                    ],
+                    titulo('Dia'),
+                    fila([
+                      ChoiceChip(
+                        showCheckmark: false,
+                        label: const Text('Hoje'),
+                        selected: _data == _sessao.hoje,
+                        onSelected: (_) => setState(() => _data = _sessao.hoje),
+                      ),
+                      ChoiceChip(
+                        showCheckmark: false,
+                        label: const Text('Ontem'),
+                        selected: _data == ontem,
+                        onSelected: (_) => setState(() => _data = ontem),
+                      ),
+                      ChoiceChip(
+                        key: const Key('outro_dia'),
+                        showCheckmark: false,
+                        avatar: const Icon(Icons.event_outlined, size: 18),
+                        label: Text(
+                          _data == _sessao.hoje || _data == ontem
+                              ? 'Outro dia'
+                              : diaCurto(_data, _sessao.agora()),
+                        ),
+                        selected: _data != _sessao.hoje && _data != ontem,
+                        onSelected: (_) => _escolherData(),
+                      ),
+                    ]),
+                  ],
+                ),
+              ),
+              if (_aviso != null)
+                Padding(
+                  padding: const .symmetric(horizontal: 20, vertical: 4),
+                  child: Text(
+                    _aviso!,
+                    key: const Key('aviso_do_lancar'),
+                    style: tema.textTheme.bodyMedium?.copyWith(
+                      color: tema.colorScheme.error,
+                    ),
+                  ),
+                ),
+              if (!tecladoDoSistema)
+                Padding(
+                  padding: const .symmetric(horizontal: 16),
+                  child: TecladoNumerico(
+                    aoDigitar: _digito,
+                    aoApagar: _apagar,
+                    aoConfirmar: _salvar,
+                    comFoco: noBolso,
+                    ligado: !_ocupado,
+                  ),
+                ),
+              Padding(
+                padding: const .fromLTRB(20, 8, 20, 12),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    key: const Key('salvar'),
+                    onPressed: _ocupado ? null : _salvar,
+                    child: Text(_alterando ? 'Salvar alteração' : 'Salvar'),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

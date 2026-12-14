@@ -1,0 +1,100 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+/// Como o aplicativo escreve dinheiro e dia. O valor chega do nucleo em centavos inteiros e o dia em `AAAA-MM-DD`;
+/// aqui so' se escreve, nada e' calculado.
+library;
+
+/// `1.234,56`, `-84,90`, `0,05`.
+String numero(int centavos) {
+  final total = centavos.abs();
+  final inteiro = (total ~/ 100).toString();
+  final texto = StringBuffer(centavos < 0 ? '-' : '');
+  for (var i = 0; i < inteiro.length; i++) {
+    if (i > 0 && (inteiro.length - i) % 3 == 0) texto.write('.');
+    texto.write(inteiro[i]);
+  }
+  texto.write(',');
+  texto.write((total % 100).toString().padLeft(2, '0'));
+  return texto.toString();
+}
+
+/// `R$ 1.234,56`, `-R$ 84,90`; com [comMais], `+R$ 50,00`. O espaco depois do simbolo nao quebra a linha.
+String dinheiro(int centavos, {bool comMais = false}) {
+  final sinal = centavos < 0 ? '-' : (comMais && centavos > 0 ? '+' : '');
+  return '${sinal}R\$ ${numero(centavos.abs())}';
+}
+
+/// O que aparece no lugar de um valor quando quem usa pediu para ocultar.
+const String valorOculto = 'R\$ •••••';
+
+String _dois(int n) => n.toString().padLeft(2, '0');
+
+/// O dia como o nucleo recebe: `AAAA-MM-DD`.
+String paraIso(DateTime dia) =>
+    '${dia.year.toString().padLeft(4, '0')}-${_dois(dia.month)}-${_dois(dia.day)}';
+
+/// O dia que o nucleo devolveu.
+DateTime deIso(String texto) => DateTime(
+  int.parse(texto.substring(0, 4)),
+  int.parse(texto.substring(5, 7)),
+  int.parse(texto.substring(8, 10)),
+);
+
+const List<String> _meses = [
+  'janeiro',
+  'fevereiro',
+  'março',
+  'abril',
+  'maio',
+  'junho',
+  'julho',
+  'agosto',
+  'setembro',
+  'outubro',
+  'novembro',
+  'dezembro',
+];
+
+const List<String> _diasDaSemana = [
+  'segunda',
+  'terça',
+  'quarta',
+  'quinta',
+  'sexta',
+  'sábado',
+  'domingo',
+];
+
+/// `dezembro de 2026`.
+String mesPorExtenso(DateTime dia) => '${_meses[dia.month - 1]} de ${dia.year}';
+
+/// O titulo do dia na lista: `Hoje`, `Ontem`, `sábado, 6 de dezembro`; com o ano se nao for o de hoje.
+String diaDaLista(String dataIso, DateTime hoje) {
+  final dia = deIso(dataIso);
+  final distancia = DateTime(
+    hoje.year,
+    hoje.month,
+    hoje.day,
+  ).difference(dia).inDays;
+  if (distancia == 0) return 'Hoje';
+  if (distancia == 1) return 'Ontem';
+  if (distancia == -1) return 'Amanhã';
+  final base =
+      '${_diasDaSemana[dia.weekday - 1]}, ${dia.day} de ${_meses[dia.month - 1]}';
+  return dia.year == hoje.year ? base : '$base de ${dia.year}';
+}
+
+/// `Hoje`, `Ontem` ou `06/12/2026`.
+String diaCurto(String dataIso, DateTime hoje) {
+  final dia = deIso(dataIso);
+  final distancia = DateTime(
+    hoje.year,
+    hoje.month,
+    hoje.day,
+  ).difference(dia).inDays;
+  if (distancia == 0) return 'Hoje';
+  if (distancia == 1) return 'Ontem';
+  return '${_dois(dia.day)}/${_dois(dia.month)}/${dia.year}';
+}
