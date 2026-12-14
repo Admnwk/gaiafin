@@ -196,6 +196,7 @@ void main() {
 
     await conferirFrase(tester);
     expect(banca.sessao.fase, Fase.aberta);
+    expect(find.byKey(const Key('faixa_da_frase')), findsNothing);
     expect(find.textContaining('Nenhum lançamento ainda'), findsOneWidget);
     expect(textoDe(tester, 'saldo'), dinheiro(0));
     expect(banca.sessao.contas.map((c) => c.dados.nome), ['Carteira']);
@@ -354,6 +355,16 @@ void main() {
     await tester.pumpAndSettle();
     expect(banca.nucleo.lancados.single.valor, -25000);
     expect(find.text('lanche'), findsOneWidget);
+
+    // o aviso com o desfazer some sozinho: nao fica na frente da lista para sempre
+    await tocar(tester, find.byKey(const Key('lancar')));
+    await digitar(tester, '100');
+    await tocar(tester, find.byKey(const Key('salvar')));
+    expect(find.text('Desfazer'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 7));
+    await tester.pumpAndSettle();
+    expect(find.text('Desfazer'), findsNothing);
+    expect(banca.nucleo.lancados, hasLength(2));
   });
 
   testWidgets('transferencia sai de uma conta e entra na outra', (
@@ -433,6 +444,8 @@ void main() {
     await tester.pump(const Duration(seconds: 29));
     await tester.pumpAndSettle();
     expect(find.textContaining('Muitas tentativas'), findsNothing);
+    // e o aviso do erro de antes nao volta: a tela fica limpa para a tentativa nova
+    expect(textoDe(tester, 'aviso_do_bloqueio'), isEmpty);
 
     await digitar(tester, pin);
     expect(banca.sessao.fase, Fase.aberta);
@@ -743,6 +756,32 @@ void main() {
     expect(banca.nucleo.segredo, '975310');
     expect(find.text('PIN trocado.'), findsOneWidget);
   });
+
+  testWidgets(
+    'quem saiu antes de conferir a frase fica lembrado ate conferir',
+    (tester) async {
+      final banca = await montar(tester, comBanco: true);
+      await digitar(tester, pin);
+      expect(find.byKey(const Key('faixa_da_frase')), findsOneWidget);
+
+      await tocar(tester, find.byKey(const Key('anotar_a_frase')));
+      await tester.enterText(find.byKey(const Key('segredo_atual')), pin);
+      await tocar(tester, find.byKey(const Key('confirmar_segredo')));
+      // a frase que estava valendo nunca foi vista: o aplicativo gera outra
+      expect(banca.nucleo.frase, isNot(fraseDeMentira));
+      final nova = banca.nucleo.frase.split(' ');
+      await tocar(tester, find.text('Anotei as 24 palavras'));
+      for (var n = 1; n <= nova.length; n++) {
+        if (find.text('Palavra $n').evaluate().isEmpty) continue;
+        await tocar(tester, find.byKey(Key('opcao_${n}_${nova[n - 1]}')));
+      }
+      await tocar(tester, find.text('Conferir'));
+
+      expect(banca.preferencias.fraseConferida, isTrue);
+      expect(banca.armazem.valores, containsPair('frase_conferida', true));
+      expect(find.byKey(const Key('faixa_da_frase')), findsNothing);
+    },
+  );
 
   testWidgets('frase nova: pede o PIN, mostra e confere', (tester) async {
     final banca = await montar(tester, comBanco: true);

@@ -20,10 +20,21 @@ import 'sessao.dart';
 String nomeDaBiblioteca() =>
     Platform.isWindows ? 'fin_ffi.dll' : 'libfin_ffi.so';
 
+/// Onde os dados moram. No computador, a variavel de ambiente `GAIAFIN_PASTA` escolhe outra pasta (um pen drive,
+/// uma pasta de teste); sem ela, e no telefone, vale a pasta que o sistema reserva ao aplicativo.
+Future<String> pastaDosDados() async {
+  final escolhida = Platform.environment['GAIAFIN_PASTA'] ?? '';
+  if (escolhida.isEmpty || Platform.isAndroid || Platform.isIOS) {
+    return (await getApplicationSupportDirectory()).path;
+  }
+  await Directory(escolhida).create(recursive: true);
+  return escolhida;
+}
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await RustLib.init(externalLibrary: ExternalLibrary.open(nomeDaBiblioteca()));
-  final pasta = (await getApplicationSupportDirectory()).path;
+  final pasta = await pastaDosDados();
   final temporaria = (await getTemporaryDirectory()).path;
   final preferencias = Preferencias(
     ArquivoDePreferencias('$pasta${Platform.pathSeparator}preferencias.json'),

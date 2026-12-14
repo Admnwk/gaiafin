@@ -53,6 +53,7 @@ class Preferencias extends ChangeNotifier {
   Identidade _identidade = Identidade.folha;
   bool _ocultarValores = false;
   bool _biometria = false;
+  bool _fraseConferida = false;
 
   ThemeMode get modo => _modo;
   Identidade get identidade => _identidade;
@@ -63,6 +64,9 @@ class Preferencias extends ChangeNotifier {
   /// Quem usa ligou a abertura por biometria.
   bool get biometria => _biometria;
 
+  /// Quem usa ja' mostrou que anotou a frase de recuperacao que esta' valendo.
+  bool get fraseConferida => _fraseConferida;
+
   Future<void> carregar() async {
     final v = await _armazem.ler();
     _modo = ThemeMode.values.firstWhere(
@@ -72,6 +76,7 @@ class Preferencias extends ChangeNotifier {
     _identidade = Identidade.doNome(v['identidade'] as String?);
     _ocultarValores = v['ocultar_valores'] == true;
     _biometria = v['biometria'] == true;
+    _fraseConferida = v['frase_conferida'] == true;
     notifyListeners();
   }
 
@@ -83,6 +88,7 @@ class Preferencias extends ChangeNotifier {
       'identidade': _identidade.name,
       'ocultar_valores': _ocultarValores,
       'biometria': _biometria,
+      'frase_conferida': _fraseConferida,
     });
   }
 
@@ -94,4 +100,7 @@ class Preferencias extends ChangeNotifier {
   Future<void> ocultar(bool ocultar) => _mudar(() => _ocultarValores = ocultar);
 
   Future<void> usarBiometria(bool usar) => _mudar(() => _biometria = usar);
+
+  Future<void> marcarFrase({required bool conferida}) =>
+      _mudar(() => _fraseConferida = conferida);
 }

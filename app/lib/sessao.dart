@@ -120,6 +120,7 @@ class Sessao extends ChangeNotifier {
   /// Devolve a frase de recuperacao. A fase so' muda em [concluirPrimeiraVez], depois de a frase ser mostrada.
   Future<String> criar(String segredo, TipoDeSegredo tipo) async {
     final frase = await nucleo.criarGuarda(segredo, tipo);
+    await preferencias.marcarFrase(conferida: false);
     await _garantirEspaco();
     return frase;
   }
@@ -179,6 +180,7 @@ class Sessao extends ChangeNotifier {
     TipoDeSegredo tipo,
   ) async {
     await nucleo.recuperarComFrase(frase, segredo, tipo);
+    await preferencias.marcarFrase(conferida: true);
     await _abrirListas(demonstracao: false);
   }
 
@@ -215,6 +217,13 @@ class Sessao extends ChangeNotifier {
       await _lerGuarda();
       notifyListeners();
     }
+  }
+
+  /// Gera uma frase de recuperacao nova. A antiga deixa de valer na hora, e a nova fica por conferir.
+  Future<String> novaFrase(String segredo) async {
+    final frase = await nucleo.novaFrase(segredo);
+    await preferencias.marcarFrase(conferida: false);
+    return frase;
   }
 
   /// Liga a biometria: entrega a chave do banco aberto ao cofre do aparelho.

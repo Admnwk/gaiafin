@@ -223,7 +223,7 @@ class _EstadoDoInicio extends State<TelaInicio> {
           controller: _busca,
           textInputAction: .search,
           decoration: InputDecoration(
-            hintText: 'Buscar por descrição, categoria ou conta',
+            hintText: 'Buscar lançamento',
             prefixIcon: const Icon(Icons.search),
             suffixIcon: _busca.text.isEmpty
                 ? null
@@ -317,6 +317,7 @@ class _EstadoDoInicio extends State<TelaInicio> {
       padding: const .only(right: 8),
       child: FilterChip(
         key: Key('filtro_${valor.name}'),
+        showCheckmark: false,
         label: Text(nome),
         selected: _sentido == valor,
         onSelected: (marcou) =>

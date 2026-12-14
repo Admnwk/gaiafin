@@ -221,6 +221,9 @@ ThemeData temaDe(Identidade identidade, Brightness brilho) {
         onSecondaryContainer: p.sobreRecipiente,
         tertiary: p.destaque,
         onTertiary: p.sobreDestaque,
+        // sem isto o recipiente terciario sai da semente, numa cor de fora da paleta
+        tertiaryContainer: p.recipiente,
+        onTertiaryContainer: p.sobreRecipiente,
         surface: p.fundo,
         onSurface: p.texto,
         onSurfaceVariant: p.textoSuave,

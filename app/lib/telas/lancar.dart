@@ -71,6 +71,8 @@ void avisarMovimento(
       SnackBar(
         content: Text(texto),
         duration: const Duration(seconds: 6),
+        // aviso com acao, por padrao, fica ate' alguem fechar: este some sozinho
+        persist: false,
         action: desfazer == null
             ? null
             : SnackBarAction(
@@ -372,12 +374,23 @@ class _EstadoDeLancar extends State<TelaLancar> {
     };
 
     Widget titulo(String texto) => Padding(
-      padding: const .only(top: 16, bottom: 6),
+      padding: const .only(top: 12, bottom: 4),
       child: Text(
         texto,
         style: tema.textTheme.labelLarge?.copyWith(
           color: tema.colorScheme.onSurfaceVariant,
         ),
+      ),
+    );
+
+    // as fichas ficam numa linha so', que rola de lado: com o teclado embaixo, a tela cabe sem rolar
+    Widget fila(List<Widget> fichas) => SizedBox(
+      height: 44,
+      child: ListView.separated(
+        scrollDirection: .horizontal,
+        itemCount: fichas.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 8),
+        itemBuilder: (_, i) => Center(child: fichas[i]),
       ),
     );
 
@@ -387,25 +400,22 @@ class _EstadoDeLancar extends State<TelaLancar> {
       String? menos,
       required String chave,
     }) {
-      return Wrap(
-        spacing: 8,
-        children: [
-          for (final conta in _sessao.contasEmUso)
-            if (conta.id != menos)
-              ChoiceChip(
-                key: Key('${chave}_${conta.dados.nome}'),
-                avatar: Icon(
-                  iconeDoSimbolo(conta.dados.icone),
-                  size: 18,
-                  color: corDoSimbolo(conta.dados.cor, tema.brightness),
-                ),
-                showCheckmark: false,
-                label: Text(conta.dados.nome),
-                selected: conta.id == escolhida,
-                onSelected: (_) => aoEscolher(conta.id),
+      return fila([
+        for (final conta in _sessao.contasEmUso)
+          if (conta.id != menos)
+            ChoiceChip(
+              key: Key('${chave}_${conta.dados.nome}'),
+              avatar: Icon(
+                iconeDoSimbolo(conta.dados.icone),
+                size: 18,
+                color: corDoSimbolo(conta.dados.cor, tema.brightness),
               ),
-        ],
-      );
+              showCheckmark: false,
+              label: Text(conta.dados.nome),
+              selected: conta.id == escolhida,
+              onSelected: (_) => aoEscolher(conta.id),
+            ),
+      ]);
     }
 
     return Scaffold(
@@ -508,79 +518,72 @@ class _EstadoDeLancar extends State<TelaLancar> {
                       }),
                     ] else ...[
                       titulo('Categoria'),
-                      Wrap(
-                        spacing: 8,
-                        children: [
-                          for (final categoria in _sugeridas())
-                            ChoiceChip(
-                              key: Key('categoria_${categoria.dados.nome}'),
-                              showCheckmark: false,
-                              avatar: Icon(
-                                iconeDoSimbolo(categoria.dados.icone),
-                                size: 18,
-                                color: corDoSimbolo(
-                                  categoria.dados.cor,
-                                  tema.brightness,
-                                ),
+                      fila([
+                        ActionChip(
+                          key: const Key('outra_categoria'),
+                          avatar: const Icon(Icons.list, size: 18),
+                          label: const Text('Todas'),
+                          onPressed: () async {
+                            final id = await escolherCategoria(
+                              context,
+                              _sessao,
+                              natureza: _natureza,
+                            );
+                            if (id == null || !mounted) return;
+                            setState(() {
+                              _categoria = id;
+                              _categoriaEscolhida = true;
+                            });
+                          },
+                        ),
+                        for (final categoria in _sugeridas())
+                          ChoiceChip(
+                            key: Key('categoria_${categoria.dados.nome}'),
+                            showCheckmark: false,
+                            avatar: Icon(
+                              iconeDoSimbolo(categoria.dados.icone),
+                              size: 18,
+                              color: corDoSimbolo(
+                                categoria.dados.cor,
+                                tema.brightness,
                               ),
-                              label: Text(categoria.dados.nome),
-                              selected: categoria.id == _categoria,
-                              onSelected: (marcou) => setState(() {
-                                _categoria = marcou ? categoria.id : null;
-                                _categoriaEscolhida = true;
-                              }),
                             ),
-                          ActionChip(
-                            key: const Key('outra_categoria'),
-                            avatar: const Icon(Icons.more_horiz, size: 18),
-                            label: const Text('Outra'),
-                            onPressed: () async {
-                              final id = await escolherCategoria(
-                                context,
-                                _sessao,
-                                natureza: _natureza,
-                              );
-                              if (id == null || !mounted) return;
-                              setState(() {
-                                _categoria = id;
-                                _categoriaEscolhida = true;
-                              });
-                            },
+                            label: Text(categoria.dados.nome),
+                            selected: categoria.id == _categoria,
+                            onSelected: (marcou) => setState(() {
+                              _categoria = marcou ? categoria.id : null;
+                              _categoriaEscolhida = true;
+                            }),
                           ),
-                        ],
-                      ),
+                      ]),
                     ],
                     titulo('Dia'),
-                    Wrap(
-                      spacing: 8,
-                      children: [
-                        ChoiceChip(
-                          showCheckmark: false,
-                          label: const Text('Hoje'),
-                          selected: _data == _sessao.hoje,
-                          onSelected: (_) =>
-                              setState(() => _data = _sessao.hoje),
+                    fila([
+                      ChoiceChip(
+                        showCheckmark: false,
+                        label: const Text('Hoje'),
+                        selected: _data == _sessao.hoje,
+                        onSelected: (_) => setState(() => _data = _sessao.hoje),
+                      ),
+                      ChoiceChip(
+                        showCheckmark: false,
+                        label: const Text('Ontem'),
+                        selected: _data == ontem,
+                        onSelected: (_) => setState(() => _data = ontem),
+                      ),
+                      ChoiceChip(
+                        key: const Key('outro_dia'),
+                        showCheckmark: false,
+                        avatar: const Icon(Icons.event_outlined, size: 18),
+                        label: Text(
+                          _data == _sessao.hoje || _data == ontem
+                              ? 'Outro dia'
+                              : diaCurto(_data, _sessao.agora()),
                         ),
-                        ChoiceChip(
-                          showCheckmark: false,
-                          label: const Text('Ontem'),
-                          selected: _data == ontem,
-                          onSelected: (_) => setState(() => _data = ontem),
-                        ),
-                        ChoiceChip(
-                          key: const Key('outro_dia'),
-                          showCheckmark: false,
-                          avatar: const Icon(Icons.event_outlined, size: 18),
-                          label: Text(
-                            _data == _sessao.hoje || _data == ontem
-                                ? 'Outro dia'
-                                : diaCurto(_data, _sessao.agora()),
-                          ),
-                          selected: _data != _sessao.hoje && _data != ontem,
-                          onSelected: (_) => _escolherData(),
-                        ),
-                      ],
-                    ),
+                        selected: _data != _sessao.hoje && _data != ontem,
+                        onSelected: (_) => _escolherData(),
+                      ),
+                    ]),
                   ],
                 ),
               ),

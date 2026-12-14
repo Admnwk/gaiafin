@@ -45,6 +45,8 @@ class _EstadoDaPrimeiraVez extends State<PrimeiraVez> {
   }
 
   Future<void> _conferida() async {
+    await _sessao.preferencias.marcarFrase(conferida: true);
+    if (!mounted) return;
     if (_sessao.biometriaDisponivel) {
       setState(() => _passo = .biometria);
     } else {

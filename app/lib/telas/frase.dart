@@ -21,43 +21,56 @@ class MostrarFrase extends StatelessWidget {
     final tema = Theme.of(context);
     final palavras = frase.split(' ');
     return Coluna(
-      child: ListView(
-        padding: const .fromLTRB(24, 8, 24, 24),
+      child: Column(
         children: [
-          Text(
-            'Anote a frase de recuperação',
-            style: tema.textTheme.headlineSmall,
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'Se você esquecer o PIN, só estas ${palavras.length} palavras, nesta ordem, abrem os seus dados. '
-            'Anote no papel e guarde longe do aparelho. Ninguém mais tem essa frase.',
-            style: tema.textTheme.bodyMedium?.copyWith(
-              color: tema.colorScheme.onSurfaceVariant,
+          Expanded(
+            child: ListView(
+              padding: const .fromLTRB(24, 8, 24, 16),
+              children: [
+                Text(
+                  'Anote a frase de recuperação',
+                  style: tema.textTheme.headlineSmall,
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Se você esquecer o PIN, só estas ${palavras.length} palavras, nesta ordem, abrem os seus dados. '
+                  'Anote no papel e guarde longe do aparelho. Ninguém mais tem essa frase.',
+                  style: tema.textTheme.bodyMedium?.copyWith(
+                    color: tema.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 20),
+                LayoutBuilder(
+                  builder: (context, espaco) {
+                    final colunas = espaco.maxWidth >= 480 ? 3 : 2;
+                    final largura =
+                        (espaco.maxWidth - (colunas - 1) * 8) / colunas;
+                    return Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final (i, palavra) in palavras.indexed)
+                          SizedBox(
+                            width: largura,
+                            child: _Palavra(numero: i + 1, palavra: palavra),
+                          ),
+                      ],
+                    );
+                  },
+                ),
+              ],
             ),
           ),
-          const SizedBox(height: 20),
-          LayoutBuilder(
-            builder: (context, espaco) {
-              final colunas = espaco.maxWidth >= 480 ? 3 : 2;
-              final largura = (espaco.maxWidth - (colunas - 1) * 8) / colunas;
-              return Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final (i, palavra) in palavras.indexed)
-                    SizedBox(
-                      width: largura,
-                      child: _Palavra(numero: i + 1, palavra: palavra),
-                    ),
-                ],
-              );
-            },
-          ),
-          const SizedBox(height: 24),
-          FilledButton(
-            onPressed: aoAnotar,
-            child: Text('Anotei as ${palavras.length} palavras'),
+          // fora da lista: o botao fica a' vista sem precisar rolar
+          Padding(
+            padding: const .fromLTRB(24, 8, 24, 16),
+            child: SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                onPressed: aoAnotar,
+                child: Text('Anotei as ${palavras.length} palavras'),
+              ),
+            ),
           ),
         ],
       ),
@@ -173,57 +186,78 @@ class _EstadoDeConferirFrase extends State<ConferirFrase> {
   Widget build(BuildContext context) {
     final tema = Theme.of(context);
     return Coluna(
-      child: ListView(
-        padding: const .fromLTRB(24, 8, 24, 24),
+      child: Column(
         children: [
-          Text('Confira a anotação', style: tema.textTheme.headlineSmall),
-          const SizedBox(height: 8),
-          Text(
-            'Escolha a palavra de cada posição, como está no seu papel.',
-            style: tema.textTheme.bodyMedium?.copyWith(
-              color: tema.colorScheme.onSurfaceVariant,
-            ),
-          ),
-          for (final (i, posicao) in _posicoes.indexed) ...[
-            const SizedBox(height: 20),
-            Text('Palavra ${posicao + 1}', style: tema.textTheme.titleMedium),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 4,
+          Expanded(
+            child: ListView(
+              padding: const .fromLTRB(24, 8, 24, 16),
               children: [
-                for (final opcao in _opcoes[i])
-                  ChoiceChip(
-                    key: Key('opcao_${posicao + 1}_$opcao'),
-                    label: Text(opcao),
-                    selected: _escolhas[posicao] == opcao,
-                    onSelected: (_) => setState(() {
-                      _escolhas[posicao] = opcao;
-                      _errou = false;
-                    }),
+                Text('Confira a anotação', style: tema.textTheme.headlineSmall),
+                const SizedBox(height: 8),
+                Text(
+                  'Escolha a palavra de cada posição, como está no seu papel.',
+                  style: tema.textTheme.bodyMedium?.copyWith(
+                    color: tema.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                for (final (i, posicao) in _posicoes.indexed) ...[
+                  const SizedBox(height: 20),
+                  Text(
+                    'Palavra ${posicao + 1}',
+                    style: tema.textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    children: [
+                      for (final opcao in _opcoes[i])
+                        ChoiceChip(
+                          key: Key('opcao_${posicao + 1}_$opcao'),
+                          // sem o visto: marcar nao muda o tamanho da ficha nem empurra as vizinhas
+                          showCheckmark: false,
+                          label: Text(opcao),
+                          selected: _escolhas[posicao] == opcao,
+                          onSelected: (_) => setState(() {
+                            _escolhas[posicao] = opcao;
+                            _errou = false;
+                          }),
+                        ),
+                    ],
+                  ),
+                ],
+                const SizedBox(height: 20),
+                if (_errou)
+                  Padding(
+                    padding: const .only(bottom: 12),
+                    child: Text(
+                      'Alguma palavra não bate com a frase. Veja a frase de novo e confira o papel.',
+                      style: tema.textTheme.bodyMedium?.copyWith(
+                        color: tema.colorScheme.error,
+                      ),
+                    ),
                   ),
               ],
             ),
-          ],
-          const SizedBox(height: 20),
-          if (_errou)
-            Padding(
-              padding: const .only(bottom: 12),
-              child: Text(
-                'Alguma palavra não bate com a frase. Veja a frase de novo e confira o papel.',
-                style: tema.textTheme.bodyMedium?.copyWith(
-                  color: tema.colorScheme.error,
-                ),
-              ),
-            ),
-          FilledButton(
-            onPressed: _escolhas.length == _posicoes.length ? _conferir : null,
-            child: const Text('Conferir'),
           ),
-          const SizedBox(height: 4),
-          TextButton(
-            onPressed: widget.aoVerDeNovo,
-            child: const Text('Ver a frase de novo'),
+          Padding(
+            padding: const .fromLTRB(24, 8, 24, 8),
+            child: Column(
+              crossAxisAlignment: .stretch,
+              children: [
+                FilledButton(
+                  onPressed: _escolhas.length == _posicoes.length
+                      ? _conferir
+                      : null,
+                  child: const Text('Conferir'),
+                ),
+                const SizedBox(height: 4),
+                TextButton(
+                  onPressed: widget.aoVerDeNovo,
+                  child: const Text('Ver a frase de novo'),
+                ),
+              ],
+            ),
           ),
         ],
       ),

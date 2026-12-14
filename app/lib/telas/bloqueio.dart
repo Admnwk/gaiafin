@@ -59,7 +59,11 @@ class _EstadoDoBloqueio extends State<TelaBloqueio> {
     if (segundos <= 0) return;
     _relogio = Timer.periodic(const Duration(seconds: 1), (relogio) {
       if (!mounted) return relogio.cancel();
-      setState(() => _espera--);
+      setState(() {
+        _espera--;
+        // a espera acabou: o aviso do erro de antes nao volta para a tela
+        if (_espera <= 0) _erro = null;
+      });
       if (_espera <= 0) relogio.cancel();
     });
   }

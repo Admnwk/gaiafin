@@ -75,8 +75,46 @@ class _EstadoDaCasca extends State<Casca> {
                   ),
                   TextButton(
                     key: const Key('sair_da_faixa'),
+                    style: TextButton.styleFrom(
+                      foregroundColor: tema.colorScheme.onTertiaryContainer,
+                    ),
                     onPressed: _sessao.bloquear,
                     child: const Text('Sair'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        if (!_sessao.demonstracao && !_sessao.preferencias.fraseConferida)
+          Material(
+            color: tema.colorScheme.errorContainer,
+            child: Padding(
+              padding: const .fromLTRB(16, 6, 8, 6),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.key_outlined,
+                    size: 20,
+                    color: tema.colorScheme.onErrorContainer,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      'A frase de recuperação ainda não foi anotada e conferida.',
+                      key: const Key('faixa_da_frase'),
+                      style: tema.textTheme.bodyMedium?.copyWith(
+                        color: tema.colorScheme.onErrorContainer,
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    key: const Key('anotar_a_frase'),
+                    onPressed: () => Navigator.of(context).push<void>(
+                      MaterialPageRoute(
+                        builder: (_) => TelaNovaFrase(sessao: _sessao),
+                      ),
+                    ),
+                    child: const Text('Anotar'),
                   ),
                 ],
               ),

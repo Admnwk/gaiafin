@@ -126,7 +126,7 @@ class TelaAjustes extends StatelessWidget {
               leading: const Icon(Icons.key_outlined),
               title: const Text('Gerar uma frase de recuperação nova'),
               subtitle: const Text('A frase antiga deixa de valer.'),
-              onTap: () => _abrir(context, _NovaFrase(sessao: sessao)),
+              onTap: () => _abrir(context, TelaNovaFrase(sessao: sessao)),
             ),
             ListTile(
               key: const Key('bloquear'),
@@ -428,16 +428,16 @@ class _EstadoDeTrocarSegredo extends State<_TrocarSegredo> {
 }
 
 /// Gerar uma frase de recuperacao nova: o segredo, a frase na tela e a conferencia.
-class _NovaFrase extends StatefulWidget {
-  const _NovaFrase({required this.sessao});
+class TelaNovaFrase extends StatefulWidget {
+  const TelaNovaFrase({super.key, required this.sessao});
 
   final Sessao sessao;
 
   @override
-  State<_NovaFrase> createState() => _EstadoDeNovaFrase();
+  State<TelaNovaFrase> createState() => _EstadoDeNovaFrase();
 }
 
-class _EstadoDeNovaFrase extends State<_NovaFrase> {
+class _EstadoDeNovaFrase extends State<TelaNovaFrase> {
   String? _frase;
   bool _conferindo = false;
 
@@ -453,14 +453,17 @@ class _EstadoDeNovaFrase extends State<_NovaFrase> {
                 tipo: sessao.guarda?.tipo ?? .pin,
                 explicacao: 'A frase nova substitui a antiga na hora: tenha papel e caneta por perto.',
                 aoConfirmar: (segredo) async {
-                  final nova = await sessao.nucleo.novaFrase(segredo);
+                  final nova = await sessao.novaFrase(segredo);
                   if (mounted) setState(() => _frase = nova);
                 },
               )
             : _conferindo
             ? ConferirFrase(
                 frase: frase,
-                aoConferir: () => Navigator.pop(context),
+                aoConferir: () async {
+                  await sessao.preferencias.marcarFrase(conferida: true);
+                  if (context.mounted) Navigator.pop(context);
+                },
                 aoVerDeNovo: () => setState(() => _conferindo = false),
               )
             : MostrarFrase(
