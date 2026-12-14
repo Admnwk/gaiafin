@@ -12,12 +12,12 @@ use fin_tipos::Relogio;
 use rusqlite::{Connection, Transaction};
 
 /// A versao do desenho das tabelas que este programa conhece.
-pub const ESQUEMA: u32 = 2;
+pub const ESQUEMA: u32 = 3;
 
 type Passo = fn(&Transaction<'_>) -> Result<(), Erro>;
 
 /// Um passo por versao, na ordem; o tamanho da lista e' a propria versao.
-const PASSOS: [Passo; ESQUEMA as usize] = [configuracao, registros];
+const PASSOS: [Passo; ESQUEMA as usize] = [configuracao, registros, aparencia];
 
 /// Leva o arquivo ate' o desenho de tabelas deste programa.
 pub(crate) fn migrar(con: &mut Connection) -> Result<(), Erro> {
@@ -143,5 +143,22 @@ fn registros(tx: &Transaction<'_>) -> Result<(), Erro> {
         "INSERT INTO aparelho (id) VALUES (?1)",
         [aparelho.to_string()],
     )?;
+    Ok(())
+}
+
+/// Versao 3: a cor e o icone que quem usa escolhe para a conta e para a categoria. Sao simbolos (nomes curtos
+/// de minusculas sem acento, digitos e sublinhado, que as tabelas tambem conferem); quem sabe o que eles mostram
+/// e' o aplicativo. As linhas que ja' existiam ficam sem cor e sem icone.
+fn aparencia(tx: &Transaction<'_>) -> Result<(), Erro> {
+    for tabela in ["conta", "categoria"] {
+        for coluna in ["cor", "icone"] {
+            tx.execute_batch(&format!(
+                "ALTER TABLE {tabela} ADD COLUMN {coluna} TEXT CHECK (
+                    {coluna} IS NULL
+                    OR (length({coluna}) BETWEEN 1 AND 24 AND {coluna} NOT GLOB '*[^a-z0-9_]*')
+                 );"
+            ))?;
+        }
+    }
     Ok(())
 }

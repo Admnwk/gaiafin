@@ -8,20 +8,27 @@
 //!
 //! Os registros (espaco, conta, categoria, lancamento, transferencia) sao criados, alterados, excluidos e
 //! restaurados pelo [`banco::Banco`]. Toda escrita e' uma operacao anotada no registro de operacoes do aparelho;
-//! as leituras (listas, saldo, totais) so' veem os registros vivos.
+//! as leituras (listas, saldo, totais, a linha do tempo com busca) so' veem os registros vivos.
+//!
+//! A chave do banco mora na [`guarda`]: embrulhada pelo PIN ou pela senha de quem usa e pela frase de recuperacao.
 
 pub mod banco;
 mod consultas;
 pub mod diagnostico;
 mod erro;
+pub mod guarda;
 mod migracoes;
+mod movimentos;
 mod operacoes;
+mod rascunho;
 mod registros;
 mod tabelas;
 
 /// Os tipos de valor e do contrato: dinheiro, data, identificador, os registros e a operacao.
 pub use fin_tipos as tipos;
 
-pub use consultas::Totais;
+pub use consultas::{Habitos, Posicao, Totais};
 pub use erro::Erro;
+pub use movimentos::{Filtro, Movimento, Sentido, PAGINA_MAXIMA, PALAVRAS_DA_BUSCA};
+pub use rascunho::Rascunho;
 pub use tabelas::Guardado;

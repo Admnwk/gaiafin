@@ -9,7 +9,9 @@
 
 use crate::migracoes::migrar;
 use crate::Erro;
+use fin_tipos::texto::dobrar;
 use fin_tipos::{Id, Relogio};
+use rusqlite::functions::FunctionFlags;
 use rusqlite::{Connection, ErrorCode, OptionalExtension};
 use std::io::Read;
 use std::path::Path;
@@ -39,6 +41,18 @@ impl Chave {
     #[must_use]
     pub fn de_bytes(bytes: [u8; 32]) -> Self {
         Self(Zeroizing::new(bytes))
+    }
+
+    /// Os 32 bytes da chave, para a guarda embrulhar.
+    pub(crate) fn bytes(&self) -> &[u8; 32] {
+        &self.0
+    }
+
+    /// Os 32 bytes da chave, para quem vai entrega-los ao cofre do proprio aparelho (o que a biometria libera).
+    /// Fora desse uso a chave nao sai do nucleo.
+    #[must_use]
+    pub fn expor(&self) -> Zeroizing<[u8; 32]> {
+        self.0.clone()
     }
 
     /// A chave no formato que o banco le como chave pronta (sem derivacao): `x'..64 digitos..'`.
@@ -125,6 +139,16 @@ impl Banco {
         })?;
         con.pragma_update(None, "foreign_keys", true)?;
         con.pragma_update_and_check(None, "journal_mode", "WAL", |_| Ok(()))?;
+        // `dobra(texto)`: o texto em minusculas e sem acento, para a busca comparar como quem usa escreve
+        con.create_scalar_function(
+            "dobra",
+            1,
+            FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+            |argumentos| {
+                let texto: Option<String> = argumentos.get(0)?;
+                Ok(texto.map(|t| dobrar(&t)))
+            },
+        )?;
         migrar(&mut con)?;
         Ok(Self {
             con,

@@ -175,7 +175,7 @@ impl Tabela for Espaco {
 
 impl Tabela for Conta {
     const SELECAO: &'static str = "SELECT id, espaco_id, nome, tipo, saldo_inicial, arquivada, \
-         criado_em, alterado_em, excluido FROM conta";
+         criado_em, alterado_em, excluido, cor, icone FROM conta";
 
     fn da_linha(l: &Row<'_>) -> rusqlite::Result<Self> {
         Ok(Self {
@@ -188,18 +188,21 @@ impl Tabela for Conta {
             criado_em: instante(l, 6)?,
             alterado_em: instante(l, 7)?,
             excluido: l.get(8)?,
+            cor: l.get(9)?,
+            icone: l.get(10)?,
         })
     }
 
     fn gravar(&self, con: &Connection) -> rusqlite::Result<usize> {
         con.execute(
             "INSERT INTO conta
-                (id, espaco_id, nome, tipo, saldo_inicial, arquivada, criado_em, alterado_em, excluido)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+                (id, espaco_id, nome, tipo, saldo_inicial, arquivada, criado_em, alterado_em, excluido,
+                 cor, icone)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
              ON CONFLICT (id) DO UPDATE SET
                 nome = excluded.nome, tipo = excluded.tipo, saldo_inicial = excluded.saldo_inicial,
                 arquivada = excluded.arquivada, alterado_em = excluded.alterado_em,
-                excluido = excluded.excluido",
+                excluido = excluded.excluido, cor = excluded.cor, icone = excluded.icone",
             (
                 self.id.to_string(),
                 self.espaco.to_string(),
@@ -210,6 +213,8 @@ impl Tabela for Conta {
                 self.criado_em.ms(),
                 self.alterado_em.ms(),
                 self.excluido,
+                &self.cor,
+                &self.icone,
             ),
         )
     }
@@ -234,7 +239,7 @@ impl Tabela for Conta {
 
 impl Tabela for Categoria {
     const SELECAO: &'static str = "SELECT id, espaco_id, nome, natureza, pai_id, arquivada, \
-         criado_em, alterado_em, excluido FROM categoria";
+         criado_em, alterado_em, excluido, cor, icone FROM categoria";
 
     fn da_linha(l: &Row<'_>) -> rusqlite::Result<Self> {
         Ok(Self {
@@ -247,18 +252,21 @@ impl Tabela for Categoria {
             criado_em: instante(l, 6)?,
             alterado_em: instante(l, 7)?,
             excluido: l.get(8)?,
+            cor: l.get(9)?,
+            icone: l.get(10)?,
         })
     }
 
     fn gravar(&self, con: &Connection) -> rusqlite::Result<usize> {
         con.execute(
             "INSERT INTO categoria
-                (id, espaco_id, nome, natureza, pai_id, arquivada, criado_em, alterado_em, excluido)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+                (id, espaco_id, nome, natureza, pai_id, arquivada, criado_em, alterado_em, excluido,
+                 cor, icone)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
              ON CONFLICT (id) DO UPDATE SET
                 nome = excluded.nome, natureza = excluded.natureza, pai_id = excluded.pai_id,
                 arquivada = excluded.arquivada, alterado_em = excluded.alterado_em,
-                excluido = excluded.excluido",
+                excluido = excluded.excluido, cor = excluded.cor, icone = excluded.icone",
             (
                 self.id.to_string(),
                 self.espaco.to_string(),
@@ -269,6 +277,8 @@ impl Tabela for Categoria {
                 self.criado_em.ms(),
                 self.alterado_em.ms(),
                 self.excluido,
+                &self.cor,
+                &self.icone,
             ),
         )
     }

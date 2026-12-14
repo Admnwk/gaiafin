@@ -2,19 +2,20 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! As leituras: listas, saldo e totais. Os valores esperados foram somados a mao.
+//! As leituras: listas, saldo, totais, posicao e habitos. Os valores esperados foram somados a mao.
 
 mod comum;
 
 use comum::{
-    bancada, c, campos_da_conta, categoria, conta, dia, espaco, id_que_nao_existe, lancamento,
-    transferencia,
+    bancada, c, campos_da_categoria, campos_da_conta, campos_do_lancamento, categoria, conta, dia,
+    espaco, id_que_nao_existe, lancamento, transferencia,
 };
 use fin_core::banco::Banco;
 use fin_core::tipos::{
-    CamposConta, Categoria, Conta, Dinheiro, Espaco, Id, Invalido, Lancamento, Transferencia,
+    CamposCategoria, CamposConta, CamposLancamento, Categoria, Conta, Dinheiro, Espaco, Id,
+    Invalido, Lancamento, Natureza, Transferencia,
 };
-use fin_core::{Erro, Totais};
+use fin_core::{Erro, Habitos, Posicao, Totais};
 
 /// O mes de dezembro de uma casa.
 ///
@@ -409,4 +410,256 @@ fn espacos_contas_e_categorias_em_ordem_de_criacao_sem_os_excluidos() {
     );
     banco.excluir::<Categoria>(feira.id).expect("excluir");
     assert_eq!(banco.categorias(casa.id), Ok(vec![mercado, lazer]));
+}
+
+// ---------------------------------------------------------------- posicao
+
+#[test]
+fn a_posicao_traz_o_saldo_de_cada_conta_e_a_soma() {
+    let mut b = bancada();
+    let d = dezembro(&mut b.banco);
+    let banco = &mut b.banco;
+    let posicao = banco.posicao(d.casa, None).expect("posicao");
+    let saldos: Vec<(Id, Dinheiro)> = posicao.contas.iter().map(|(c, s)| (c.id, *s)).collect();
+    // os mesmos saldos conferidos conta a conta: 3.150,00 e 250,00
+    assert_eq!(
+        saldos,
+        [(d.banco_conta, c(315_000)), (d.carteira, c(25_000))]
+    );
+    assert_eq!(posicao.total, c(340_000));
+    assert_eq!(posicao.contas[0].0.nome, "Conta do banco");
+
+    // ate' o dia 12 (o saque entra): 3.115,10 + 300,00
+    let no_dia_12 = banco
+        .posicao(d.casa, Some(dia("2026-12-12")))
+        .expect("posicao");
+    assert_eq!(
+        no_dia_12.contas.iter().map(|(_, s)| *s).collect::<Vec<_>>(),
+        [c(311_510), c(30_000)]
+    );
+    assert_eq!(no_dia_12.total, c(341_510));
+
+    // conta arquivada continua na posicao: o dinheiro dela existe
+    let _: Conta = banco
+        .alterar(
+            d.carteira,
+            CamposConta {
+                arquivada: Some(true),
+                ..Default::default()
+            },
+        )
+        .expect("arquivar");
+    assert_eq!(
+        banco.posicao(d.casa, None).expect("posicao").total,
+        c(340_000)
+    );
+
+    // conta que deve diminui a soma; conta excluida sai dela
+    let cartao: Conta = banco
+        .criar(
+            d.casa,
+            CamposConta {
+                saldo_inicial: Some(c(-40_000)),
+                ..campos_da_conta("Cartão")
+            },
+        )
+        .expect("cartao");
+    let com_cartao = banco.posicao(d.casa, None).expect("posicao");
+    assert_eq!(com_cartao.contas.len(), 3);
+    assert_eq!(com_cartao.total, c(300_000));
+    banco.excluir::<Conta>(cartao.id).expect("excluir");
+    let sem_cartao = banco.posicao(d.casa, None).expect("posicao");
+    assert_eq!(sem_cartao.contas.len(), 2);
+    assert_eq!(sem_cartao.total, c(340_000));
+}
+
+#[test]
+fn a_posicao_de_espaco_vazio_e_zero_e_a_soma_confere_o_estouro() {
+    let mut b = bancada();
+    let banco = &mut b.banco;
+    let casa = espaco(banco, "Casa").id;
+    assert_eq!(
+        banco.posicao(casa, None),
+        Ok(Posicao {
+            contas: vec![],
+            total: Dinheiro::ZERO
+        })
+    );
+    assert_eq!(
+        banco.posicao(id_que_nao_existe(), None),
+        Ok(Posicao {
+            contas: vec![],
+            total: Dinheiro::ZERO
+        })
+    );
+    // dez milhoes de contas no limite nao cabem num teste; a soma conferida e' a mesma de `Dinheiro::soma`
+    for nome in ["Um", "Dois"] {
+        let _: Conta = banco
+            .criar(
+                casa,
+                CamposConta {
+                    saldo_inicial: Some(Dinheiro::LIMITE),
+                    ..campos_da_conta(nome)
+                },
+            )
+            .expect("conta");
+    }
+    assert_eq!(
+        banco.posicao(casa, None).expect("posicao").total,
+        c(1_999_999_999_998)
+    );
+}
+
+// ---------------------------------------------------------------- habitos
+
+/// Lanca na conta, com a categoria, e devolve o identificador.
+fn lancar(banco: &mut Banco, espaco: Id, conta: Id, categoria: Option<Id>, centavos: i64) -> Id {
+    let criado: Lancamento = banco
+        .criar(
+            espaco,
+            CamposLancamento {
+                categoria: Some(categoria),
+                ..campos_do_lancamento(conta, centavos, "2026-12-10")
+            },
+        )
+        .expect("lancamento");
+    criado.id
+}
+
+#[test]
+fn os_habitos_saem_dos_ultimos_lancamentos() {
+    let mut b = bancada();
+    let banco = &mut b.banco;
+    let casa = espaco(banco, "Casa").id;
+    assert_eq!(
+        banco.habitos(casa),
+        Ok(Habitos {
+            conta: None,
+            despesas: vec![],
+            receitas: vec![]
+        })
+    );
+
+    let carteira = conta(banco, casa, "Carteira").id;
+    let conta_do_banco = conta(banco, casa, "Banco").id;
+    let mercado = categoria(banco, casa, "Mercado", None).id;
+    let lazer = categoria(banco, casa, "Lazer", None).id;
+    let antiga = categoria(banco, casa, "Antiga", None).id;
+    let salario: Categoria = banco
+        .criar(
+            casa,
+            campos_da_categoria("Salário", Natureza::Receita, None),
+        )
+        .expect("categoria");
+    let salario = salario.id;
+
+    lancar(banco, casa, carteira, Some(mercado), -1000);
+    lancar(banco, casa, carteira, Some(lazer), -1000);
+    lancar(banco, casa, carteira, Some(mercado), -1000);
+    lancar(banco, casa, conta_do_banco, Some(salario), 100_000);
+    lancar(banco, casa, carteira, Some(lazer), -1000);
+    for _ in 0..3 {
+        lancar(banco, casa, carteira, Some(antiga), -1000);
+    }
+    let sem_categoria = lancar(banco, casa, conta_do_banco, None, -500);
+
+    // a conta e' a do ultimo lancamento criado; a categoria mais usada vem primeiro
+    assert_eq!(
+        banco.habitos(casa),
+        Ok(Habitos {
+            conta: Some(conta_do_banco),
+            despesas: vec![antiga, lazer, mercado],
+            receitas: vec![salario]
+        })
+    );
+
+    // categoria arquivada sai das sugestoes; no empate (duas vezes cada), a usada por ultimo vem antes
+    let _: Categoria = banco
+        .alterar(
+            antiga,
+            CamposCategoria {
+                arquivada: Some(true),
+                ..Default::default()
+            },
+        )
+        .expect("arquivar");
+    assert_eq!(
+        banco.habitos(casa).expect("habitos").despesas,
+        [lazer, mercado]
+    );
+    lancar(banco, casa, carteira, Some(mercado), -1000);
+    assert_eq!(
+        banco.habitos(casa).expect("habitos").despesas,
+        [mercado, lazer]
+    );
+    assert_eq!(banco.habitos(casa).expect("habitos").conta, Some(carteira));
+
+    // conta arquivada nao e' sugerida: vale a do lancamento anterior em conta em uso
+    let _: Conta = banco
+        .alterar(
+            carteira,
+            CamposConta {
+                arquivada: Some(true),
+                ..Default::default()
+            },
+        )
+        .expect("arquivar");
+    assert_eq!(
+        banco.habitos(casa).expect("habitos").conta,
+        Some(conta_do_banco)
+    );
+    // lancamento excluido nao conta
+    banco.excluir::<Lancamento>(sem_categoria).expect("excluir");
+    let _: Conta = banco
+        .alterar(
+            carteira,
+            CamposConta {
+                arquivada: Some(false),
+                ..Default::default()
+            },
+        )
+        .expect("voltar");
+    assert_eq!(banco.habitos(casa).expect("habitos").conta, Some(carteira));
+
+    // os habitos sao de cada espaco
+    let praia = espaco(banco, "Praia").id;
+    assert_eq!(
+        banco.habitos(praia),
+        Ok(Habitos {
+            conta: None,
+            despesas: vec![],
+            receitas: vec![]
+        })
+    );
+}
+
+#[test]
+fn os_habitos_olham_uma_janela_e_trazem_ate_oito_categorias() {
+    let mut b = bancada();
+    let banco = &mut b.banco;
+    let casa = espaco(banco, "Casa").id;
+    let carteira = conta(banco, casa, "Carteira").id;
+    assert_eq!((Habitos::JANELA, Habitos::CATEGORIAS), (60, 8));
+    // uma categoria muito usada no passado e dez usadas depois, cada uma seis vezes: a antiga ficou fora da
+    // janela dos sessenta ultimos
+    let passado = categoria(banco, casa, "Passado", None).id;
+    for _ in 0..20 {
+        lancar(banco, casa, carteira, Some(passado), -100);
+    }
+    let mut recentes = Vec::new();
+    for i in 0..10 {
+        let nova = categoria(banco, casa, &format!("Categoria {i}"), None).id;
+        for _ in 0..6 {
+            lancar(banco, casa, carteira, Some(nova), -100);
+        }
+        recentes.push(nova);
+    }
+    let despesas = banco.habitos(casa).expect("habitos").despesas;
+    assert_eq!(despesas.len(), 8);
+    assert!(!despesas.contains(&passado));
+    // todas com seis usos: a usada por ultimo vem primeiro
+    let esperadas: Vec<Id> = recentes.iter().rev().take(8).copied().collect();
+    assert_eq!(despesas, esperadas);
+    // lancamento de entrada nao entra na conta das despesas, nem o contrario
+    assert!(banco.habitos(casa).expect("habitos").receitas.is_empty());
 }

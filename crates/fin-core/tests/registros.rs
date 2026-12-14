@@ -243,6 +243,8 @@ fn alterar_grava_so_o_que_veio() {
                 tipo: Some(TipoConta::Dinheiro),
                 saldo_inicial: Some(c(-500)),
                 arquivada: Some(true),
+                cor: Some(Some("verde".to_string())),
+                icone: Some(Some("carteira".to_string())),
                 excluido: None,
             },
         )
@@ -257,6 +259,9 @@ fn alterar_grava_so_o_que_veio() {
         ("Bolso", TipoConta::Dinheiro, c(-500), true)
     );
     assert_eq!(renomeada.espaco, casa.id);
+    assert_eq!(renomeada.cor.as_deref(), Some("verde"));
+    assert_eq!(renomeada.icone.as_deref(), Some("carteira"));
+    assert_eq!(banco.obter::<Conta>(carteira.id), Ok(renomeada.clone()));
 
     let renomeado: Espaco = banco
         .alterar(
