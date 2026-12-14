@@ -7,14 +7,16 @@
 //! Abrir confere tres coisas antes de devolver o banco: que a cifra esta' compilada no programa, que o arquivo
 //! nao e' um banco em claro e que a chave abre. Sem as tres, nada e' lido nem gravado.
 
+use crate::migracoes::migrar;
 use crate::Erro;
+use fin_tipos::{Id, Relogio};
 use rusqlite::{Connection, ErrorCode, OptionalExtension};
 use std::io::Read;
 use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
 use zeroize::Zeroizing;
 
-/// A versao do desenho das tabelas que este programa conhece.
-pub const ESQUEMA: u32 = 1;
+pub use crate::migracoes::ESQUEMA;
 
 /// Os primeiros bytes de um banco SQLite em claro.
 const CABECALHO_EM_CLARO: &[u8; 16] = b"SQLite format 3\0";
@@ -62,7 +64,33 @@ impl std::fmt::Debug for Chave {
 /// O banco aberto.
 #[derive(Debug)]
 pub struct Banco {
-    con: Connection,
+    pub(crate) con: Connection,
+    /// De onde vem a hora que carimba as operacoes: milissegundos desde 1970.
+    pub(crate) relogio: fn() -> i64,
+}
+
+/// Os milissegundos desde 1970 pelo relogio do aparelho; zero se ele estiver antes disso.
+pub(crate) fn agora_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .and_then(|d| i64::try_from(d.as_millis()).ok())
+        .unwrap_or(0)
+}
+
+/// Sorteia o identificador de um registro criado naquele ponto do relogio das operacoes.
+///
+/// O milissegundo do relogio abre o identificador e o contador ocupa os doze bits seguintes, no lugar de bits
+/// sorteados: os registros criados num aparelho saem em ordem de criacao, tambem dentro do mesmo milissegundo
+/// (ate' 4096 deles; depois disso a ordem dentro do milissegundo volta a ser a do sorteio).
+pub(crate) fn novo_id(relogio: Relogio) -> Result<Id, Erro> {
+    let mut sorteio = [0u8; 10];
+    getrandom::fill(&mut sorteio).map_err(|_| Erro::Sorteio)?;
+    let [alto, baixo] = relogio.contador().to_be_bytes();
+    sorteio[0] = alto;
+    sorteio[1] = baixo;
+    let milissegundos = u64::try_from(relogio.milissegundos()).unwrap_or(0);
+    Ok(Id::v7(milissegundos, sorteio))
 }
 
 impl Banco {
@@ -98,7 +126,18 @@ impl Banco {
         con.pragma_update(None, "foreign_keys", true)?;
         con.pragma_update_and_check(None, "journal_mode", "WAL", |_| Ok(()))?;
         migrar(&mut con)?;
-        Ok(Self { con })
+        Ok(Self {
+            con,
+            relogio: agora_ms,
+        })
+    }
+
+    /// Troca o relogio que carimba as operacoes (milissegundos desde 1970). Serve para simular, em teste, um
+    /// aparelho com o relogio parado ou atrasado.
+    #[must_use]
+    pub fn com_relogio(mut self, relogio: fn() -> i64) -> Self {
+        self.relogio = relogio;
+        self
     }
 
     /// A versao da cifra compilada no programa.
@@ -164,24 +203,4 @@ pub fn em_claro(caminho: &Path) -> Result<bool, Erro> {
         Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => Ok(false),
         Err(e) => Err(e.into()),
     }
-}
-
-/// Leva o arquivo ate' o desenho de tabelas deste programa, uma versao por transacao.
-fn migrar(con: &mut Connection) -> Result<(), Erro> {
-    let atual: u32 = con.pragma_query_value(None, "user_version", |l| l.get(0))?;
-    if atual > ESQUEMA {
-        return Err(Erro::VersaoMaisNova);
-    }
-    if atual < 1 {
-        let tx = con.transaction()?;
-        tx.execute_batch(
-            "CREATE TABLE meta (
-                chave TEXT NOT NULL PRIMARY KEY,
-                valor TEXT NOT NULL
-            ) STRICT, WITHOUT ROWID;",
-        )?;
-        tx.pragma_update(None, "user_version", 1)?;
-        tx.commit()?;
-    }
-    Ok(())
 }

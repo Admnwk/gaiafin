@@ -1,0 +1,20 @@
+[package]
+name = "fin-tipos"
+description = "Tipos de valor e do contrato do gaiafin: dinheiro, data, identificador, registros e operacoes. Sem banco."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

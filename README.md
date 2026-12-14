@@ -4,9 +4,11 @@ Gerenciador de finanças pessoais para o celular e para o Windows, com os dados 
 
 ## Estado
 
-**Em construção: ainda não há versão para usar.** O que existe hoje é a fundação: o núcleo em Rust que grava num
-banco cifrado, a ponte com o aplicativo e uma tela de autoteste que prova, no aparelho, que o banco cifrado
-funciona de ponta a ponta.
+**Em construção: ainda não há versão para usar.** O que existe hoje é o núcleo em Rust, sem telas: espaços, contas,
+categorias, lançamentos e transferências gravados num banco cifrado, com o dinheiro em centavos inteiros, o saldo
+de cada conta e os totais do período. Toda escrita fica num registro de operações, que refaz o banco em outro
+aparelho. No aplicativo há a ponte com o núcleo e uma tela de autoteste que prova, no aparelho, que o banco
+cifrado funciona de ponta a ponta.
 
 ## O que o projeto pretende ser
 
@@ -24,6 +26,7 @@ funciona de ponta a ponta.
 
 | Pasta | O que é |
 |---|---|
+| `crates/fin-tipos` | os valores e os registros: dinheiro em centavos, data, identificador. Não conhece banco |
 | `crates/fin-core` | o núcleo: as regras e o banco cifrado (SQLCipher). Não conhece tela |
 | `crates/fin-ffi` | a ponte que o aplicativo chama. Só traduz; nenhuma regra mora nela |
 | `app` | o aplicativo em Flutter, para Android e Windows |
@@ -35,7 +38,8 @@ funciona de ponta a ponta.
 Os testes do núcleo e da ponte:
 
 ```
-cargo test -p fin-core --test banco
+cargo test -p fin-tipos
+cargo test -p fin-core --test banco --test registros --test operacoes --test consultas
 cargo test -p fin-ffi --test ffi_smoke
 ```
 

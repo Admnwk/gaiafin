@@ -1,0 +1,166 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! O que os testes do banco tem em comum: um banco descartavel e atalhos para criar registros.
+
+#![allow(dead_code)]
+
+use fin_core::banco::{Banco, Chave};
+use fin_core::tipos::{
+    CamposCategoria, CamposConta, CamposEspaco, CamposLancamento, CamposTransferencia, Categoria,
+    Conta, Data, Dinheiro, Espaco, Id, Lancamento, Natureza, TipoConta, TipoEspaco, Transferencia,
+};
+use std::path::PathBuf;
+
+/// A chave dos bancos de teste.
+pub(crate) const CHAVE: [u8; 32] = [7u8; 32];
+
+/// Um banco numa pasta temporaria. O banco vem antes da pasta para ser fechado antes de ela ser apagada.
+pub(crate) struct Bancada {
+    pub(crate) banco: Banco,
+    pub(crate) pasta: tempfile::TempDir,
+}
+
+impl Bancada {
+    pub(crate) fn caminho(&self) -> PathBuf {
+        self.pasta.path().join("banco.db")
+    }
+
+    /// Fecha o banco e abre de novo o mesmo arquivo.
+    pub(crate) fn reabrir(self) -> Self {
+        let Self { banco, pasta } = self;
+        drop(banco);
+        let banco =
+            Banco::abrir(&pasta.path().join("banco.db"), &Chave::de_bytes(CHAVE)).expect("reabrir");
+        Self { banco, pasta }
+    }
+
+    /// Fecha o banco e abre o arquivo direto pela biblioteca do banco, com a mesma chave.
+    pub(crate) fn cru(self) -> (rusqlite::Connection, tempfile::TempDir) {
+        let Self { banco, pasta } = self;
+        drop(banco);
+        let con = rusqlite::Connection::open(pasta.path().join("banco.db")).expect("abrir");
+        let hex: String = CHAVE.iter().map(|b| format!("{b:02x}")).collect();
+        con.pragma_update(None, "key", format!("x'{hex}'"))
+            .expect("chave");
+        con.pragma_update(None, "foreign_keys", true)
+            .expect("chaves estrangeiras");
+        (con, pasta)
+    }
+}
+
+pub(crate) fn bancada() -> Bancada {
+    let pasta = tempfile::tempdir().expect("pasta temporaria");
+    let banco =
+        Banco::abrir(&pasta.path().join("banco.db"), &Chave::de_bytes(CHAVE)).expect("criar");
+    Bancada { banco, pasta }
+}
+
+pub(crate) fn dia(texto: &str) -> Data {
+    Data::de_iso(texto).expect("data")
+}
+
+pub(crate) fn c(centavos: i64) -> Dinheiro {
+    Dinheiro::de_centavos(centavos)
+}
+
+/// Um identificador que nenhum banco de teste sorteia.
+pub(crate) fn id_que_nao_existe() -> Id {
+    Id::v7(1, [0xAB; 10])
+}
+
+pub(crate) fn espaco(banco: &mut Banco, nome: &str) -> Espaco {
+    banco
+        .criar_espaco(CamposEspaco {
+            nome: Some(nome.to_string()),
+            tipo: Some(TipoEspaco::Pessoal),
+            excluido: None,
+        })
+        .expect("criar espaco")
+}
+
+pub(crate) fn campos_da_conta(nome: &str) -> CamposConta {
+    CamposConta {
+        nome: Some(nome.to_string()),
+        tipo: Some(TipoConta::Corrente),
+        ..Default::default()
+    }
+}
+
+pub(crate) fn conta(banco: &mut Banco, espaco: Id, nome: &str) -> Conta {
+    banco
+        .criar(espaco, campos_da_conta(nome))
+        .expect("criar conta")
+}
+
+pub(crate) fn campos_da_categoria(
+    nome: &str,
+    natureza: Natureza,
+    pai: Option<Id>,
+) -> CamposCategoria {
+    CamposCategoria {
+        nome: Some(nome.to_string()),
+        natureza: Some(natureza),
+        pai: pai.map(Some),
+        ..Default::default()
+    }
+}
+
+pub(crate) fn categoria(banco: &mut Banco, espaco: Id, nome: &str, pai: Option<Id>) -> Categoria {
+    banco
+        .criar(espaco, campos_da_categoria(nome, Natureza::Despesa, pai))
+        .expect("criar categoria")
+}
+
+pub(crate) fn campos_do_lancamento(conta: Id, centavos: i64, data: &str) -> CamposLancamento {
+    CamposLancamento {
+        conta: Some(conta),
+        valor: Some(c(centavos)),
+        data: Some(dia(data)),
+        ..Default::default()
+    }
+}
+
+pub(crate) fn lancamento(
+    banco: &mut Banco,
+    espaco: Id,
+    conta: Id,
+    centavos: i64,
+    data: &str,
+) -> Lancamento {
+    banco
+        .criar(espaco, campos_do_lancamento(conta, centavos, data))
+        .expect("criar lancamento")
+}
+
+pub(crate) fn campos_da_transferencia(
+    origem: Id,
+    destino: Id,
+    centavos: i64,
+    data: &str,
+) -> CamposTransferencia {
+    CamposTransferencia {
+        origem: Some(origem),
+        destino: Some(destino),
+        valor: Some(c(centavos)),
+        data: Some(dia(data)),
+        ..Default::default()
+    }
+}
+
+pub(crate) fn transferencia(
+    banco: &mut Banco,
+    espaco: Id,
+    origem: Id,
+    destino: Id,
+    centavos: i64,
+    data: &str,
+) -> Transferencia {
+    banco
+        .criar(
+            espaco,
+            campos_da_transferencia(origem, destino, centavos, data),
+        )
+        .expect("criar transferencia")
+}
