@@ -266,6 +266,13 @@ Future<List<Movimento>> parcelar({
 Future<List<String>> excluirCompra({required String grupo}) =>
     RustLib.instance.api.crateApiExcluirCompra(grupo: grupo);
 
+/// Desfaz [`excluir_compra`]: as parcelas informadas voltam todas, numa transacao, ou nenhuma volta.
+///
+/// # Errors
+/// `registro.nao_encontrado` ou `registro.referencia` (a conta saiu); ou a [`Falha`] com o codigo do erro do nucleo.
+Future<void> restaurarCompra({required List<String> parcelas}) =>
+    RustLib.instance.api.crateApiRestaurarCompra(parcelas: parcelas);
+
 /// As contas fixas vivas do espaco, da mais antiga para a mais nova.
 ///
 /// # Errors

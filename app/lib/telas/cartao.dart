@@ -142,10 +142,13 @@ class _EstadoDoCartao extends State<TelaCartao> {
             action: SnackBarAction(
               label: 'Desfazer',
               onPressed: () async {
-                for (final id in excluidas) {
-                  await _sessao.nucleo.restaurar(.lancamento, id);
+                // todas numa transacao: uma que nao pode voltar (a conta saiu) nao deixa a compra pela metade
+                try {
+                  await _sessao.nucleo.restaurarCompra(excluidas);
+                  await _sessao.recarregar();
+                } on Object catch (erro) {
+                  if (mounted) mostrarFalha(context, erro);
                 }
-                await _sessao.recarregar();
               },
             ),
           ),

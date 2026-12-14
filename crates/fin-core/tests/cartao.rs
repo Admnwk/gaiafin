@@ -399,6 +399,46 @@ fn excluir_a_compra_exclui_as_parcelas_e_cada_uma_volta() {
 }
 
 #[test]
+fn restaurar_a_compra_traz_todas_ou_nenhuma() {
+    let mut b = bancada();
+    let casa = espaco(&mut b.banco, "Casa");
+    let visa = cartao(&mut b.banco, casa.id, 28, 5, None);
+    let parcelas = b
+        .banco
+        .parcelar(
+            casa.id,
+            campos_do_lancamento(visa.id, -9000, "2026-12-01"),
+            3,
+        )
+        .expect("parcelar");
+    let grupo = parcelas[0].grupo.expect("grupo");
+    let ids: Vec<Id> = b
+        .banco
+        .excluir_compra(grupo)
+        .expect("excluir a compra")
+        .iter()
+        .map(|p| p.id)
+        .collect();
+    let operacoes = b.banco.operacoes().map(|o| o.len());
+
+    // a terceira nao e' parcela: as duas primeiras, ja' restauradas na transacao, voltam a ficar excluidas
+    let com_uma_que_falha = [ids[0], ids[1], visa.id];
+    assert_eq!(
+        b.banco.restaurar_compra(&com_uma_que_falha),
+        Err(Erro::NaoEncontrado)
+    );
+    assert_eq!(b.banco.parcelas(grupo), Ok(vec![]));
+    assert_eq!(b.banco.saldo(visa.id, None), Ok(c(0)));
+    assert_eq!(b.banco.operacoes().map(|o| o.len()), operacoes);
+
+    let voltaram = b.banco.restaurar_compra(&ids).expect("restaurar a compra");
+    assert_eq!(voltaram.len(), 3);
+    assert!(voltaram.iter().all(|p| !p.excluido));
+    assert_eq!(b.banco.parcelas(grupo).map(|p| p.len()), Ok(3));
+    assert_eq!(b.banco.saldo(visa.id, None), Ok(c(-9000)));
+}
+
+#[test]
 fn as_parcelas_chegam_iguais_em_outro_aparelho() {
     let mut origem = bancada();
     let casa = espaco(&mut origem.banco, "Casa");

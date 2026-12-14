@@ -158,10 +158,20 @@ void main() {
     await tocar(tester, find.byKey(const Key('lancar')));
     await digitar(tester, '10000');
     await tocar(tester, find.byKey(const Key('parcelas_3')));
-    expect(find.text('Parcelas: 3x de ${dinheiro(3334)}'), findsOneWidget);
+    // o texto reparte como o nucleo: nunca soma mais que o total (antes: "3x de 33,34" = 100,02)
+    expect(
+      find.text(
+        'Parcelas: 3x de ${dinheiro(3333)} (a 1ª de ${dinheiro(3334)})',
+      ),
+      findsOneWidget,
+    );
     await escrever(tester, const Key('linha'), 'geladeira');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
+    expect(
+      find.text('Compra em 3x salva, a 1ª de ${dinheiro(3334)}'),
+      findsOneWidget,
+    );
 
     final parcelas = banca.nucleo.lancados
       ..sort((a, b) => a.data.compareTo(b.data));
@@ -184,6 +194,58 @@ void main() {
     await tocar(tester, find.byKey(segunda));
     expect(find.byType(TextField), findsWidgets);
   });
+
+  test('texto das parcelas: as primeiras levam a sobra, como o nucleo', () {
+    expect(textoDasParcelas(-10000, 4), '4x de ${dinheiro(2500)}');
+    expect(
+      textoDasParcelas(10001, 4),
+      '4x de ${dinheiro(2500)} (a 1ª de ${dinheiro(2501)})',
+    );
+    expect(
+      textoDasParcelas(149903, 10),
+      '10x de ${dinheiro(14990)} (as 3 primeiras de ${dinheiro(14991)})',
+    );
+  });
+
+  testWidgets('lancar: dois toques em Salvar gravam uma vez so', (
+    tester,
+  ) async {
+    final banca = await montar(tester, comBanco: true);
+    await digitar(tester, pin);
+    banca.nucleo.atrasoAoInterpretar = const Duration(milliseconds: 200);
+    await tocar(tester, find.byKey(const Key('lancar')));
+    await digitar(tester, '1990');
+    // sem esperar a leitura da linha: o Salvar le a linha de novo, e o segundo toque chega no meio
+    await tester.enterText(find.byKey(const Key('linha')), 'cinema');
+    final salvar = tester.widget<FilledButton>(
+      find.byKey(const Key('salvar')),
+    );
+    salvar.onPressed!();
+    salvar.onPressed!();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(banca.nucleo.lancados, hasLength(1));
+  });
+
+  testWidgets(
+    'cartao: o desfazer da compra que nao pode voltar nao traz parcela nenhuma',
+    (tester) async {
+      final (banca, visa) = await comCartao(tester);
+      final parcelas = await compraEm3x(banca, visa);
+      await tocar(tester, find.text('Contas'));
+      await tocar(tester, find.byKey(const Key('conta_Visa')));
+      await tocar(tester, find.byKey(Key('na_fatura_${parcelas[0].id}')));
+      await tocar(tester, find.byKey(const Key('excluir_compra')));
+      banca.nucleo.falhaAoGravar = 'registro.referencia';
+      await tester.tap(find.text('Desfazer'));
+      await tester.pumpAndSettle();
+      expect(banca.nucleo.lancados.where((m) => m.grupo != null), isEmpty);
+      expect(
+        find.text('A conta ou a categoria escolhida não existe mais.'),
+        findsOneWidget,
+      );
+    },
+  );
 
   testWidgets(
     'fixas: criar, ver na agenda e no inicio, lancar e pular com desfazer',
@@ -291,7 +353,13 @@ void main() {
     expect(find.byKey(const Key('sugestao_Internet')), findsOneWidget);
     expect(find.byKey(const Key('sugestao_Academia')), findsOneWidget);
 
-    await tocar(tester, find.byKey(const Key('aceitar_Internet')));
+    // dois toques antes do nucleo responder: uma fixa so'
+    final aceitar = tester.widget<FilledButton>(
+      find.byKey(const Key('aceitar_Internet')),
+    );
+    aceitar.onPressed!();
+    aceitar.onPressed!();
+    await tester.pumpAndSettle();
     expect(find.text('"Internet" virou conta fixa.'), findsOneWidget);
     expect(find.byKey(const Key('sugestao_Internet')), findsNothing);
     expect(find.byKey(const Key('fixa_Internet')), findsOneWidget);

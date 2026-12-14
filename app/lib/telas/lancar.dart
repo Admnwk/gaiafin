@@ -54,7 +54,8 @@ void avisarMovimento(
   final grupo = movimento.grupo;
   final (texto, desfazer) = switch (feito) {
     Feito.criado when grupo != null => (
-      'Compra em ${movimento.parcelas}x de ${dinheiro(movimento.valor.abs())} salva',
+      // o movimento e' a 1a parcela, que pode levar o centavo a mais: "Nx de" ela inflaria o total
+      'Compra em ${movimento.parcelas}x salva, a 1ª de ${dinheiro(movimento.valor.abs())}',
       () => sessao.nucleo.excluirCompra(grupo),
     ),
     Feito.criado => (
@@ -269,6 +270,8 @@ class _EstadoDeLancar extends State<TelaLancar> {
 
   Future<void> _salvar() async {
     if (_ocupado) return;
+    // trava ANTES do primeiro await: dois toques enquanto a linha e' lida gravariam duas vezes
+    setState(() => _ocupado = true);
     await _lerLinha();
     if (!mounted) return;
     final conta = _conta;
@@ -281,10 +284,12 @@ class _EstadoDeLancar extends State<TelaLancar> {
         ? 'Escolha a conta de destino.'
         : null;
     if (falta != null || conta == null) {
-      setState(() => _aviso = falta);
+      setState(() {
+        _aviso = falta;
+        _ocupado = false;
+      });
       return;
     }
-    setState(() => _ocupado = true);
     try {
       final id = widget.movimento?.id;
       final Movimento salvo;
@@ -609,7 +614,7 @@ class _EstadoDeLancar extends State<TelaLancar> {
                       titulo(
                         _parcelas == 1 || _centavos == 0
                             ? 'Parcelas'
-                            : 'Parcelas: ${_parcelas}x de ${dinheiro((_centavos + _parcelas - 1) ~/ _parcelas)}',
+                            : 'Parcelas: ${textoDasParcelas(_centavos, _parcelas)}',
                       ),
                       fila([
                         for (final n in const [1, 2, 3, 4, 5, 6, 10, 12])

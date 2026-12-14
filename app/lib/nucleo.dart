@@ -101,6 +101,9 @@ abstract class Nucleo {
   );
   Future<List<String>> excluirCompra(String grupo);
 
+  /// Desfaz [excluirCompra]: todas as parcelas voltam, ou nenhuma.
+  Future<void> restaurarCompra(List<String> parcelas);
+
   Future<List<ContaFixa>> contasFixas(String espaco);
   Future<ContaFixa> salvarContaFixa(
     String espaco,
@@ -271,6 +274,10 @@ class NucleoDaPonte implements Nucleo {
   @override
   Future<List<String>> excluirCompra(String grupo) =>
       ponte.excluirCompra(grupo: grupo);
+
+  @override
+  Future<void> restaurarCompra(List<String> parcelas) =>
+      ponte.restaurarCompra(parcelas: parcelas);
 
   @override
   Future<List<ContaFixa>> contasFixas(String espaco) =>

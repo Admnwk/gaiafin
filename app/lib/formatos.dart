@@ -26,6 +26,20 @@ String dinheiro(int centavos, {bool comMais = false}) {
   return '${sinal}R\$ ${numero(centavos.abs())}';
 }
 
+/// As parcelas de [centavos] em [vezes], como o nucleo reparte (as primeiras levam o centavo que sobra):
+/// `3x de R$ 33,33 (a 1ª de R$ 33,34)`; divisao exata, so' `4x de R$ 25,00`. O texto nunca soma mais que o total.
+String textoDasParcelas(int centavos, int vezes) {
+  final total = centavos.abs();
+  final base = total ~/ vezes;
+  final sobra = total % vezes;
+  final texto = '${vezes}x de ${dinheiro(base)}';
+  if (sobra == 0) return texto;
+  final maior = dinheiro(base + 1);
+  return sobra == 1
+      ? '$texto (a 1ª de $maior)'
+      : '$texto (as $sobra primeiras de $maior)';
+}
+
 /// O que aparece no lugar de um valor quando quem usa pediu para ocultar.
 const String valorOculto = 'R\$ •••••';
 

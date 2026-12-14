@@ -523,8 +523,14 @@ class NucleoDeMentira implements Nucleo {
     );
   }
 
+  /// Quanto o [interpretar] demora: o nucleo de verdade responde por outra thread, e um toque pode chegar antes.
+  Duration atrasoAoInterpretar = Duration.zero;
+
   @override
   Future<Rascunho> interpretar(String espaco, String linha) async {
+    if (atrasoAoInterpretar > Duration.zero) {
+      await Future<void>.delayed(atrasoAoInterpretar);
+    }
     final palavras = linha.trim().split(RegExp(r'\s+'))
       ..removeWhere((p) => p.isEmpty);
     final valor = RegExp(r'^\+?[0-9]+([.,][0-9]{1,2})?$');
@@ -701,6 +707,13 @@ class NucleoDeMentira implements Nucleo {
     }
     _dados.excluidos.addAll(vivas);
     return vivas;
+  }
+
+  @override
+  Future<void> restaurarCompra(List<String> parcelas) async {
+    // como o nucleo: a falha vem antes de mexer em qualquer uma
+    _gravar();
+    _dados.excluidos.removeAll(parcelas);
   }
 
   @override

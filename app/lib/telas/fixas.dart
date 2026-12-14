@@ -58,6 +58,9 @@ class _EstadoDasFixas extends State<TelaFixas> {
   List<SugestaoDeFixa> _sugestoes = const [];
   int _versaoLida = -1;
 
+  /// As sugestoes sendo aceitas agora: o segundo toque antes do nucleo responder nao cria a fixa de novo.
+  final _aceitando = <String>{};
+
   Sessao get _sessao => widget.sessao;
 
   @override
@@ -111,6 +114,8 @@ class _EstadoDasFixas extends State<TelaFixas> {
       );
 
   Future<void> _aceitar(SugestaoDeFixa s) async {
+    final chave = chaveDaSugestao(s);
+    if (!_aceitando.add(chave)) return;
     final avisos = ScaffoldMessenger.of(context);
     try {
       await _sessao.nucleo.salvarContaFixa(
@@ -134,6 +139,8 @@ class _EstadoDasFixas extends State<TelaFixas> {
           SnackBar(content: Text('"${s.descricao}" virou conta fixa.')),
         );
     } on Object catch (erro) {
+      // so' a falha libera a sugestao; aceita, ela sai da lista na proxima leitura
+      _aceitando.remove(chave);
       if (mounted) mostrarFalha(context, erro);
     }
   }

@@ -143,6 +143,31 @@ impl Banco {
         Ok(excluidas)
     }
 
+    /// Desfaz [`Banco::excluir_compra`]: restaura as parcelas informadas numa transacao so'. Se uma nao puder voltar
+    /// (a conta foi excluida, por exemplo), nenhuma volta.
+    ///
+    /// # Errors
+    /// [`Erro::NaoEncontrado`] se uma parcela nao existir; [`Erro::Referencia`] se a conta ou a categoria de que
+    /// ela depende nao existirem mais; [`Erro::Banco`] se a gravacao falhar.
+    pub fn restaurar_compra(&mut self, parcelas: &[Id]) -> Result<Vec<Lancamento>, Erro> {
+        let agora = (self.relogio)();
+        let tx = self
+            .con
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let mut restauradas = Vec::with_capacity(parcelas.len());
+        for &id in parcelas {
+            restauradas.push(mudar_na::<Lancamento>(
+                &tx,
+                agora,
+                Some(id),
+                None,
+                CamposLancamento::so_a_marca(false),
+            )?);
+        }
+        tx.commit()?;
+        Ok(restauradas)
+    }
+
     /// As parcelas vivas de uma compra, da primeira para a ultima.
     ///
     /// # Errors

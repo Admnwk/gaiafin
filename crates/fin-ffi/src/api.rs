@@ -1139,6 +1139,21 @@ pub fn excluir_compra(grupo: String) -> Result<Vec<String>, Falha> {
     })
 }
 
+/// Desfaz [`excluir_compra`]: as parcelas informadas voltam todas, numa transacao, ou nenhuma volta.
+///
+/// # Errors
+/// `registro.nao_encontrado` ou `registro.referencia` (a conta saiu); ou a [`Falha`] com o codigo do erro do nucleo.
+pub fn restaurar_compra(parcelas: Vec<String>) -> Result<(), Falha> {
+    com_banco(|banco| {
+        let ids = parcelas
+            .iter()
+            .map(|id| id_de(id))
+            .collect::<Result<Vec<_>, _>>()?;
+        banco.restaurar_compra(&ids)?;
+        Ok(())
+    })
+}
+
 // ---------------------------------------------------------------- contas fixas e o futuro
 
 /// De quanto em quanto tempo a conta fixa volta.

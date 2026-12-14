@@ -11,8 +11,8 @@ use fin_ffi::api::{
     chave_para_o_aparelho, completar_palavra, confirmar, contas, contas_fixas, criar_espaco,
     criar_guarda, espacos, estado_da_sessao, excluir, excluir_compra, fechar, habitos, interpretar,
     lancamentos_da_fatura, movimentos, nova_frase, parcelar, posicao, previstas, projecao, pular,
-    recuperar_com_frase, restaurar, salvar_categoria, salvar_conta, salvar_conta_fixa,
-    salvar_lancamento, salvar_transferencia, segredo_aceito, situacao_da_guarda,
+    recuperar_com_frase, restaurar, restaurar_compra, salvar_categoria, salvar_conta,
+    salvar_conta_fixa, salvar_lancamento, salvar_transferencia, segredo_aceito, situacao_da_guarda,
     sugestoes_de_fixas, totais, trocar_segredo, AjusteDaPrevista, DadosDaCategoria, DadosDaConta,
     DadosDaContaFixa, DadosDaTransferencia, DadosDoLancamento, EstadoDaSessao, Falha,
     FiltroDeMovimentos, Frequencia, NaturezaDaCategoria, SentidoDoMovimento, SituacaoDaFatura,
@@ -1219,9 +1219,19 @@ fn o_cartao_e_a_compra_parcelada_pela_ponte() {
         Ok(vec![])
     );
     assert_eq!(codigo(excluir_compra(grupo)), "registro.nao_encontrado");
-    for id in excluidas {
-        restaurar(TipoDeRegistro::Lancamento, id).expect("restaurar");
-    }
+    // com um identificador que nao e' parcela, nenhuma volta; com as 3, todas
+    assert_eq!(
+        codigo(restaurar_compra(vec![
+            excluidas[0].clone(),
+            visa.id.clone()
+        ])),
+        "registro.nao_encontrado"
+    );
+    assert_eq!(
+        lancamentos_da_fatura(visa.id.clone(), "2027-01".to_string()),
+        Ok(vec![])
+    );
+    restaurar_compra(excluidas).expect("restaurar a compra");
     assert_eq!(
         lancamentos_da_fatura(visa.id, "2027-02".to_string()).map(|l| l.len()),
         Ok(1)
