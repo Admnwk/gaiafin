@@ -12,24 +12,35 @@ import '../tema.dart';
 import '../textos.dart';
 import 'cartao.dart';
 import 'fixas.dart';
+import 'lancar.dart';
 
-/// O que esta' marcado para um dia: uma conta fixa prevista ou uma fatura que vence.
+/// O que esta' marcado para um dia: uma conta fixa prevista, uma fatura que vence ou um lancamento ja' feito com
+/// data depois de hoje (parcela fora do cartao, conta marcada).
 class ItemDaAgenda {
   const ItemDaAgenda.prevista(Prevista this.prevista)
     : fatura = null,
-      cartao = null;
+      cartao = null,
+      lancamento = null;
 
   const ItemDaAgenda.fatura(Fatura this.fatura, Conta this.cartao)
-    : prevista = null;
+    : prevista = null,
+      lancamento = null;
+
+  const ItemDaAgenda.lancamento(Movimento this.lancamento)
+    : prevista = null,
+      fatura = null,
+      cartao = null;
 
   final Prevista? prevista;
   final Fatura? fatura;
   final Conta? cartao;
+  final Movimento? lancamento;
 
-  String get data => prevista?.data ?? fatura!.vencimento;
+  String get data => prevista?.data ?? lancamento?.data ?? fatura!.vencimento;
 
   /// Em centavos, com sinal: a fatura e' sempre saida.
-  int get valor => prevista?.fixa.dados.valor ?? -fatura!.restante;
+  int get valor =>
+      prevista?.fixa.dados.valor ?? lancamento?.valor ?? -fatura!.restante;
 
   String get titulo {
     final p = prevista;
@@ -37,6 +48,13 @@ class ItemDaAgenda {
       return p.fixa.dados.descricao.isEmpty
           ? 'Conta fixa'
           : p.fixa.dados.descricao;
+    }
+    final l = lancamento;
+    if (l != null) {
+      final parcela = l.parcela != null && l.parcelas != null
+          ? ' (${l.parcela}/${l.parcelas})'
+          : '';
+      return '${l.descricao.isEmpty ? 'Lançamento' : l.descricao}$parcela';
     }
     return 'Fatura ${cartao!.dados.nome}';
   }
@@ -61,6 +79,25 @@ Future<List<ItemDaAgenda>> lerAgenda(
     sessao.hoje,
   );
   final itens = [for (final p in previstas) ItemDaAgenda.prevista(p)];
+  // o que ja' foi lancado com data depois de hoje; no cartao isso ja' esta' dentro da fatura
+  final amanha = DateTime(hoje.year, hoje.month, hoje.day + 1);
+  if (!ultimoDia.isBefore(amanha)) {
+    // limite 0 = a pagina maior que o nucleo entrega
+    final futuros = await sessao.nucleo.movimentos(
+      sessao.espaco,
+      FiltroDeMovimentos(
+        de: paraIso(primeiroDia.isAfter(amanha) ? primeiroDia : amanha),
+        ate: paraIso(ultimoDia),
+        limite: 0,
+      ),
+    );
+    for (final m in futuros) {
+      if (m.transferencia || sessao.conta(m.conta)?.dados.tipo == .cartao) {
+        continue;
+      }
+      itens.add(ItemDaAgenda.lancamento(m));
+    }
+  }
   for (final conta in sessao.contasEmUso) {
     if (conta.dados.tipo != .cartao ||
         conta.dados.diaFechamento == null ||
@@ -334,7 +371,8 @@ class _EstadoDaAgenda extends State<TelaAgenda> {
   }
 }
 
-/// Uma linha do que vem: a prevista com Lancar e Pular, a fatura que abre o cartao.
+/// Uma linha do que vem: a prevista com Lancar e Pular, a fatura que abre o cartao, o lancamento que abre para
+/// alterar.
 class LinhaDaAgenda extends StatelessWidget {
   const LinhaDaAgenda({
     super.key,
@@ -352,14 +390,17 @@ class LinhaDaAgenda extends StatelessWidget {
     final tema = Theme.of(context);
     final hoje = sessao.agora();
     final prevista = item.prevista;
+    final lancamento = item.lancamento;
     final atrasada =
         prevista?.atrasada ?? (item.fatura?.situacao == SituacaoDaFatura.vencida);
-    final categoria = sessao.categoria(prevista?.fixa.dados.categoria);
+    final categoria = sessao.categoria(
+      prevista?.fixa.dados.categoria ?? lancamento?.categoria,
+    );
     final quando = diaDaLista(item.data, hoje);
     return ListTile(
       key: Key('agenda_${item.titulo}_${item.data}'),
       contentPadding: const .only(left: 20, right: 8),
-      leading: prevista == null
+      leading: item.cartao != null
           ? Marca(
               cor: item.cartao!.dados.cor,
               icone: item.cartao!.dados.icone ?? 'cartao',
@@ -393,6 +434,8 @@ class LinhaDaAgenda extends StatelessWidget {
       ),
       onTap: prevista != null
           ? () => confirmarPrevista(context, sessao, prevista)
+          : lancamento != null
+          ? () => abrirLancar(context, sessao, movimento: lancamento)
           : () => Navigator.of(context).push<void>(
               MaterialPageRoute(
                 builder: (_) =>

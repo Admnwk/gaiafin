@@ -173,6 +173,16 @@ void main() {
     ]);
     expect(parcelas.map((p) => p.parcela), [1, 2, 3]);
     expect(parcelas.map((p) => p.grupo).toSet(), hasLength(1));
+
+    // a lista e o saldo sao de hoje: so' a 1a parcela saiu; as outras esperam na Agenda
+    expect(textoDe(tester, 'saldo'), dinheiro(-3334));
+    expect(find.text('geladeira'), findsOneWidget);
+    await tocar(tester, find.text('Agenda').last);
+    await tocar(tester, find.byKey(const Key('mes_seguinte')));
+    const segunda = Key('agenda_geladeira (2/3)_2027-01-14');
+    expect(await ver(tester, find.byKey(segunda)), findsOneWidget);
+    await tocar(tester, find.byKey(segunda));
+    expect(find.byType(TextField), findsWidgets);
   });
 
   testWidgets(

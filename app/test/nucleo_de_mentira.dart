@@ -460,7 +460,9 @@ class NucleoDeMentira implements Nucleo {
   @override
   Future<Posicao> posicao(String espaco, {String? ate}) async {
     final vivos = _dados.movimentos.where(
-      (m) => !_dados.excluidos.contains(m.id),
+      (m) =>
+          !_dados.excluidos.contains(m.id) &&
+          (ate == null || m.data.compareTo(ate) <= 0),
     );
     final saldos = [
       for (final conta in await contas(espaco))

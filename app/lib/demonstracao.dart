@@ -52,6 +52,20 @@ const List<_Exemplo> _lancamentos = [
   (49, 'Conta corrente', 'Condomínio', -42000, 'Condomínio'),
   (52, 'Cartão', 'Farmácia', -3275, 'Vitamina'),
   (55, 'Cartão', 'Outras despesas', -4500, 'Chaveiro'),
+  // a terceira conta de agua faz a agua aparecer como sugestao de conta fixa
+  (76, 'Conta corrente', 'Água', -8230, 'Conta de água'),
+];
+
+/// As contas fixas dos dados de exemplo, tiradas dos lancamentos acima: conta, categoria, valor, o que, e ha'
+/// quantos dias foi a ultima vez (o dia do mes dela vira o dia da fixa, e a fixa comeca no mes seguinte, para nao
+/// aparecer como atrasada o que ja' foi lancado).
+const List<(String, String, int, String, int)> _fixas = [
+  ('Conta corrente', 'Salário', 480000, 'Salário', 5),
+  ('Conta corrente', 'Aluguel', -165000, 'Aluguel', 5),
+  ('Conta corrente', 'Condomínio', -42000, 'Condomínio', 19),
+  ('Conta corrente', 'Internet', -9990, 'Internet de casa', 2),
+  ('Conta corrente', 'Luz', -18743, 'Conta de luz', 4),
+  ('Cartão', 'Assinaturas', -3990, 'Filmes e séries', 7),
 ];
 
 /// Uma transferencia dos dados de exemplo: ha' quantos dias, de onde, para onde, quanto e o que.
@@ -62,8 +76,9 @@ const List<(int, String, String, int, String)> _transferencias = [
   (36, 'Conta corrente', 'Poupança', 30000, 'Guardado do mês'),
 ];
 
-/// Enche o banco dos dados de exemplo (ja' aberto e vazio): um espaco, quatro contas, as categorias de comeco e
-/// dois meses de lancamentos que terminam hoje.
+/// Enche o banco dos dados de exemplo (ja' aberto e vazio): um espaco, quatro contas (o cartao com fechamento,
+/// vencimento e limite), as categorias de comeco, dois meses e pouco de lancamentos que terminam hoje, uma compra
+/// parcelada no cartao e as contas fixas.
 Future<void> montarDemonstracao(Nucleo nucleo, DateTime hoje) async {
   final espaco = (await nucleo.criarEspaco('Casa de exemplo', .casa)).id;
   final contas = <String, String>{};
@@ -73,6 +88,7 @@ Future<void> montarDemonstracao(Nucleo nucleo, DateTime hoje) async {
     ('Poupança', TipoDeConta.poupanca, 500000, 'amarelo', 'cofre'),
     ('Cartão', TipoDeConta.cartao, 0, 'roxo', 'cartao'),
   ]) {
+    final cartao = tipo == TipoDeConta.cartao;
     final conta = await nucleo.salvarConta(
       espaco,
       null,
@@ -83,6 +99,10 @@ Future<void> montarDemonstracao(Nucleo nucleo, DateTime hoje) async {
         arquivada: false,
         cor: cor,
         icone: icone,
+        diaFechamento: cartao ? 3 : null,
+        diaVencimento: cartao ? 10 : null,
+        limite: cartao ? 600000 : null,
+        contaPagamento: cartao ? contas['Conta corrente'] : null,
       ),
     );
     contas[nome] = conta.id;
@@ -120,6 +140,50 @@ Future<void> montarDemonstracao(Nucleo nucleo, DateTime hoje) async {
         valor: valor,
         data: dia(atras),
         descricao: descricao,
+      ),
+    );
+  }
+  await nucleo.parcelar(
+    espaco,
+    DadosDoLancamento(
+      conta: contas['Cartão']!,
+      categoria: categorias['Compras'],
+      valor: -149900,
+      data: dia(20),
+      descricao: 'Celular novo',
+    ),
+    10,
+  );
+  // a casa de exemplo paga a fatura em dia: as que ja' venceram foram pagas no vencimento pela conta corrente
+  final cartao = await nucleo.cartao(contas['Cartão']!, paraIso(hoje));
+  for (final fatura in cartao.faturas) {
+    if (fatura.situacao != .vencida) continue;
+    await nucleo.salvarTransferencia(
+      espaco,
+      null,
+      DadosDaTransferencia(
+        origem: contas['Conta corrente']!,
+        destino: contas['Cartão']!,
+        valor: fatura.restante,
+        data: fatura.vencimento,
+        descricao: 'Fatura do cartão',
+      ),
+    );
+  }
+  for (final (conta, categoria, valor, descricao, atras) in _fixas) {
+    final ultima = DateTime(hoje.year, hoje.month, hoje.day - atras);
+    await nucleo.salvarContaFixa(
+      espaco,
+      null,
+      DadosDaContaFixa(
+        conta: contas[conta]!,
+        categoria: categorias[categoria],
+        valor: valor,
+        descricao: descricao,
+        frequencia: .mensal,
+        intervalo: 1,
+        dia: ultima.day,
+        inicio: paraIso(DateTime(ultima.year, ultima.month + 1)),
       ),
     );
   }

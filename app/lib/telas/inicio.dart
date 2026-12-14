@@ -91,11 +91,12 @@ class _EstadoDoInicio extends State<TelaInicio> {
 
   (String?, String?) _dias() {
     final hoje = _sessao.agora();
+    // a lista e' o que ja' aconteceu: o que tem data depois de hoje (parcela, conta marcada) mora na Agenda
     return switch (_periodo) {
-      _Periodo.tudo => (null, null),
+      _Periodo.tudo => (null, paraIso(hoje)),
       _Periodo.esteMes => (
         paraIso(DateTime(hoje.year, hoje.month)),
-        paraIso(DateTime(hoje.year, hoje.month + 1, 0)),
+        paraIso(hoje),
       ),
       _Periodo.mesPassado => (
         paraIso(DateTime(hoje.year, hoje.month - 1)),

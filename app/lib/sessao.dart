@@ -258,7 +258,8 @@ class Sessao extends ChangeNotifier {
     final ultimoDia = DateTime(hoje.year, hoje.month + 1, 0);
     _contas = await nucleo.contas(espaco.id);
     _categorias = await nucleo.categorias(espaco.id);
-    _posicao = await nucleo.posicao(espaco.id);
+    // o saldo de hoje: parcela e lancamento de data futura ainda nao sairam da conta
+    _posicao = await nucleo.posicao(espaco.id, ate: paraIso(hoje));
     _totaisDoMes = await nucleo.totais(
       espaco.id,
       paraIso(DateTime(hoje.year, hoje.month)),
