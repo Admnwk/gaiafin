@@ -18,4 +18,19 @@ O formato segue a ideia de um registro por versão, do mais novo para o mais ant
 - Saldo da conta, até um dia ou no total, e entradas e saídas do período.
 - Ponte (`fin-ffi`) entre o aplicativo e o núcleo.
 - Aplicativo (`app`) para Android e Windows com a tela de autoteste do núcleo.
+- Guarda da chave do banco: PIN de 6 a 12 dígitos ou senha de 8 caracteres ou mais; PIN fraco (dígito repetido ou
+  escada) é recusado. A chave fica embrulhada duas vezes, pelo segredo e por uma frase de recuperação de 24
+  palavras em português. Depois do quinto erro a tentativa espera 30 segundos, e a espera dobra a cada erro, até
+  uma hora.
+- Aplicativo essencial: primeira abertura (criar o PIN ou a senha, anotar e conferir a frase, biometria opcional
+  no Android), bloqueio ao sair da tela por um minuto, recuperação pela frase, troca do segredo e frase nova.
+- Início com o saldo de todas as contas, as entradas e saídas do mês e a lista por dia, com busca (sem ligar para
+  acento nem maiúscula) em descrição, categoria e conta, e filtro por sentido, conta, categoria e período.
+- Lançar despesa, receita e transferência; dá para escrever tudo numa linha (`mercado 84,90 carteira`) e o núcleo
+  separa valor, conta e categoria. Desfazer logo depois de salvar.
+- Contas e categorias com cor e ícone; categorias iniciais criadas na primeira abertura.
+- Duas aparências, Folha e Anil, cada uma em claro e escuro, e a opção de esconder os valores.
+- Modo com dados de exemplo, num banco descartável: nada do que se faz nele fica gravado.
+- No Android o backup do sistema fica desligado para o aplicativo e, fora da versão de depuração, a tela não
+  aparece em captura nem na lista de aplicativos recentes.
 - Teste de higiene do repositório e CI.

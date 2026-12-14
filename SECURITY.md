@@ -23,7 +23,7 @@ o código, desde já:
 * nada sai do aparelho: o programa não chama a rede;
 * exemplo, teste e relato usam só dado inventado.
 
-As proteções de cada parte serão descritas aqui à medida que entrarem no código.
+As proteções de cada parte estão descritas abaixo, com o limite de cada uma.
 
 ### Cifra do banco
 
@@ -35,7 +35,42 @@ As proteções de cada parte serão descritas aqui à medida que entrarem no có
 * A chave fica na memória só enquanto está em uso e é apagada ao sair; não aparece em registro nem em mensagem.
 * A tela de autoteste usa um banco descartável e uma chave sorteada na hora, apagados no fim: ela não toca nos dados
   de quem usa.
-* Limite de hoje: a guarda da chave do banco de verdade (senha, biometria e frase de recuperação) ainda não existe.
+
+### Guarda da chave
+
+* A chave do banco é sorteada no aparelho e nunca é derivada do PIN nem da senha. Ela fica num arquivo ao lado do
+  banco, embrulhada duas vezes com AES-256-GCM: uma pela chave que sai do segredo (PIN ou senha) e outra pela que
+  sai da frase de recuperação. A derivação é Argon2id com 64 MiB de memória e 3 voltas, com sal sorteado para cada
+  embrulho.
+* O PIN tem de 6 a 12 dígitos e não pode ser um dígito repetido nem uma escada; a senha tem 8 caracteres ou mais.
+* A frase de recuperação tem 24 palavras da lista em português do BIP-39 (256 bits sorteados). Ela aparece uma vez,
+  na criação, e de novo só quando quem usa pede uma frase nova, que invalida a anterior. O aplicativo não a guarda
+  em claro em lugar nenhum.
+* Os cinco primeiros erros não esperam. Depois do quinto, a tentativa seguinte espera 30 segundos, e a espera dobra
+  a cada erro, até uma hora. O erro é anotado antes de a conferência começar: fechar o programa no meio não devolve
+  a tentativa. Atrasar o relógio do aparelho não encurta a espera: ela recomeça.
+* Biometria (só no Android): a chave do banco é cifrada por uma chave do cofre do sistema (AndroidKeyStore) que só
+  funciona depois de a biometria ser aceita, e que o sistema invalida quando uma digital nova é cadastrada. Sem
+  biometria forte no aparelho a opção não aparece. O PIN continua valendo.
+* O aplicativo se fecha sozinho depois de um minuto fora da tela.
+* No Android, o backup do sistema e a transferência entre aparelhos ficam desligados para o aplicativo: o banco e a
+  guarda não saem do aparelho por esse caminho. Fora da versão de depuração, a tela não aparece em captura, em
+  gravação nem na lista de aplicativos recentes.
+* O modo com dados de exemplo usa um banco descartável com chave sorteada na hora; nada do que se faz nele toca nos
+  dados de quem usa.
+
+Limites de hoje:
+
+* **Quem consegue copiar os dois arquivos do aparelho (o banco e a guarda) pode tentar o segredo fora do
+  aplicativo, sem a espera.** A espera é imposta pelo programa, não pelo arquivo. Um PIN de 6 dígitos tem um milhão
+  de combinações e não resiste a esse ataque, mesmo com a derivação cara; uma senha longa resiste. Quem guarda o
+  aparelho sem bloqueio de tela, ou em lugar onde outros o alcançam, deve preferir a senha. Amarrar o embrulho a
+  uma chave do hardware do aparelho ainda não foi feito.
+* Adiantar o relógio do aparelho passa pela espera: o programa não tem outra fonte de tempo.
+* No Windows ainda não há biometria nem proteção contra captura de tela.
+* A biometria foi testada só em emulador sem digital cadastrada (o caminho "indisponível"); o caminho completo
+  ainda não foi conferido em aparelho de verdade.
+* Na recuperação, uma frase errada só é recusada depois de o segredo novo ser escolhido.
 
 ## Material de teste
 

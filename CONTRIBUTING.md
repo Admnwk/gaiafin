@@ -19,9 +19,12 @@ cargo test -p fin-core --test banco        # o banco cifrado: o que abre, o que 
 cargo test -p fin-core --test registros    # criar, alterar, excluir e restaurar
 cargo test -p fin-core --test operacoes    # o registro de operacoes e o banco refeito em outro aparelho
 cargo test -p fin-core --test consultas    # listas, saldo e totais
+cargo test -p fin-core --test guarda       # PIN, senha, frase de recuperacao e a espera depois dos erros
+cargo test -p fin-core --test movimentos   # a lista do inicio: busca, filtro e pagina
+cargo test -p fin-core --test rascunho     # o lancamento escrito numa linha
 cargo test -p fin-core --test higiene      # o que nao pode entrar no repositorio
 cargo test -p fin-ffi --test ffi_smoke     # a ponte chamada como o aplicativo chama
-cd app && flutter test test/tela_autoteste_test.dart
+cd app && flutter test test/base_test.dart test/jornada_test.dart test/tela_autoteste_test.dart
 ```
 
 Antes de pedir a integração, o CI roda também:
