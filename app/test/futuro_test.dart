@@ -143,10 +143,7 @@ void main() {
       expect(banca.nucleo.lancados.where((m) => m.grupo != null), isEmpty);
       await tester.tap(find.text('Desfazer'));
       await tester.pumpAndSettle();
-      expect(
-        banca.nucleo.lancados.where((m) => m.grupo != null),
-        hasLength(3),
-      );
+      expect(banca.nucleo.lancados.where((m) => m.grupo != null), hasLength(3));
     },
   );
 
@@ -217,9 +214,7 @@ void main() {
     await digitar(tester, '1990');
     // sem esperar a leitura da linha: o Salvar le a linha de novo, e o segundo toque chega no meio
     await tester.enterText(find.byKey(const Key('linha')), 'cinema');
-    final salvar = tester.widget<FilledButton>(
-      find.byKey(const Key('salvar')),
-    );
+    final salvar = tester.widget<FilledButton>(find.byKey(const Key('salvar')));
     salvar.onPressed!();
     salvar.onPressed!();
     await tester.pump(const Duration(seconds: 1));
@@ -363,9 +358,8 @@ void main() {
     expect(find.text('"Internet" virou conta fixa.'), findsOneWidget);
     expect(find.byKey(const Key('sugestao_Internet')), findsNothing);
     expect(find.byKey(const Key('fixa_Internet')), findsOneWidget);
-    final internet = (await banca.nucleo.contasFixas(
-      banca.sessao.espaco,
-    )).single;
+    final internet = (await banca.nucleo.contasFixas(banca.sessao.espaco))
+        .single;
     expect(internet.dados.dia, 10);
     expect(internet.dados.valor, -9990);
 

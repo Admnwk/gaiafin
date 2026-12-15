@@ -139,6 +139,8 @@ class _EstadoDaConta extends State<TelaConta> {
   }
 
   Future<void> _fazer(Future<void> Function() acao) async {
+    // trava antes do primeiro await: o segundo toque no mesmo quadro chega antes do botao se apagar
+    if (_ocupado) return;
     setState(() {
       _ocupado = true;
       _erro = null;
@@ -161,7 +163,8 @@ class _EstadoDaConta extends State<TelaConta> {
   Future<void> _salvar() async {
     if (_cartao && (_fechamento == null || _vencimento == null)) {
       setState(
-        () => _erro = 'Escolha o dia em que a fatura fecha e o dia em que vence.',
+        () =>
+            _erro = 'Escolha o dia em que a fatura fecha e o dia em que vence.',
       );
       return;
     }

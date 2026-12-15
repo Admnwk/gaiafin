@@ -272,7 +272,17 @@ class _EstadoDeLancar extends State<TelaLancar> {
     if (_ocupado) return;
     // trava ANTES do primeiro await: dois toques enquanto a linha e' lida gravariam duas vezes
     setState(() => _ocupado = true);
-    await _lerLinha();
+    try {
+      await _lerLinha();
+    } on Object catch (erro) {
+      // fora do try, o erro deixava _ocupado preso e o Salvar apagado para sempre
+      if (!mounted) return;
+      setState(() {
+        _ocupado = false;
+        _aviso = textoDaFalha(erro);
+      });
+      return;
+    }
     if (!mounted) return;
     final conta = _conta;
     final destino = _destino;
@@ -634,11 +644,9 @@ class _EstadoDeLancar extends State<TelaLancar> {
                           ),
                           onPressed: () async {
                             final opcoes = [for (var n = 2; n <= 48; n++) n];
-                            final i = await escolherOpcao(
-                              context,
-                              'Parcelas',
-                              [for (final n in opcoes) '${n}x'],
-                            );
+                            final i = await escolherOpcao(context, 'Parcelas', [
+                              for (final n in opcoes) '${n}x',
+                            ]);
                             if (i != null && mounted) {
                               setState(() => _parcelas = opcoes[i]);
                             }

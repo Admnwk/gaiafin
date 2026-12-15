@@ -2,6 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'sessao.dart';
@@ -9,6 +11,7 @@ import 'telas/bloqueio.dart';
 import 'telas/casca.dart';
 import 'telas/primeira_vez.dart';
 import 'tema.dart';
+import 'textos.dart';
 
 /// Quanto tempo fora da tela faz o aplicativo fechar o banco sozinho.
 const Duration tempoParaBloquear = Duration(seconds: 60);
@@ -64,7 +67,7 @@ class _EstadoDoAplicativo extends State<Aplicativo>
             _sessao.fase == .aberta &&
             !_sessao.demonstracao &&
             _sessao.agora().difference(saiu) >= tempoParaBloquear) {
-          _sessao.bloquear();
+          unawaited(_sessao.bloquear());
         }
       case .inactive || .detached:
         break;
@@ -89,9 +92,7 @@ class _EstadoDoAplicativo extends State<Aplicativo>
           home: ListenableBuilder(
             listenable: _sessao,
             builder: (context, _) => switch (_sessao.fase) {
-              Fase.carregando => const Scaffold(
-                body: Center(child: CircularProgressIndicator()),
-              ),
+              Fase.carregando => _Carregando(sessao: _sessao),
               Fase.primeiraVez => PrimeiraVez(sessao: _sessao),
               Fase.bloqueada => TelaBloqueio(sessao: _sessao),
               Fase.aberta => Casca(sessao: _sessao),
@@ -99,6 +100,44 @@ class _EstadoDoAplicativo extends State<Aplicativo>
           ),
         );
       },
+    );
+  }
+}
+
+/// Lendo a situacao do aparelho. Se a leitura falhou, diz o que houve e deixa tentar de novo (antes, a roda girava
+/// para sempre).
+class _Carregando extends StatelessWidget {
+  const _Carregando({required this.sessao});
+
+  final Sessao sessao;
+
+  @override
+  Widget build(BuildContext context) {
+    final falha = sessao.falhaAoIniciar;
+    return Scaffold(
+      body: Center(
+        child: falha == null
+            ? const CircularProgressIndicator()
+            : Padding(
+                padding: const .all(24),
+                child: Column(
+                  mainAxisSize: .min,
+                  children: [
+                    Text(
+                      textoDaFalha(falha),
+                      key: const Key('falha_ao_iniciar'),
+                      textAlign: .center,
+                    ),
+                    const SizedBox(height: 12),
+                    FilledButton(
+                      key: const Key('iniciar_de_novo'),
+                      onPressed: () => unawaited(sessao.iniciar()),
+                      child: const Text('Tentar de novo'),
+                    ),
+                  ],
+                ),
+              ),
+      ),
     );
   }
 }

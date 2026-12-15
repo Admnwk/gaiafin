@@ -166,8 +166,15 @@ Future<void> pularPrevista(
           action: SnackBarAction(
             label: 'Desfazer',
             onPressed: () async {
-              await sessao.nucleo.excluir(.pulo, pulo);
-              await sessao.recarregar();
+              try {
+                await sessao.nucleo.excluir(.pulo, pulo);
+                await sessao.recarregar();
+              } on Object catch (erro) {
+                // a linha da pulada ja' saiu da tela (o context dela morreu): o aviso vai pelo messenger guardado
+                avisos
+                  ..hideCurrentSnackBar()
+                  ..showSnackBar(SnackBar(content: Text(textoDaFalha(erro))));
+              }
             },
           ),
         ),
@@ -195,14 +202,18 @@ class _EstadoDaAgenda extends State<TelaAgenda> {
   int _versaoLida = -1;
   DateTime? _mesLido;
 
+  /// So' a resposta do ultimo pedido entra: duas leituras do mesmo mes voltavam fora de ordem.
+  int _pedido = 0;
+
+  /// A leitura do mes falhou: no lugar da roda que nunca para, o erro e o "Tentar de novo".
+  Object? _erro;
+
   Sessao get _sessao => widget.sessao;
 
   DateTime get _mesDeHoje {
     final hoje = _sessao.agora();
     return DateTime(hoje.year, hoje.month);
   }
-
-  DateTime get _ultimoDia => DateTime(_mes.year, _mes.month + 1, 0);
 
   @override
   void initState() {
@@ -226,26 +237,34 @@ class _EstadoDaAgenda extends State<TelaAgenda> {
   }
 
   Future<void> _ler() async {
+    final pedido = ++_pedido;
     _versaoLida = _sessao.versao;
     final mes = _mes;
+    // o ultimo dia sai do mes pedido: depois do primeiro await o _mes ja' pode ser outro
+    final ultimoDia = DateTime(mes.year, mes.month + 1, 0);
     try {
-      final itens = await lerAgenda(_sessao, mes, _ultimoDia);
+      final itens = await lerAgenda(_sessao, mes, ultimoDia);
       final hoje = _sessao.agora();
-      final projecao = _ultimoDia.isBefore(DateTime(hoje.year, hoje.month, hoje.day))
+      final projecao =
+          ultimoDia.isBefore(DateTime(hoje.year, hoje.month, hoje.day))
           ? const <DiaProjetado>[]
           : await _sessao.nucleo.projecao(
               _sessao.espaco,
               _sessao.hoje,
-              paraIso(_ultimoDia),
+              paraIso(ultimoDia),
             );
-      if (!mounted || _mes != mes) return;
+      if (!mounted || pedido != _pedido) return;
       setState(() {
         _itens = itens;
         _projecao = projecao;
         _mesLido = mes;
+        _erro = null;
       });
     } on Object catch (erro) {
-      if (mounted) mostrarFalha(context, erro);
+      if (!mounted || pedido != _pedido) return;
+      setState(() => _erro = erro);
+      // com o mes ja' na tela, a falha de reler vira aviso; sem ele, o corpo mostra o erro
+      if (_mesLido == mes) mostrarFalha(context, erro);
     }
   }
 
@@ -254,13 +273,19 @@ class _EstadoDaAgenda extends State<TelaAgenda> {
       _mes = DateTime(_mes.year, _mes.month + meses);
       _dia = null;
       _itens = null;
+      _erro = null;
     });
     _ler();
   }
 
-  Future<void> _abrirFixas() => Navigator.of(context).push<void>(
-    MaterialPageRoute(builder: (_) => TelaFixas(sessao: _sessao)),
-  );
+  void _deNovo() {
+    setState(() => _erro = null);
+    _ler();
+  }
+
+  Future<void> _abrirFixas() => Navigator.of(
+    context,
+  ).push<void>(MaterialPageRoute(builder: (_) => TelaFixas(sessao: _sessao)));
 
   @override
   Widget build(BuildContext context) {
@@ -340,7 +365,26 @@ class _EstadoDaAgenda extends State<TelaAgenda> {
               ],
             ),
           ),
-          if (doDia == null)
+          if (doDia == null && _erro != null)
+            Padding(
+              padding: const .all(24),
+              child: Column(
+                children: [
+                  Text(
+                    textoDaFalha(_erro!),
+                    key: const Key('agenda_falhou'),
+                    textAlign: .center,
+                  ),
+                  const SizedBox(height: 8),
+                  TextButton(
+                    key: const Key('agenda_de_novo'),
+                    onPressed: _deNovo,
+                    child: const Text('Tentar de novo'),
+                  ),
+                ],
+              ),
+            )
+          else if (doDia == null)
             const Padding(
               padding: .all(24),
               child: Center(child: CircularProgressIndicator()),
@@ -360,11 +404,7 @@ class _EstadoDaAgenda extends State<TelaAgenda> {
             )
           else
             for (final item in doDia)
-              LinhaDaAgenda(
-                sessao: _sessao,
-                item: item,
-                oculto: oculto,
-              ),
+              LinhaDaAgenda(sessao: _sessao, item: item, oculto: oculto),
         ],
       ),
     );
@@ -392,7 +432,8 @@ class LinhaDaAgenda extends StatelessWidget {
     final prevista = item.prevista;
     final lancamento = item.lancamento;
     final atrasada =
-        prevista?.atrasada ?? (item.fatura?.situacao == SituacaoDaFatura.vencida);
+        prevista?.atrasada ??
+        (item.fatura?.situacao == SituacaoDaFatura.vencida);
     final categoria = sessao.categoria(
       prevista?.fixa.dados.categoria ?? lancamento?.categoria,
     );
@@ -438,8 +479,7 @@ class LinhaDaAgenda extends StatelessWidget {
           ? () => abrirLancar(context, sessao, movimento: lancamento)
           : () => Navigator.of(context).push<void>(
               MaterialPageRoute(
-                builder: (_) =>
-                    TelaCartao(sessao: sessao, conta: item.cartao!),
+                builder: (_) => TelaCartao(sessao: sessao, conta: item.cartao!),
               ),
             ),
     );
@@ -680,7 +720,8 @@ class _Linha extends CustomPainter {
     var menor = dias.reduce((a, b) => a < b ? a : b);
     if (menor > 0) menor = 0;
     if (maior == menor) maior = menor + 1;
-    double y(int v) => size.height - (v - menor) / (maior - menor) * size.height;
+    double y(int v) =>
+        size.height - (v - menor) / (maior - menor) * size.height;
     double x(int i) => i / (dias.length - 1) * size.width;
     if (menor < 0) {
       canvas.drawLine(
@@ -708,8 +749,7 @@ class _Linha extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_Linha antiga) =>
-      antiga.dias != dias || antiga.cor != cor;
+  bool shouldRepaint(_Linha antiga) => antiga.dias != dias || antiga.cor != cor;
 }
 
 /// Lancar a prevista: o valor (ja' com o da conta fixa) e o dia.
@@ -732,6 +772,8 @@ class _EstadoDeConfirmar extends State<_Confirmar> {
   String? _erro;
 
   Future<void> _lancar() async {
+    // dois toques no mesmo quadro: o segundo so' parava na recusa do nucleo
+    if (_ocupado) return;
     setState(() {
       _ocupado = true;
       _erro = null;

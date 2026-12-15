@@ -109,7 +109,36 @@ class NucleoDeMentira implements Nucleo {
 
   String _novoId() => 'id${(++_serie).toString().padLeft(6, '0')}';
 
+  /// Quantas gravacoes foram pedidas (as que falharam contam): o toque duplo aparece aqui.
+  int gravacoes = 0;
+
+  /// Quantas vezes a guarda foi pedida.
+  int guardasPedidas = 0;
+
+  /// Lancado (uma vez) pela proxima chamada: um erro que nao e' [Falha], como o de uma ponte que quebrou.
+  Object? excecaoAoAbrir;
+  Object? excecaoAoCriar;
+  Object? excecaoAoInterpretar;
+  Object? excecaoNaSituacao;
+
+  /// O codigo da falha que as previstas lancam enquanto estiver preenchido.
+  String? falhaNasPrevistas;
+
+  /// Quanto [contas] demora DEPOIS de ler: a resposta chega com o que o banco tinha antes.
+  Duration atrasoNasContas = Duration.zero;
+
+  /// Quanto [lancamentosDaFatura] demora, por mes da fatura.
+  Duration Function(String mes)? atrasoNaFatura;
+
+  static void _lancar(Object? Function() pegar, void Function() limpar) {
+    final excecao = pegar();
+    if (excecao == null) return;
+    limpar();
+    throw excecao;
+  }
+
   void _gravar() {
+    gravacoes++;
     final falha = falhaAoGravar;
     if (falha != null) {
       falhaAoGravar = null;
@@ -122,9 +151,12 @@ class NucleoDeMentira implements Nucleo {
       _meus.movimentos.where((m) => !_meus.excluidos.contains(m.id)).toList();
 
   @override
-  Future<SituacaoDaGuarda?> situacaoDaGuarda() async => segredo == null
-      ? null
-      : SituacaoDaGuarda(tipo: tipo, erros: erros, esperaS: esperaS);
+  Future<SituacaoDaGuarda?> situacaoDaGuarda() async {
+    _lancar(() => excecaoNaSituacao, () => excecaoNaSituacao = null);
+    return segredo == null
+        ? null
+        : SituacaoDaGuarda(tipo: tipo, erros: erros, esperaS: esperaS);
+  }
 
   @override
   bool segredoAceito(String segredo, TipoDeSegredo tipo) {
@@ -143,6 +175,8 @@ class NucleoDeMentira implements Nucleo {
 
   @override
   Future<String> criarGuarda(String segredo, TipoDeSegredo tipo) async {
+    guardasPedidas++;
+    _lancar(() => excecaoAoCriar, () => excecaoAoCriar = null);
     if (this.segredo != null) {
       throw const Falha(codigo: 'guarda.ja_existe', esperaS: 0);
     }
@@ -168,6 +202,7 @@ class NucleoDeMentira implements Nucleo {
 
   @override
   Future<void> abrirComSegredo(String segredo) async {
+    _lancar(() => excecaoAoAbrir, () => excecaoAoAbrir = null);
     _conferir(segredo);
     aberto = true;
     exemplo = false;
@@ -257,9 +292,15 @@ class NucleoDeMentira implements Nucleo {
   }
 
   @override
-  Future<List<Conta>> contas(String espaco) async => _dados.contas
-      .where((c) => c.espaco == espaco && !_dados.excluidos.contains(c.id))
-      .toList();
+  Future<List<Conta>> contas(String espaco) async {
+    final lidas = _dados.contas
+        .where((c) => c.espaco == espaco && !_dados.excluidos.contains(c.id))
+        .toList();
+    if (atrasoNasContas > Duration.zero) {
+      await Future<void>.delayed(atrasoNasContas);
+    }
+    return lidas;
+  }
 
   @override
   Future<Conta> salvarConta(
@@ -528,6 +569,7 @@ class NucleoDeMentira implements Nucleo {
 
   @override
   Future<Rascunho> interpretar(String espaco, String linha) async {
+    _lancar(() => excecaoAoInterpretar, () => excecaoAoInterpretar = null);
     if (atrasoAoInterpretar > Duration.zero) {
       await Future<void>.delayed(atrasoAoInterpretar);
     }
@@ -626,9 +668,9 @@ class NucleoDeMentira implements Nucleo {
       );
     }
     final limite = achada.dados.limite;
-    final saldo = (await posicao(
-      achada.espaco,
-    )).contas.firstWhere((s) => s.conta.id == conta).saldo;
+    final saldo = (await posicao(achada.espaco)).contas
+        .firstWhere((s) => s.conta.id == conta)
+        .saldo;
     return Cartao(
       conta: achada,
       diaFechamento: ciclo.fecha,
@@ -640,6 +682,8 @@ class NucleoDeMentira implements Nucleo {
 
   @override
   Future<List<Movimento>> lancamentosDaFatura(String conta, String mes) async {
+    final atraso = atrasoNaFatura?.call(mes) ?? Duration.zero;
+    if (atraso > Duration.zero) await Future<void>.delayed(atraso);
     final ciclo = _cicloDe(conta);
     if (ciclo == null) throw const Falha(codigo: 'cartao.fatura', esperaS: 0);
     return _dados.movimentos
@@ -746,7 +790,11 @@ class NucleoDeMentira implements Nucleo {
   }
 
   /// As ocorrencias da regra entre as duas datas (as duas entram): (competencia, dia).
-  List<(String, String)> _ocorrencias(DadosDaContaFixa r, String de, String ate) {
+  List<(String, String)> _ocorrencias(
+    DadosDaContaFixa r,
+    String de,
+    String ate,
+  ) {
     final saida = <(String, String)>[];
     final inicio = _data(r.inicio);
     final fim = r.fim;
@@ -792,6 +840,8 @@ class NucleoDeMentira implements Nucleo {
     String ate,
     String hoje,
   ) async {
+    final falha = falhaNasPrevistas;
+    if (falha != null) throw Falha(codigo: falha, esperaS: 0);
     final saida = <Prevista>[];
     for (final fixa in await contasFixas(espaco)) {
       final feitas = _dados.resolvidas[fixa.id] ?? const {};
@@ -1036,11 +1086,18 @@ class CofreDeMentira implements CofreDoAparelho {
 class ArmazemDeMentira implements ArmazemDePreferencias {
   Map<String, Object?> valores = {};
 
+  /// Quanto cada gravacao demora, na ordem em que chegam (a que passar da lista nao demora).
+  List<Duration> atrasos = [];
+  int _gravadas = 0;
+
   @override
   Future<Map<String, Object?>> ler() async => Map.of(valores);
 
   @override
   Future<void> gravar(Map<String, Object?> valores) async {
-    this.valores = Map.of(valores);
+    final copia = Map.of(valores);
+    final n = _gravadas++;
+    if (n < atrasos.length) await Future<void>.delayed(atrasos[n]);
+    this.valores = copia;
   }
 }

@@ -31,6 +31,12 @@ class _EstadoDoCartao extends State<TelaCartao> {
   Object? _erro;
   int _versaoLida = -1;
 
+  /// So' a resposta do ultimo pedido entra: a leitura antiga voltava a fatura escolhida no meio para a anterior.
+  int _pedido = 0;
+
+  /// As compras sendo excluidas agora: o segundo toque longo nao exclui de novo.
+  final _excluindo = <String>{};
+
   Sessao get _sessao => widget.sessao;
 
   @override
@@ -62,6 +68,7 @@ class _EstadoDoCartao extends State<TelaCartao> {
   }
 
   Future<void> _ler() async {
+    final pedido = ++_pedido;
     _versaoLida = _sessao.versao;
     try {
       final cartao = await _sessao.nucleo.cartao(widget.conta.id, _sessao.hoje);
@@ -72,7 +79,7 @@ class _EstadoDoCartao extends State<TelaCartao> {
         widget.conta.id,
         mes,
       );
-      if (!mounted) return;
+      if (!mounted || pedido != _pedido) return;
       setState(() {
         _cartao = cartao;
         _mes = mes;
@@ -80,29 +87,26 @@ class _EstadoDoCartao extends State<TelaCartao> {
         _erro = null;
       });
     } on Object catch (erro) {
-      if (mounted) setState(() => _erro = erro);
+      if (!mounted || pedido != _pedido) return;
+      // com o cartao na tela a falha vira aviso; sem ele, o corpo mostra o erro
+      if (_cartao == null) {
+        setState(() => _erro = erro);
+      } else {
+        mostrarFalha(context, erro);
+      }
     }
   }
 
-  Future<void> _escolher(String mes) async {
+  /// Outra fatura: rele o cartao junto, para a resposta de uma leitura antiga nao passar por cima desta.
+  Future<void> _escolher(String mes) {
     setState(() => _mes = mes);
-    try {
-      final lancamentos = await _sessao.nucleo.lancamentosDaFatura(
-        widget.conta.id,
-        mes,
-      );
-      if (mounted && _mes == mes) setState(() => _lancamentos = lancamentos);
-    } on Object catch (erro) {
-      if (mounted) mostrarFalha(context, erro);
-    }
+    return _ler();
   }
 
   Future<void> _alterar() => Navigator.of(context).push<void>(
     MaterialPageRoute(
-      builder: (_) => TelaConta(
-        sessao: _sessao,
-        conta: _cartao?.conta ?? widget.conta,
-      ),
+      builder: (_) =>
+          TelaConta(sessao: _sessao, conta: _cartao?.conta ?? widget.conta),
     ),
   );
 
@@ -111,11 +115,8 @@ class _EstadoDoCartao extends State<TelaCartao> {
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (_) => _Pagar(
-        sessao: _sessao,
-        cartao: _cartao!.conta,
-        fatura: fatura,
-      ),
+      builder: (_) =>
+          _Pagar(sessao: _sessao, cartao: _cartao!.conta, fatura: fatura),
     );
     if (pago == true && mounted) {
       ScaffoldMessenger.of(context)
@@ -126,7 +127,7 @@ class _EstadoDoCartao extends State<TelaCartao> {
 
   Future<void> _excluirCompra(Movimento parcela) async {
     final grupo = parcela.grupo;
-    if (grupo == null) return;
+    if (grupo == null || !_excluindo.add(grupo)) return;
     final avisos = ScaffoldMessenger.of(context);
     try {
       final excluidas = await _sessao.nucleo.excluirCompra(grupo);
@@ -155,6 +156,8 @@ class _EstadoDoCartao extends State<TelaCartao> {
         );
     } on Object catch (erro) {
       if (mounted) mostrarFalha(context, erro);
+    } finally {
+      _excluindo.remove(grupo);
     }
   }
 
@@ -245,9 +248,7 @@ class _EstadoDoCartao extends State<TelaCartao> {
               categoria: _sessao.categoria(m.categoria),
               oculto: oculto,
               hoje: hoje,
-              aoExcluirCompra: m.grupo == null
-                  ? null
-                  : () => _excluirCompra(m),
+              aoExcluirCompra: m.grupo == null ? null : () => _excluirCompra(m),
             ),
         ],
       );
@@ -457,10 +458,7 @@ class _Situacao extends StatelessWidget {
         tema.colorScheme.primaryContainer,
         tema.colorScheme.onPrimaryContainer,
       ),
-      _ => (
-        tema.colorScheme.surfaceContainerHigh,
-        tema.colorScheme.onSurface,
-      ),
+      _ => (tema.colorScheme.surfaceContainerHigh, tema.colorScheme.onSurface),
     };
     return Container(
       padding: const .symmetric(horizontal: 10, vertical: 4),
@@ -558,10 +556,7 @@ class _LinhaDaFatura extends StatelessWidget {
     return ListTile(
       key: Key('na_fatura_${m.id}'),
       contentPadding: const .symmetric(horizontal: 20),
-      leading: Marca(
-        cor: categoria?.dados.cor,
-        icone: categoria?.dados.icone,
-      ),
+      leading: Marca(cor: categoria?.dados.cor, icone: categoria?.dados.icone),
       title: Text(titulo, maxLines: 1, overflow: .ellipsis),
       subtitle: Text('${diaCurto(m.data, hoje)}$parcela'),
       trailing: Valor(m.valor, oculto: oculto, comCor: m.valor > 0),
@@ -627,13 +622,13 @@ class _EstadoDePagar extends State<_Pagar> {
     return contas.isEmpty ? null : contas.first.id;
   }
 
-  List<Conta> get _pagadoras => widget.sessao.contasEmUso
-      .where((c) => c.dados.tipo != .cartao)
-      .toList();
+  List<Conta> get _pagadoras =>
+      widget.sessao.contasEmUso.where((c) => c.dados.tipo != .cartao).toList();
 
   Future<void> _confirmar() async {
     final de = _de;
-    if (de == null || _valor <= 0) return;
+    // dois toques no mesmo quadro lancavam dois pagamentos
+    if (_ocupado || de == null || _valor <= 0) return;
     setState(() {
       _ocupado = true;
       _erro = null;

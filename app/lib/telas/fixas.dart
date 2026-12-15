@@ -58,6 +58,9 @@ class _EstadoDasFixas extends State<TelaFixas> {
   List<SugestaoDeFixa> _sugestoes = const [];
   int _versaoLida = -1;
 
+  /// So' a resposta do ultimo pedido entra.
+  int _pedido = 0;
+
   /// As sugestoes sendo aceitas agora: o segundo toque antes do nucleo responder nao cria a fixa de novo.
   final _aceitando = <String>{};
 
@@ -87,6 +90,7 @@ class _EstadoDasFixas extends State<TelaFixas> {
   }
 
   Future<void> _ler() async {
+    final pedido = ++_pedido;
     _versaoLida = _sessao.versao;
     try {
       final fixas = await _sessao.nucleo.contasFixas(_sessao.espaco);
@@ -94,7 +98,7 @@ class _EstadoDasFixas extends State<TelaFixas> {
         _sessao.espaco,
         _sessao.hoje,
       );
-      if (mounted) {
+      if (mounted && pedido == _pedido) {
         setState(() {
           _fixas = fixas;
           _sugestoes = sugestoes;
@@ -208,9 +212,15 @@ class _EstadoDasFixas extends State<TelaFixas> {
                         key: Key('fixa_${fixa.dados.descricao}'),
                         contentPadding: const .symmetric(horizontal: 20),
                         leading: Marca(
-                          cor: _sessao.categoria(fixa.dados.categoria)?.dados.cor,
+                          cor: _sessao
+                              .categoria(fixa.dados.categoria)
+                              ?.dados
+                              .cor,
                           icone:
-                              _sessao.categoria(fixa.dados.categoria)?.dados.icone ??
+                              _sessao
+                                  .categoria(fixa.dados.categoria)
+                                  ?.dados
+                                  .icone ??
                               'repetir',
                         ),
                         title: Text(
@@ -328,7 +338,10 @@ class _EstadoDaFixa extends State<TelaFixa> {
   late int _centavos = (_base?.valor ?? 0).abs();
   late String? _conta =
       _base?.conta ??
-      widget.sessao.contasEmUso.where((c) => c.dados.tipo != .cartao).firstOrNull?.id;
+      widget.sessao.contasEmUso
+          .where((c) => c.dados.tipo != .cartao)
+          .firstOrNull
+          ?.id;
   late String? _categoria = _base?.categoria;
   late Frequencia _frequencia = _base?.frequencia ?? .mensal;
   late int _intervalo = _base?.intervalo ?? 1;
@@ -358,6 +371,8 @@ class _EstadoDaFixa extends State<TelaFixa> {
   }
 
   Future<void> _fazer(Future<void> Function() acao) async {
+    // trava antes do primeiro await: o segundo toque no mesmo quadro chega antes do botao se apagar
+    if (_ocupado) return;
     setState(() {
       _ocupado = true;
       _erro = null;
@@ -476,12 +491,15 @@ class _EstadoDaFixa extends State<TelaFixa> {
               ListTile(
                 key: const Key('conta_da_fixa'),
                 contentPadding: .zero,
-                leading: Marca(cor: conta?.dados.cor, icone: conta?.dados.icone),
+                leading: Marca(
+                  cor: conta?.dados.cor,
+                  icone: conta?.dados.icone,
+                ),
                 title: Text(conta?.dados.nome ?? 'Escolha a conta'),
                 subtitle: const Text('Conta'),
                 onTap: () async {
                   final id = await escolherConta(context, _sessao);
-                  if (id != null) setState(() => _conta = id);
+                  if (id != null && mounted) setState(() => _conta = id);
                 },
               ),
               ListTile(
@@ -499,7 +517,7 @@ class _EstadoDaFixa extends State<TelaFixa> {
                     _sessao,
                     natureza: natureza,
                   );
-                  if (id != null) setState(() => _categoria = id);
+                  if (id != null && mounted) setState(() => _categoria = id);
                 },
               ),
               const SizedBox(height: 16),

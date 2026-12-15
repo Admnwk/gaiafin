@@ -2,6 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../pecas.dart';
@@ -80,7 +82,7 @@ class _EstadoDaCasca extends State<Casca> {
                     style: TextButton.styleFrom(
                       foregroundColor: tema.colorScheme.onTertiaryContainer,
                     ),
-                    onPressed: _sessao.bloquear,
+                    onPressed: () => unawaited(_sessao.bloquear()),
                     child: const Text('Sair'),
                   ),
                 ],

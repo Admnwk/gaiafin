@@ -69,13 +69,20 @@ class _EstadoDoBloqueio extends State<TelaBloqueio> {
   }
 
   Future<void> _oferecerBiometria() async {
-    final pode = await _sessao.podeAbrirComBiometria();
+    final bool pode;
+    try {
+      pode = await _sessao.podeAbrirComBiometria();
+    } on Object {
+      // sem resposta do cofre, a biometria so' nao e' oferecida: o PIN continua valendo
+      return;
+    }
     if (!mounted || !pode) return;
     setState(() => _comBiometria = true);
     await _abrirComBiometria();
   }
 
   Future<void> _abrirComBiometria() async {
+    if (_ocupado) return;
     setState(() => _ocupado = true);
     try {
       await _sessao.abrirComBiometria();
@@ -90,10 +97,19 @@ class _EstadoDoBloqueio extends State<TelaBloqueio> {
           _comBiometria = false;
         }
       });
+    } on Object catch (erro) {
+      // qualquer outro erro solta o teclado: preso em _ocupado, nao dava mais para digitar o PIN
+      if (!mounted) return;
+      setState(() {
+        _ocupado = false;
+        _erro = textoDaFalha(erro);
+      });
     }
   }
 
   Future<void> _abrir(String segredo) async {
+    // Enter duas vezes no mesmo quadro: a segunda tentativa contava como mais um erro
+    if (_ocupado) return;
     setState(() {
       _ocupado = true;
       _erro = null;
@@ -109,6 +125,14 @@ class _EstadoDoBloqueio extends State<TelaBloqueio> {
         _senha.clear();
         _esperar(guarda?.esperaS ?? falha.esperaS);
         _erro = falha.codigo == 'guarda.aguarde' ? null : textoDaFalha(falha);
+      });
+    } on Object catch (erro) {
+      if (!mounted) return;
+      setState(() {
+        _ocupado = false;
+        _digitado = '';
+        _senha.clear();
+        _erro = textoDaFalha(erro);
       });
     }
   }
