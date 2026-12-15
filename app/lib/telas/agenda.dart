@@ -10,6 +10,7 @@ import '../pecas.dart';
 import '../sessao.dart';
 import '../tema.dart';
 import '../textos.dart';
+import '../uma_vez.dart';
 import 'cartao.dart';
 import 'fixas.dart';
 import 'lancar.dart';
@@ -144,6 +145,9 @@ Future<void> confirmarPrevista(
   }
 }
 
+/// Os pulos em curso, por fixa e competencia: o segundo toque no "Pular" nao pula de novo.
+final _pulos = Trava();
+
 /// Pula a prevista, com desfazer.
 Future<void> pularPrevista(
   BuildContext context,
@@ -152,34 +156,43 @@ Future<void> pularPrevista(
 ) async {
   final avisos = ScaffoldMessenger.of(context);
   try {
-    final pulo = await sessao.nucleo.pular(
-      prevista.fixa.id,
-      prevista.competencia,
+    await _pulos.umaVez(
+      '${prevista.fixa.id}/${prevista.competencia}',
+      () async {
+        final pulo = await sessao.nucleo.pular(
+          prevista.fixa.id,
+          prevista.competencia,
+        );
+        await sessao.depoisDeGravar();
+        avisos
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              persist: false,
+              content: const Text('Pulada desta vez.'),
+              action: SnackBarAction(
+                label: 'Desfazer',
+                onPressed: () async {
+                  try {
+                    // uma vez: SnackBarAction, um toque so' (material_ui snack_bar.dart:148)
+                    await sessao.nucleo.excluir(.pulo, pulo);
+                    await sessao.depoisDeGravar();
+                  } on Object catch (erro) {
+                    // a linha da pulada ja' saiu da tela (o context dela morreu): o aviso vai pelo messenger guardado
+                    avisos
+                      ..hideCurrentSnackBar()
+                      ..showSnackBar(
+                        SnackBar(content: Text(textoDaFalha(erro))),
+                      );
+                  }
+                },
+              ),
+            ),
+          );
+      },
     );
-    await sessao.recarregar();
-    avisos
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          persist: false,
-          content: const Text('Pulada desta vez.'),
-          action: SnackBarAction(
-            label: 'Desfazer',
-            onPressed: () async {
-              try {
-                await sessao.nucleo.excluir(.pulo, pulo);
-                await sessao.recarregar();
-              } on Object catch (erro) {
-                // a linha da pulada ja' saiu da tela (o context dela morreu): o aviso vai pelo messenger guardado
-                avisos
-                  ..hideCurrentSnackBar()
-                  ..showSnackBar(SnackBar(content: Text(textoDaFalha(erro))));
-              }
-            },
-          ),
-        ),
-      );
-  } on Object catch (erro) {
+  } on Object catch (erro, pilha) {
+    relatarSeNaoFalha(erro, pilha);
     if (context.mounted) mostrarFalha(context, erro);
   }
 }
@@ -763,24 +776,18 @@ class _Confirmar extends StatefulWidget {
   State<_Confirmar> createState() => _EstadoDeConfirmar();
 }
 
-class _EstadoDeConfirmar extends State<_Confirmar> {
+class _EstadoDeConfirmar extends State<_Confirmar> with UmaDeCadaVez {
   late int _valor = widget.prevista.fixa.dados.valor.abs();
   late String _data = widget.prevista.atrasada
       ? widget.sessao.hoje
       : widget.prevista.data;
-  bool _ocupado = false;
   String? _erro;
 
-  Future<void> _lancar() async {
-    // dois toques no mesmo quadro: o segundo so' parava na recusa do nucleo
-    if (_ocupado) return;
-    setState(() {
-      _ocupado = true;
-      _erro = null;
-    });
+  Future<void> _lancar() {
     final fixa = widget.prevista.fixa.dados;
     final valor = fixa.valor < 0 ? -_valor : _valor;
-    try {
+    return umaVez(() async {
+      setState(() => _erro = null);
       await widget.sessao.nucleo.confirmar(
         widget.prevista.fixa.id,
         widget.prevista.competencia,
@@ -789,16 +796,9 @@ class _EstadoDeConfirmar extends State<_Confirmar> {
           data: _data == widget.prevista.data ? null : _data,
         ),
       );
-      await widget.sessao.recarregar();
-      if (mounted) Navigator.pop(context, true);
-    } on Object catch (erro) {
-      if (mounted) {
-        setState(() {
-          _ocupado = false;
-          _erro = textoDaFalha(erro);
-        });
-      }
-    }
+      await widget.sessao.depoisDeGravar();
+      sair(true);
+    }, aoFalhar: (erro) => setState(() => _erro = textoDaFalha(erro)));
   }
 
   @override
@@ -863,7 +863,7 @@ class _EstadoDeConfirmar extends State<_Confirmar> {
           const SizedBox(height: 12),
           FilledButton(
             key: const Key('confirmar_prevista'),
-            onPressed: _ocupado || _valor == 0 ? null : _lancar,
+            onPressed: ocupado || _valor == 0 ? null : _lancar,
             child: const Text('Lançar'),
           ),
         ],

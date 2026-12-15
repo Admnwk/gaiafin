@@ -184,12 +184,11 @@ void main() {
     test('bloquear no meio de recarregar: as listas nao voltam', () async {
       final banca = await sessaoAberta();
       expect(banca.sessao.contas, isNotEmpty);
-      banca.nucleo.atrasoNasContas = const Duration(milliseconds: 50);
-      // o banco fecha no meio: a leitura seguinte falha, e a que ja' tinha lido nao pode entrar
-      final recarregou = expectLater(
-        banca.sessao.recarregar(),
-        throwsA(anything),
-      );
+      // a ultima leitura (os totais) ja' esta' a caminho, com tudo lido do banco aberto, quando o banco fecha:
+      // ela volta SEM erro, e e' a ficha da leitura que a impede de repor as listas
+      banca.nucleo.atrasoNosTotais = const Duration(milliseconds: 80);
+      final recarregou = banca.sessao.recarregar();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
       await banca.sessao.bloquear();
       await recarregou;
       expect(banca.sessao.fase, Fase.bloqueada);
@@ -276,6 +275,8 @@ void main() {
       banca.nucleo.excecaoAoAbrir = StateError('ponte');
       await digitar(tester, pin);
       expect(find.text('Algo deu errado.'), findsOneWidget);
+      // e o defeito foi para o registro
+      expect(tester.takeException(), isA<StateError>());
       await digitar(tester, pin);
       expect(banca.sessao.fase, Fase.aberta);
     });
@@ -287,13 +288,14 @@ void main() {
       await digitar(tester, pin);
       await digitar(tester, pin);
       expect(find.text('Algo deu errado.'), findsOneWidget);
+      expect(tester.takeException(), isA<StateError>());
       await digitar(tester, pin);
       await digitar(tester, pin);
       expect(banca.nucleo.guardasPedidas, 2);
       expect(find.text('Anote a frase de recuperação'), findsOneWidget);
     });
 
-    testWidgets('lancar: a leitura da linha falhou e o Salvar volta', (
+    testWidgets('lancar: a leitura da linha falhou, a linha vale como texto', (
       tester,
     ) async {
       final banca = await aberto(tester);
@@ -303,10 +305,68 @@ void main() {
       await tester.enterText(find.byKey(const Key('linha')), 'cinema');
       await tester.tap(find.byKey(const Key('salvar')));
       await tester.pumpAndSettle();
-      expect(find.text('Algo deu errado.'), findsOneWidget);
-      expect(banca.nucleo.lancados, isEmpty);
-      await tocar(tester, find.byKey(const Key('salvar')));
-      expect(banca.nucleo.lancados, hasLength(1));
+      expect(tester.takeException(), isA<StateError>());
+      expect(banca.nucleo.lancados.single.descricao, 'cinema');
+    });
+
+    testWidgets('lancar: a leitura da linha falhou durante a digitacao', (
+      tester,
+    ) async {
+      final banca = await aberto(tester);
+      await tocar(tester, find.byKey(const Key('lancar')));
+      banca.nucleo.excecaoAoInterpretar = StateError('ponte');
+      // ninguem espera a leitura que o temporizador dispara: o erro nao pode ficar sem quem o trate
+      await tester.enterText(find.byKey(const Key('linha')), 'cinema');
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isA<StateError>());
+      expect(find.byKey(const Key('salvar')), findsOneWidget);
+    });
+
+    testWidgets(
+      'gravou e a releitura falhou: a tela fecha, nao grava de novo',
+      (tester) async {
+        final banca = await aberto(tester);
+        await tocar(tester, find.text('Contas'));
+        await tocar(tester, find.byKey(const Key('nova_conta')));
+        await tester.enterText(find.byKey(const Key('nome')), 'Poupança');
+        final antes = banca.nucleo.gravacoes;
+        banca.nucleo.excecaoNasContas = StateError('ponte');
+        await tocar(tester, find.byKey(const Key('salvar')));
+        expect(tester.takeException(), isA<StateError>());
+        expect(banca.nucleo.gravacoes - antes, 1);
+        // a tela de nova conta fechou: nao ha' Salvar para tocar de novo
+        expect(find.byKey(const Key('salvar')), findsNothing);
+      },
+    );
+
+    testWidgets('fixas: a leitura falhou, sem roda eterna', (tester) async {
+      final banca = await aberto(tester);
+      await tocar(tester, find.text('Agenda').last);
+      banca.nucleo.falhaNasFixas = 'banco.falha';
+      await tocar(tester, find.byKey(const Key('abrir_fixas')));
+      expect(find.byKey(const Key('fixas_falhou')), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      banca.nucleo.falhaNasFixas = null;
+      await tocar(tester, find.byKey(const Key('fixas_de_novo')));
+      expect(find.byKey(const Key('fixas_vazio')), findsOneWidget);
+    });
+
+    testWidgets('cartao: a fatura que nao leu nao fica no cabecalho', (
+      tester,
+    ) async {
+      final (banca, visa) = await comCartao(tester);
+      final parcelas = await compraEm3x(banca, visa);
+      await tocar(tester, find.text('Contas'));
+      await tocar(tester, find.byKey(const Key('conta_Visa')));
+      banca.nucleo.faturasQueFalham = {'2027-03'};
+      await tocar(tester, find.byKey(const Key('fatura_2027-03')));
+      expect(find.byType(SnackBar), findsOneWidget);
+      bool escolhida(String mes) =>
+          tester.widget<ChoiceChip>(find.byKey(Key('fatura_$mes'))).selected;
+      expect(escolhida('2027-01'), isTrue);
+      expect(escolhida('2027-03'), isFalse);
+      expect(find.byKey(Key('na_fatura_${parcelas[0].id}')), findsOneWidget);
     });
 
     testWidgets('agenda: a leitura do mes falhou, sem roda eterna', (

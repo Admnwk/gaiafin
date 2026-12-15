@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import '../nucleo.dart';
 import '../pecas.dart';
 import '../sessao.dart';
+import '../uma_vez.dart';
 import 'frase.dart';
 import 'segredo.dart';
 
@@ -28,14 +29,14 @@ class PrimeiraVez extends StatefulWidget {
   State<PrimeiraVez> createState() => _EstadoDaPrimeiraVez();
 }
 
-class _EstadoDaPrimeiraVez extends State<PrimeiraVez> {
+class _EstadoDaPrimeiraVez extends State<PrimeiraVez> with UmaDeCadaVez {
   _Passo _passo = .boasVindas;
   String _frase = '';
-  bool _ocupado = false;
 
   Sessao get _sessao => widget.sessao;
 
   Future<void> _criar(String segredo, TipoDeSegredo tipo) async {
+    // uma vez: EscolherSegredo._entregar
     final frase = await _sessao.criar(segredo, tipo);
     if (!mounted) return;
     setState(() {
@@ -54,8 +55,7 @@ class _EstadoDaPrimeiraVez extends State<PrimeiraVez> {
     }
   }
 
-  Future<void> _concluir({bool comBiometria = false}) async {
-    setState(() => _ocupado = true);
+  Future<void> _concluir({bool comBiometria = false}) => umaVez(() async {
     try {
       if (comBiometria) await _sessao.ligarBiometria();
     } on Object catch (erro) {
@@ -63,25 +63,10 @@ class _EstadoDaPrimeiraVez extends State<PrimeiraVez> {
       if (mounted) mostrarFalha(context, erro);
     }
     _frase = '';
-    try {
-      await _sessao.concluirPrimeiraVez();
-    } on Object catch (erro) {
-      if (!mounted) return;
-      setState(() => _ocupado = false);
-      mostrarFalha(context, erro);
-    }
-  }
+    await _sessao.concluirPrimeiraVez();
+  });
 
-  Future<void> _verExemplo() async {
-    setState(() => _ocupado = true);
-    try {
-      await _sessao.entrarNaDemonstracao();
-    } on Object catch (erro) {
-      if (!mounted) return;
-      setState(() => _ocupado = false);
-      mostrarFalha(context, erro);
-    }
-  }
+  Future<void> _verExemplo() => umaVez(_sessao.entrarNaDemonstracao);
 
   @override
   Widget build(BuildContext context) {
@@ -116,7 +101,7 @@ class _EstadoDaPrimeiraVez extends State<PrimeiraVez> {
         body: SafeArea(
           child: switch (_passo) {
             _Passo.boasVindas => _BoasVindas(
-              ocupado: _ocupado,
+              ocupado: ocupado,
               aoComecar: () => setState(() => _passo = .segredo),
               aoVerExemplo: _verExemplo,
             ),
@@ -136,7 +121,7 @@ class _EstadoDaPrimeiraVez extends State<PrimeiraVez> {
               aoVerDeNovo: () => setState(() => _passo = .frase),
             ),
             _Passo.biometria => _Biometria(
-              ocupado: _ocupado,
+              ocupado: ocupado,
               aoLigar: () => _concluir(comBiometria: true),
               aoPular: _concluir,
             ),

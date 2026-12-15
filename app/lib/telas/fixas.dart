@@ -9,6 +9,7 @@ import '../nucleo.dart';
 import '../pecas.dart';
 import '../sessao.dart';
 import '../textos.dart';
+import '../uma_vez.dart';
 import 'escolhas.dart';
 
 /// A chave de uma sugestao para lembrar que foi dispensada: a conta e a descricao sem acento nem maiuscula.
@@ -53,7 +54,7 @@ class TelaFixas extends StatefulWidget {
   State<TelaFixas> createState() => _EstadoDasFixas();
 }
 
-class _EstadoDasFixas extends State<TelaFixas> {
+class _EstadoDasFixas extends State<TelaFixas> with UmaDeCadaVez {
   List<ContaFixa>? _fixas;
   List<SugestaoDeFixa> _sugestoes = const [];
   int _versaoLida = -1;
@@ -61,8 +62,8 @@ class _EstadoDasFixas extends State<TelaFixas> {
   /// So' a resposta do ultimo pedido entra.
   int _pedido = 0;
 
-  /// As sugestoes sendo aceitas agora: o segundo toque antes do nucleo responder nao cria a fixa de novo.
-  final _aceitando = <String>{};
+  /// A primeira leitura falhou: no lugar da roda que nunca para, o erro e o "Tentar de novo".
+  Object? _erro;
 
   Sessao get _sessao => widget.sessao;
 
@@ -102,10 +103,17 @@ class _EstadoDasFixas extends State<TelaFixas> {
         setState(() {
           _fixas = fixas;
           _sugestoes = sugestoes;
+          _erro = null;
         });
       }
     } on Object catch (erro) {
-      if (mounted) mostrarFalha(context, erro);
+      if (!mounted || pedido != _pedido) return;
+      // com a lista na tela a falha vira aviso; sem ela, o corpo mostra o erro
+      if (_fixas == null) {
+        setState(() => _erro = erro);
+      } else {
+        mostrarFalha(context, erro);
+      }
     }
   }
 
@@ -119,9 +127,8 @@ class _EstadoDasFixas extends State<TelaFixas> {
 
   Future<void> _aceitar(SugestaoDeFixa s) async {
     final chave = chaveDaSugestao(s);
-    if (!_aceitando.add(chave)) return;
     final avisos = ScaffoldMessenger.of(context);
-    try {
+    await umaVezPor(chave, () async {
       await _sessao.nucleo.salvarContaFixa(
         _sessao.espaco,
         null,
@@ -136,17 +143,21 @@ class _EstadoDasFixas extends State<TelaFixas> {
           inicio: inicioDaSugestao(s.dia, _sessao.agora()),
         ),
       );
-      await _sessao.recarregar();
+      // aceita, sai da lista ja': um toque antes de a leitura nova chegar criava outra fixa igual
+      if (mounted) {
+        setState(
+          () => _sugestoes = _sugestoes
+              .where((x) => chaveDaSugestao(x) != chave)
+              .toList(),
+        );
+      }
+      await _sessao.depoisDeGravar();
       avisos
         ..hideCurrentSnackBar()
         ..showSnackBar(
           SnackBar(content: Text('"${s.descricao}" virou conta fixa.')),
         );
-    } on Object catch (erro) {
-      // so' a falha libera a sugestao; aceita, ela sai da lista na proxima leitura
-      _aceitando.remove(chave);
-      if (mounted) mostrarFalha(context, erro);
-    }
+    });
   }
 
   @override
@@ -169,7 +180,32 @@ class _EstadoDasFixas extends State<TelaFixas> {
       body: SafeArea(
         child: Coluna(
           largura: 720,
-          child: fixas == null
+          child: fixas == null && _erro != null
+              ? Center(
+                  child: Padding(
+                    padding: const .all(24),
+                    child: Column(
+                      mainAxisSize: .min,
+                      children: [
+                        Text(
+                          textoDaFalha(_erro!),
+                          key: const Key('fixas_falhou'),
+                          textAlign: .center,
+                        ),
+                        const SizedBox(height: 8),
+                        TextButton(
+                          key: const Key('fixas_de_novo'),
+                          onPressed: () {
+                            setState(() => _erro = null);
+                            _ler();
+                          },
+                          child: const Text('Tentar de novo'),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              : fixas == null
               ? const Center(child: CircularProgressIndicator())
               : ListView(
                   padding: const .only(top: 8, bottom: 96),
@@ -331,7 +367,7 @@ class TelaFixa extends StatefulWidget {
   State<TelaFixa> createState() => _EstadoDaFixa();
 }
 
-class _EstadoDaFixa extends State<TelaFixa> {
+class _EstadoDaFixa extends State<TelaFixa> with UmaDeCadaVez {
   late final DadosDaContaFixa? _base = widget.fixa?.dados ?? widget.rascunho;
   late final _descricao = TextEditingController(text: _base?.descricao);
   late bool _entrada = (_base?.valor ?? -1) > 0;
@@ -348,7 +384,6 @@ class _EstadoDaFixa extends State<TelaFixa> {
   late int? _dia = _base?.dia;
   late String _inicio = _base?.inicio ?? widget.sessao.hoje;
   late String? _fim = _base?.fim;
-  bool _ocupado = false;
   String? _erro;
 
   Sessao get _sessao => widget.sessao;
@@ -370,25 +405,12 @@ class _EstadoDaFixa extends State<TelaFixa> {
     return escolhido == null ? atual : paraIso(escolhido);
   }
 
-  Future<void> _fazer(Future<void> Function() acao) async {
-    // trava antes do primeiro await: o segundo toque no mesmo quadro chega antes do botao se apagar
-    if (_ocupado) return;
-    setState(() {
-      _ocupado = true;
-      _erro = null;
-    });
-    try {
-      await acao();
-      await _sessao.recarregar();
-      if (mounted) Navigator.pop(context);
-    } on Object catch (erro) {
-      if (!mounted) return;
-      setState(() {
-        _ocupado = false;
-        _erro = textoDaFalha(erro);
-      });
-    }
-  }
+  Future<void> _fazer(Future<void> Function() acao) => umaVez(() async {
+    setState(() => _erro = null);
+    await acao();
+    await widget.sessao.depoisDeGravar();
+    sair();
+  }, aoFalhar: (erro) => setState(() => _erro = textoDaFalha(erro)));
 
   Future<void> _salvar() async {
     final conta = _conta;
@@ -439,7 +461,7 @@ class _EstadoDaFixa extends State<TelaFixa> {
               key: const Key('excluir'),
               tooltip: 'Excluir',
               icon: const Icon(Icons.delete_outline),
-              onPressed: _ocupado
+              onPressed: ocupado
                   ? null
                   : () => _fazer(
                       () => _sessao.nucleo.excluir(.contaFixa, widget.fixa!.id),
@@ -646,7 +668,7 @@ class _EstadoDaFixa extends State<TelaFixa> {
                   ),
                 FilledButton(
                   key: const Key('salvar'),
-                  onPressed: _ocupado ? null : _salvar,
+                  onPressed: ocupado ? null : _salvar,
                   child: const Text('Salvar'),
                 ),
               ],

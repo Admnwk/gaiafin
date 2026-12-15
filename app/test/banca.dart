@@ -12,6 +12,7 @@ import 'package:gaiafin/sessao.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'nucleo_de_mentira.dart';
+import 'nucleo_hostil.dart';
 
 export 'nucleo_de_mentira.dart';
 
@@ -21,8 +22,9 @@ const String pin = '135790';
 class Banca {
   Banca({bool biometria = false}) : cofre = CofreDeMentira(pronto: biometria) {
     preferencias = Preferencias(armazem);
+    // a sessao fala com o nucleo pelo hostil (respostas fora de ordem); o teste le o de mentira direto
     sessao = Sessao(
-      nucleo: nucleo,
+      nucleo: NucleoHostil(nucleo),
       cofre: cofre,
       preferencias: preferencias,
       agora: () => agora,

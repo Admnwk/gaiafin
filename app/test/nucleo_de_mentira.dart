@@ -127,6 +127,18 @@ class NucleoDeMentira implements Nucleo {
   /// Quanto [contas] demora DEPOIS de ler: a resposta chega com o que o banco tinha antes.
   Duration atrasoNasContas = Duration.zero;
 
+  /// Quanto [totais] demora DEPOIS de somar.
+  Duration atrasoNosTotais = Duration.zero;
+
+  /// Lancado (uma vez) pela proxima leitura das contas.
+  Object? excecaoNasContas;
+
+  /// As faturas cuja leitura falha.
+  Set<String> faturasQueFalham = {};
+
+  /// O codigo da falha que as contas fixas lancam enquanto estiver preenchido.
+  String? falhaNasFixas;
+
   /// Quanto [lancamentosDaFatura] demora, por mes da fatura.
   Duration Function(String mes)? atrasoNaFatura;
 
@@ -293,6 +305,7 @@ class NucleoDeMentira implements Nucleo {
 
   @override
   Future<List<Conta>> contas(String espaco) async {
+    _lancar(() => excecaoNasContas, () => excecaoNasContas = null);
     final lidas = _dados.contas
         .where((c) => c.espaco == espaco && !_dados.excluidos.contains(c.id))
         .toList();
@@ -536,6 +549,9 @@ class NucleoDeMentira implements Nucleo {
       if (m.data.compareTo(de) < 0 || m.data.compareTo(ate) > 0) continue;
       m.valor > 0 ? entradas += m.valor : saidas += m.valor;
     }
+    if (atrasoNosTotais > Duration.zero) {
+      await Future<void>.delayed(atrasoNosTotais);
+    }
     return Totais(entradas: entradas, saidas: saidas);
   }
 
@@ -684,6 +700,9 @@ class NucleoDeMentira implements Nucleo {
   Future<List<Movimento>> lancamentosDaFatura(String conta, String mes) async {
     final atraso = atrasoNaFatura?.call(mes) ?? Duration.zero;
     if (atraso > Duration.zero) await Future<void>.delayed(atraso);
+    if (faturasQueFalham.contains(mes)) {
+      throw const Falha(codigo: 'banco.falha', esperaS: 0);
+    }
     final ciclo = _cicloDe(conta);
     if (ciclo == null) throw const Falha(codigo: 'cartao.fatura', esperaS: 0);
     return _dados.movimentos
@@ -761,14 +780,18 @@ class NucleoDeMentira implements Nucleo {
   }
 
   @override
-  Future<List<ContaFixa>> contasFixas(String espaco) async => _dados.fixas
-      .where((f) => !_dados.excluidos.contains(f.id))
-      .where(
-        (f) => _dados.contas.any(
-          (c) => c.id == f.dados.conta && c.espaco == espaco,
-        ),
-      )
-      .toList();
+  Future<List<ContaFixa>> contasFixas(String espaco) async {
+    final falha = falhaNasFixas;
+    if (falha != null) throw Falha(codigo: falha, esperaS: 0);
+    return _dados.fixas
+        .where((f) => !_dados.excluidos.contains(f.id))
+        .where(
+          (f) => _dados.contas.any(
+            (c) => c.id == f.dados.conta && c.espaco == espaco,
+          ),
+        )
+        .toList();
+  }
 
   @override
   Future<ContaFixa> salvarContaFixa(

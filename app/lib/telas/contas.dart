@@ -8,6 +8,7 @@ import '../nucleo.dart';
 import '../pecas.dart';
 import '../sessao.dart';
 import '../textos.dart';
+import '../uma_vez.dart';
 import 'cartao.dart';
 import 'escolhas.dart';
 
@@ -117,7 +118,7 @@ class TelaConta extends StatefulWidget {
   State<TelaConta> createState() => _EstadoDaConta();
 }
 
-class _EstadoDaConta extends State<TelaConta> {
+class _EstadoDaConta extends State<TelaConta> with UmaDeCadaVez {
   late final _nome = TextEditingController(text: widget.conta?.dados.nome);
   late TipoDeConta _tipo = widget.conta?.dados.tipo ?? .corrente;
   late int _saldo = widget.conta?.dados.saldoInicial ?? 0;
@@ -129,7 +130,6 @@ class _EstadoDaConta extends State<TelaConta> {
   late int? _vencimento = widget.conta?.dados.diaVencimento;
   late int _limite = widget.conta?.dados.limite ?? 0;
   late String? _pagaCom = widget.conta?.dados.contaPagamento;
-  bool _ocupado = false;
   String? _erro;
 
   @override
@@ -138,25 +138,12 @@ class _EstadoDaConta extends State<TelaConta> {
     super.dispose();
   }
 
-  Future<void> _fazer(Future<void> Function() acao) async {
-    // trava antes do primeiro await: o segundo toque no mesmo quadro chega antes do botao se apagar
-    if (_ocupado) return;
-    setState(() {
-      _ocupado = true;
-      _erro = null;
-    });
-    try {
-      await acao();
-      await widget.sessao.recarregar();
-      if (mounted) Navigator.pop(context);
-    } on Object catch (erro) {
-      if (!mounted) return;
-      setState(() {
-        _ocupado = false;
-        _erro = textoDaFalha(erro);
-      });
-    }
-  }
+  Future<void> _fazer(Future<void> Function() acao) => umaVez(() async {
+    setState(() => _erro = null);
+    await acao();
+    await widget.sessao.depoisDeGravar();
+    sair();
+  }, aoFalhar: (erro) => setState(() => _erro = textoDaFalha(erro)));
 
   bool get _cartao => _tipo == .cartao;
 
@@ -205,7 +192,7 @@ class _EstadoDaConta extends State<TelaConta> {
               key: const Key('excluir'),
               tooltip: 'Excluir',
               icon: const Icon(Icons.delete_outline),
-              onPressed: _ocupado ? null : _excluir,
+              onPressed: ocupado ? null : _excluir,
             ),
         ],
       ),
@@ -334,7 +321,7 @@ class _EstadoDaConta extends State<TelaConta> {
                   ),
                 FilledButton(
                   key: const Key('salvar'),
-                  onPressed: _ocupado ? null : _salvar,
+                  onPressed: ocupado ? null : _salvar,
                   child: const Text('Salvar'),
                 ),
               ],
