@@ -54,7 +54,11 @@ class _EstadoDeEscolherSegredo extends State<EscolherSegredo>
   }
 
   Future<void> _entregar(String segredo) => umaVez(
-    () => widget.aoEscolher(segredo, _tipo),
+    () async {
+      await widget.aoEscolher(segredo, _tipo);
+      // deu certo: quem recebeu tira esta tela (passo seguinte, rota fechada, fase nova)
+      segurar();
+    },
     aoFalhar: (erro) => setState(() {
       _erro = textoDaFalha(erro);
       _primeiro = '';

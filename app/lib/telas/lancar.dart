@@ -90,7 +90,7 @@ void avisarMovimento(
                 onPressed: () async {
                   try {
                     await desfazer();
-                    await sessao.recarregar();
+                    await sessao.depoisDeGravar();
                   } on Object catch (erro) {
                     avisos.showSnackBar(
                       SnackBar(content: Text(textoDaFalha(erro))),
@@ -233,7 +233,10 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
     final Rascunho rascunho;
     try {
       rascunho = await _sessao.nucleo.interpretar(_sessao.espaco, texto);
-    } on Falha {
+    } on Object catch (erro, pilha) {
+      // sem leitura, a linha vale como descricao; o erro que nao e' Falha (defeito) vai para o registro. Pelo
+      // temporizador da digitacao ninguem espera este Future: um erro que escapasse daqui ficava sem quem o tratasse.
+      relatarSeNaoFalha(erro, pilha);
       _lido = texto;
       _descricao = texto.trim();
       return;
@@ -327,7 +330,7 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
         ),
       );
     }
-    await _sessao.recarregar();
+    await _sessao.depoisDeGravar();
     sair((_alterando ? Feito.alterado : Feito.criado, salvo));
   }, aoFalhar: (erro) => setState(() => _aviso = textoDaFalha(erro)));
 
@@ -336,7 +339,7 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
     if (movimento == null) return;
     await umaVez(() async {
       await _sessao.nucleo.excluir(_registroDe(movimento), movimento.id);
-      await _sessao.recarregar();
+      await _sessao.depoisDeGravar();
       sair((Feito.excluido, movimento));
     }, aoFalhar: (erro) => setState(() => _aviso = textoDaFalha(erro)));
   }

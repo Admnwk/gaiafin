@@ -35,6 +35,9 @@ class _EstadoDoCartao extends State<TelaCartao> with UmaDeCadaVez {
   /// So' a resposta do ultimo pedido entra: a leitura antiga voltava a fatura escolhida no meio para a anterior.
   int _pedido = 0;
 
+  /// A fatura dos lancamentos na tela: se a leitura de outra falha, a escolha volta para ela.
+  String? _mesDosLancamentos;
+
   Sessao get _sessao => widget.sessao;
 
   @override
@@ -81,6 +84,7 @@ class _EstadoDoCartao extends State<TelaCartao> with UmaDeCadaVez {
       setState(() {
         _cartao = cartao;
         _mes = mes;
+        _mesDosLancamentos = mes;
         _lancamentos = lancamentos;
         _erro = null;
       });
@@ -90,6 +94,8 @@ class _EstadoDoCartao extends State<TelaCartao> with UmaDeCadaVez {
       if (_cartao == null) {
         setState(() => _erro = erro);
       } else {
+        // a fatura escolhida nao leu: o cabecalho volta para a dos lancamentos que continuam na tela
+        setState(() => _mes = _mesDosLancamentos);
         mostrarFalha(context, erro);
       }
     }
@@ -129,7 +135,7 @@ class _EstadoDoCartao extends State<TelaCartao> with UmaDeCadaVez {
     final avisos = ScaffoldMessenger.of(context);
     await umaVezPor(grupo, () async {
       final excluidas = await _sessao.nucleo.excluirCompra(grupo);
-      await _sessao.recarregar();
+      await _sessao.depoisDeGravar();
       avisos
         ..hideCurrentSnackBar()
         ..showSnackBar(
@@ -145,7 +151,7 @@ class _EstadoDoCartao extends State<TelaCartao> with UmaDeCadaVez {
                 try {
                   // uma vez: SnackBarAction, um toque so' (material_ui snack_bar.dart:148)
                   await _sessao.nucleo.restaurarCompra(excluidas);
-                  await _sessao.recarregar();
+                  await _sessao.depoisDeGravar();
                 } on Object catch (erro) {
                   if (mounted) mostrarFalha(context, erro);
                 }
@@ -635,7 +641,7 @@ class _EstadoDePagar extends State<_Pagar> with UmaDeCadaVez {
           descricao: 'Fatura de ${mesDaFatura(widget.fatura.mes)}',
         ),
       );
-      await widget.sessao.recarregar();
+      await widget.sessao.depoisDeGravar();
       sair(true);
     }, aoFalhar: (erro) => setState(() => _erro = textoDaFalha(erro)));
   }

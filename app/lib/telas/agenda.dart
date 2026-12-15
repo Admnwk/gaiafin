@@ -163,7 +163,7 @@ Future<void> pularPrevista(
           prevista.fixa.id,
           prevista.competencia,
         );
-        await sessao.recarregar();
+        await sessao.depoisDeGravar();
         avisos
           ..hideCurrentSnackBar()
           ..showSnackBar(
@@ -176,7 +176,7 @@ Future<void> pularPrevista(
                   try {
                     // uma vez: SnackBarAction, um toque so' (material_ui snack_bar.dart:148)
                     await sessao.nucleo.excluir(.pulo, pulo);
-                    await sessao.recarregar();
+                    await sessao.depoisDeGravar();
                   } on Object catch (erro) {
                     // a linha da pulada ja' saiu da tela (o context dela morreu): o aviso vai pelo messenger guardado
                     avisos
@@ -191,7 +191,8 @@ Future<void> pularPrevista(
           );
       },
     );
-  } on Object catch (erro) {
+  } on Object catch (erro, pilha) {
+    relatarSeNaoFalha(erro, pilha);
     if (context.mounted) mostrarFalha(context, erro);
   }
 }
@@ -795,7 +796,7 @@ class _EstadoDeConfirmar extends State<_Confirmar> with UmaDeCadaVez {
           data: _data == widget.prevista.data ? null : _data,
         ),
       );
-      await widget.sessao.recarregar();
+      await widget.sessao.depoisDeGravar();
       sair(true);
     }, aoFalhar: (erro) => setState(() => _erro = textoDaFalha(erro)));
   }

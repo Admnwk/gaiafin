@@ -176,7 +176,7 @@ class _EstadoDoInicio extends State<TelaInicio> with UmaDeCadaVez {
           movimento.transferencia ? .transferencia : .lancamento,
           movimento.id,
         );
-        await _sessao.recarregar();
+        await _sessao.depoisDeGravar();
         avisarMovimento(avisos, _sessao, .excluido, movimento);
       },
       aoFalhar: (erro) {

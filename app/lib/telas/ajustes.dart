@@ -20,7 +20,8 @@ class TelaAjustes extends StatelessWidget {
 
   final Sessao sessao;
 
-  /// As acoes em curso desta tela (que nao guarda estado), por nome: o segundo toque nao repete a primeira.
+  /// As acoes em curso desta tela (que nao guarda estado), por nome: o segundo toque nao repete a primeira. Entrar
+  /// nos dados de exemplo e sair deles mudam a fase: a mesma chave, uma de cada vez.
   static final _acoes = Trava();
 
   Future<void> _tentar(
@@ -30,7 +31,8 @@ class TelaAjustes extends StatelessWidget {
   ) async {
     try {
       await _acoes.umaVez(chave, acao);
-    } on Object catch (erro) {
+    } on Object catch (erro, pilha) {
+      relatarSeNaoFalha(erro, pilha);
       if (context.mounted) mostrarFalha(context, erro);
     }
   }
@@ -138,7 +140,7 @@ class TelaAjustes extends StatelessWidget {
               contentPadding: const .symmetric(horizontal: 20),
               leading: const Icon(Icons.lock_outline),
               title: const Text('Bloquear agora'),
-              onTap: () => _tentar(context, 'sair', sessao.bloquear),
+              onTap: () => _tentar(context, 'fase', sessao.bloquear),
             ),
           ],
           titulo('Dados de exemplo'),
@@ -149,7 +151,7 @@ class TelaAjustes extends StatelessWidget {
               leading: const Icon(Icons.logout),
               title: const Text('Sair dos dados de exemplo'),
               subtitle: const Text('O que foi feito aqui é apagado.'),
-              onTap: () => _tentar(context, 'sair', sessao.bloquear),
+              onTap: () => _tentar(context, 'fase', sessao.bloquear),
             )
           else
             ListTile(
@@ -161,7 +163,7 @@ class TelaAjustes extends StatelessWidget {
                 'Fecha os seus dados e abre uma casa inventada. Para voltar, o $segredo.',
               ),
               onTap: () =>
-                  _tentar(context, 'exemplo', sessao.entrarNaDemonstracao),
+                  _tentar(context, 'fase', sessao.entrarNaDemonstracao),
             ),
           titulo('Sobre'),
           ListTile(

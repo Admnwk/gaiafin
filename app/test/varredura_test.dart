@@ -76,27 +76,56 @@ const escritasDaSessao = {
   'concluirPrimeiraVez',
 };
 
-/// `bloquear` fecha e pode repetir; `recarregar` so' le.
+/// `bloquear` fecha e pode repetir; `recarregar` e `depoisDeGravar` so' leem; `conta`/`categoria` procuram na lista.
 const leiturasDaSessao = {
   'iniciar',
   'recarregar',
   'podeAbrirComBiometria',
   'bloquear',
+  'depoisDeGravar',
+  'conta',
+  'categoria',
 };
 
-/// Os nomes dos metodos que devolvem algo, declarados no corpo da classe [classe] de [fonte].
+/// Os nomes dos metodos publicos declarados no corpo da classe [classe] de [fonte], qualquer que seja o retorno
+/// (`Future<(A, B)>`, `Stream`, `void`...): anda pelos membros de primeiro nivel e pula os corpos.
 Set<String> metodosDe(String fonte, String classe) {
-  final inicio = fonte.indexOf(RegExp('(abstract )?class $classe\\b'));
+  final limpo = _semComentarios(fonte);
+  final inicio = limpo.indexOf(RegExp('(abstract )?class $classe\\b'));
   expect(inicio, isNonNegative, reason: 'classe $classe');
-  final abre = fonte.indexOf('{', inicio);
-  final corpo = fonte.substring(abre, _fecha(fonte, abre) + 1);
-  return {
-    for (final m in RegExp(
-      r'^  (?:Future<[^\n(]*?>|bool|List<String>)\s+([a-zA-Z]\w*)\(',
-      multiLine: true,
-    ).allMatches(corpo))
-      m.group(1)!,
-  };
+  final abre = limpo.indexOf('{', inicio);
+  final fim = _fecha(limpo, abre);
+  final nomes = <String>{};
+  var membro = StringBuffer();
+  void fechar() {
+    final texto = membro.toString();
+    membro = StringBuffer();
+    if (RegExp(r'^\s*(static|factory)\b').hasMatch(texto)) return;
+    if (RegExp(r'\sget\s').hasMatch(texto)) return;
+    final nome = RegExp(r'(?:^|\s)([a-z]\w*)\s*\(').firstMatch(texto)?.group(1);
+    if (nome != null) nomes.add(nome);
+  }
+
+  var i = abre + 1;
+  while (i < fim) {
+    final c = limpo[i];
+    if (c == '(' || c == '[') {
+      final f = _fecha(limpo, i);
+      membro.write(limpo.substring(i, f + 1));
+      i = f + 1;
+    } else if (c == '{') {
+      // corpo do metodo: o cabecalho ja' esta' em `membro`
+      fechar();
+      i = _fecha(limpo, i) + 1;
+    } else if (c == ';') {
+      fechar();
+      i++;
+    } else {
+      membro.write(c);
+      i++;
+    }
+  }
+  return nomes;
 }
 
 /// O indice do fechamento do `(`, `{` ou `[` em [abre].
@@ -116,8 +145,10 @@ int _fecha(String t, int abre) {
 }
 
 /// O texto com os comentarios trocados por espacos (os indices continuam os mesmos).
-String _semComentarios(String t) =>
-    t.replaceAllMapped(RegExp(r'//[^\n]*'), (m) => ' ' * m.group(0)!.length);
+String _semComentarios(String t) => t.replaceAllMapped(
+  RegExp(r'(?<!:)//[^\n]*'),
+  (m) => ' ' * m.group(0)!.length,
+);
 
 /// As funcoes do arquivo que chamam `umaVez(` ou `umaVezPor(` no corpo.
 Set<String> _porteiros(String t) {
@@ -178,7 +209,10 @@ List<String> escritasSemTrava(String fonte, Set<String> escritas) {
     final linha = '\n'.allMatches(limpo.substring(0, m.start)).length;
     final aqui = linhas[linha];
     final deCima = linha > 0 ? linhas[linha - 1] : '';
-    if (aqui.contains('// uma vez:') || deCima.contains('// uma vez:')) {
+    // o aviso vale na propria linha, ou numa linha so' de comentario logo acima
+    final avisoAcima =
+        deCima.trimLeft().startsWith('//') && deCima.contains('// uma vez:');
+    if (aqui.contains('// uma vez:') || avisoAcima) {
       continue;
     }
     if (_dentroDe(limpo, m.start, porteiros)) continue;
@@ -200,7 +234,11 @@ void main() {
       isEmpty,
       reason: 'metodo novo no Nucleo: ponha em escritas ou leituras',
     );
-    expect(escritasDoNucleo.difference(nucleo), isEmpty);
+    // e o contrario: a varredura enxerga todo metodo classificado (senao ela esta' cega para algum)
+    expect(
+      {...escritasDoNucleo, ...leiturasDoNucleo}.difference(nucleo),
+      isEmpty,
+    );
     final sessao = metodosDe(
       File('lib/sessao.dart').readAsStringSync(),
       'Sessao',
@@ -210,7 +248,10 @@ void main() {
       isEmpty,
       reason: 'metodo novo na Sessao: ponha em escritas ou leituras',
     );
-    expect(escritasDaSessao.difference(sessao), isEmpty);
+    expect(
+      {...escritasDaSessao, ...leiturasDaSessao}.difference(sessao),
+      isEmpty,
+    );
   });
 
   test("as telas so' gravam dentro de uma trava", () {
@@ -226,6 +267,32 @@ void main() {
       }
     }
     expect(achadas, isEmpty);
+  });
+
+  test("as telas releem pelo depoisDeGravar, que nao lanca", () {
+    // a releitura que falha depois de gravar soltava o botao: o toque seguinte gravava de novo
+    final achadas = <String>[];
+    for (final arquivo in Directory('lib/telas').listSync().whereType<File>()) {
+      final linhas = arquivo.readAsLinesSync();
+      for (var i = 0; i < linhas.length; i++) {
+        if (RegExp(r'\.recarregar\(').hasMatch(linhas[i])) {
+          achadas.add('${arquivo.path}:${i + 1}');
+        }
+      }
+    }
+    expect(achadas, isEmpty);
+  });
+
+  test('a varredura pega a trava tirada de uma tela de verdade', () {
+    final contas = File('lib/telas/contas.dart').readAsStringSync();
+    const trava = '_fazer(Future<void> Function() acao) => umaVez(';
+    expect(contas, contains(trava));
+    final semTrava = contas.replaceFirst(
+      trava,
+      '_fazer(Future<void> Function() acao) => semTrava(',
+    );
+    expect(escritasSemTrava(contas, escritas), isEmpty);
+    expect(escritasSemTrava(semTrava, escritas), isNotEmpty);
   });
 
   test('a varredura pega a escrita sem trava e solta a travada', () {
@@ -253,6 +320,13 @@ class A {
     await sessao.trocarSegredo(atual, novo, tipo);
   }
 }''';
+    const avisoNoFimDaLinhaDeCima = '''
+class A {
+  Future<void> f() async {
+    await a.salvarConta(e, null, d); // uma vez: X
+    await b.excluir(tipo, id);
+  }
+}''';
     const parametroComOMesmoNome = '''
 class A {
   void f() => g(confirmar: true);
@@ -262,5 +336,6 @@ class A {
     expect(escritasSemTrava(porPorteiro, escritas), isEmpty);
     expect(escritasSemTrava(comAviso, escritas), isEmpty);
     expect(escritasSemTrava(parametroComOMesmoNome, escritas), isEmpty);
+    expect(escritasSemTrava(avisoNoFimDaLinhaDeCima, escritas), hasLength(1));
   });
 }

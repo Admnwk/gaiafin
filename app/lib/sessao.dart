@@ -304,6 +304,19 @@ class Sessao extends ChangeNotifier {
     await recarregar();
   }
 
+  /// Rele as listas depois de uma gravacao que JA' deu certo. Nao lanca: devolvida a' tela, a falha da releitura
+  /// soltava o botao e o toque seguinte gravava de novo. A falha e' relatada e a versao muda mesmo assim, para cada
+  /// tela reler (e mostrar o proprio erro, se o banco continuar sem responder).
+  Future<void> depoisDeGravar() async {
+    try {
+      await recarregar();
+    } on Object catch (erro, pilha) {
+      _relatar(erro, pilha, 'ao reler depois de gravar');
+      _versao++;
+      notifyListeners();
+    }
+  }
+
   /// Rele as listas e as somas depois de uma gravacao.
   Future<void> recarregar() async {
     final espaco = _espaco;

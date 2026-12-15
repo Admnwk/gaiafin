@@ -62,6 +62,9 @@ class _EstadoDasFixas extends State<TelaFixas> with UmaDeCadaVez {
   /// So' a resposta do ultimo pedido entra.
   int _pedido = 0;
 
+  /// A primeira leitura falhou: no lugar da roda que nunca para, o erro e o "Tentar de novo".
+  Object? _erro;
+
   Sessao get _sessao => widget.sessao;
 
   @override
@@ -100,10 +103,17 @@ class _EstadoDasFixas extends State<TelaFixas> with UmaDeCadaVez {
         setState(() {
           _fixas = fixas;
           _sugestoes = sugestoes;
+          _erro = null;
         });
       }
     } on Object catch (erro) {
-      if (mounted) mostrarFalha(context, erro);
+      if (!mounted || pedido != _pedido) return;
+      // com a lista na tela a falha vira aviso; sem ela, o corpo mostra o erro
+      if (_fixas == null) {
+        setState(() => _erro = erro);
+      } else {
+        mostrarFalha(context, erro);
+      }
     }
   }
 
@@ -141,7 +151,7 @@ class _EstadoDasFixas extends State<TelaFixas> with UmaDeCadaVez {
               .toList(),
         );
       }
-      await _sessao.recarregar();
+      await _sessao.depoisDeGravar();
       avisos
         ..hideCurrentSnackBar()
         ..showSnackBar(
@@ -170,7 +180,32 @@ class _EstadoDasFixas extends State<TelaFixas> with UmaDeCadaVez {
       body: SafeArea(
         child: Coluna(
           largura: 720,
-          child: fixas == null
+          child: fixas == null && _erro != null
+              ? Center(
+                  child: Padding(
+                    padding: const .all(24),
+                    child: Column(
+                      mainAxisSize: .min,
+                      children: [
+                        Text(
+                          textoDaFalha(_erro!),
+                          key: const Key('fixas_falhou'),
+                          textAlign: .center,
+                        ),
+                        const SizedBox(height: 8),
+                        TextButton(
+                          key: const Key('fixas_de_novo'),
+                          onPressed: () {
+                            setState(() => _erro = null);
+                            _ler();
+                          },
+                          child: const Text('Tentar de novo'),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              : fixas == null
               ? const Center(child: CircularProgressIndicator())
               : ListView(
                   padding: const .only(top: 8, bottom: 96),
@@ -373,7 +408,7 @@ class _EstadoDaFixa extends State<TelaFixa> with UmaDeCadaVez {
   Future<void> _fazer(Future<void> Function() acao) => umaVez(() async {
     setState(() => _erro = null);
     await acao();
-    await widget.sessao.recarregar();
+    await widget.sessao.depoisDeGravar();
     sair();
   }, aoFalhar: (erro) => setState(() => _erro = textoDaFalha(erro)));
 

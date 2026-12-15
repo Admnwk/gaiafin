@@ -157,7 +157,7 @@ class _EstadoDaCategoria extends State<TelaCategoria> with UmaDeCadaVez {
   Future<void> _fazer(Future<void> Function() acao) => umaVez(() async {
     setState(() => _erro = null);
     await acao();
-    await widget.sessao.recarregar();
+    await widget.sessao.depoisDeGravar();
     sair();
   }, aoFalhar: (erro) => setState(() => _erro = textoDaFalha(erro)));
 

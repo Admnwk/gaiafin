@@ -11,7 +11,16 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
+import 'nucleo.dart';
 import 'pecas.dart';
+
+/// O erro que nao e' [Falha] e' defeito (do app ou da ponte): alem do aviso na tela, vai para o registro.
+void relatarSeNaoFalha(Object erro, StackTrace pilha) {
+  if (erro is Falha) return;
+  FlutterError.reportError(
+    FlutterErrorDetails(exception: erro, stack: pilha, library: 'gaiafin'),
+  );
+}
 
 /// Trava por chave: para a funcao solta (sem tela) e para o item de uma lista (cada um tem a sua).
 class Trava {
@@ -43,9 +52,11 @@ mixin UmaDeCadaVez<T extends StatefulWidget> on State<T> {
 
   /// Roda [acao] se nenhuma outra desta tela estiver rodando; a trava entra antes do primeiro await.
   ///
-  /// A falha solta a trava e vai para [aoFalhar] (sem ele, o aviso no pe' da tela). O fim sem erro tambem solta,
-  /// a nao ser que a [acao] tenha chamado [sair]: ai' a trava fica ate' a tela sumir (soltar durante a animacao de
-  /// saida deixava tocar de novo). Devolve se a acao rodou ate' o fim sem erro.
+  /// A falha solta a trava e vai para [aoFalhar] (sem ele, o aviso no pe' da tela); a que nao e' [Falha] tambem vai
+  /// para o registro. O fim sem erro tambem solta, a nao ser que a [acao] tenha chamado [sair] ou [segurar]: ai' a
+  /// trava fica, porque a tela esta' de saida. (O toque na rota que sai o framework ja' ignora,
+  /// `flutter/lib/src/widgets/routes.dart:1154-1157,1220-1222`; a trava cobre o resto, como o Enter.)
+  /// Devolve se a acao rodou ate' o fim sem erro.
   Future<bool> umaVez(
     Future<void> Function() acao, {
     void Function(Object erro)? aoFalhar,
@@ -56,8 +67,9 @@ mixin UmaDeCadaVez<T extends StatefulWidget> on State<T> {
     try {
       await acao();
       feito = true;
-    } on Object catch (erro) {
+    } on Object catch (erro, pilha) {
       _saindo = false;
+      relatarSeNaoFalha(erro, pilha);
       if (mounted) (aoFalhar ?? _avisar)(erro);
     } finally {
       if (mounted && !_saindo) setState(() => _ocupado = false);
@@ -68,9 +80,13 @@ mixin UmaDeCadaVez<T extends StatefulWidget> on State<T> {
   /// Fecha a tela com o [resultado], de dentro de [umaVez]: a trava fica ate' ela sumir.
   void sair([Object? resultado]) {
     if (!mounted) return;
-    _saindo = true;
+    segurar();
     Navigator.pop(context, resultado);
   }
+
+  /// De dentro de [umaVez]: quem chamou leva esta tela embora (troca de passo, de fase, fecha a rota de cima); a
+  /// trava nao solta no fim.
+  void segurar() => _saindo = true;
 
   /// Como [umaVez], mas a trava e' da [chave] (um item da lista): os outros itens continuam tocaveis.
   Future<bool> umaVezPor(
@@ -80,7 +96,8 @@ mixin UmaDeCadaVez<T extends StatefulWidget> on State<T> {
   }) async {
     try {
       return await _porItem.umaVez(chave, acao);
-    } on Object catch (erro) {
+    } on Object catch (erro, pilha) {
+      relatarSeNaoFalha(erro, pilha);
       if (mounted) (aoFalhar ?? _avisar)(erro);
       return false;
     }
