@@ -12,6 +12,7 @@ import '../pecas.dart';
 import '../sessao.dart';
 import '../tema.dart';
 import '../textos.dart';
+import '../uma_vez.dart';
 import 'agenda.dart';
 import 'escolhas.dart';
 import 'lancar.dart';
@@ -42,7 +43,7 @@ class TelaInicio extends StatefulWidget {
   State<TelaInicio> createState() => _EstadoDoInicio();
 }
 
-class _EstadoDoInicio extends State<TelaInicio> {
+class _EstadoDoInicio extends State<TelaInicio> with UmaDeCadaVez {
   final _busca = TextEditingController();
   final _rolagem = ScrollController();
   Timer? _pausa;
@@ -165,18 +166,24 @@ class _EstadoDoInicio extends State<TelaInicio> {
 
   Future<void> _excluir(Movimento movimento) async {
     final avisos = ScaffoldMessenger.of(context);
-    setState(() => _itens = _itens.where((m) => m.id != movimento.id).toList());
-    try {
-      await _sessao.nucleo.excluir(
-        movimento.transferencia ? .transferencia : .lancamento,
-        movimento.id,
-      );
-      await _sessao.recarregar();
-      avisarMovimento(avisos, _sessao, .excluido, movimento);
-    } on Object catch (erro) {
-      if (mounted) mostrarFalha(context, erro);
-      await _ler();
-    }
+    await umaVezPor(
+      movimento.id,
+      () async {
+        setState(
+          () => _itens = _itens.where((m) => m.id != movimento.id).toList(),
+        );
+        await _sessao.nucleo.excluir(
+          movimento.transferencia ? .transferencia : .lancamento,
+          movimento.id,
+        );
+        await _sessao.recarregar();
+        avisarMovimento(avisos, _sessao, .excluido, movimento);
+      },
+      aoFalhar: (erro) {
+        mostrarFalha(context, erro);
+        _ler();
+      },
+    );
   }
 
   @override

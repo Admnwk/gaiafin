@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../nucleo.dart';
 import '../pecas.dart';
 import '../textos.dart';
+import '../uma_vez.dart';
 
 /// Quantos digitos tem o PIN que o aplicativo cria e pede.
 const int digitosDoPin = 6;
@@ -33,12 +34,12 @@ class EscolherSegredo extends StatefulWidget {
   State<EscolherSegredo> createState() => _EstadoDeEscolherSegredo();
 }
 
-class _EstadoDeEscolherSegredo extends State<EscolherSegredo> {
+class _EstadoDeEscolherSegredo extends State<EscolherSegredo>
+    with UmaDeCadaVez {
   TipoDeSegredo _tipo = .pin;
   String _primeiro = '';
   String _digitado = '';
   String? _erro;
-  bool _ocupado = false;
   bool _aMostra = false;
   final _senha = TextEditingController();
   final _repetida = TextEditingController();
@@ -52,27 +53,17 @@ class _EstadoDeEscolherSegredo extends State<EscolherSegredo> {
     super.dispose();
   }
 
-  Future<void> _entregar(String segredo) async {
-    // Enter duas vezes no mesmo quadro: criava a guarda duas vezes
-    if (_ocupado) return;
-    setState(() => _ocupado = true);
-    try {
-      await widget.aoEscolher(segredo, _tipo);
-    } on Object catch (erro) {
-      // qualquer erro, nao so' Falha: fora daqui ele sumia, e a tela ficava sem dizer nada
-      if (!mounted) return;
-      setState(() {
-        _erro = textoDaFalha(erro);
-        _primeiro = '';
-        _digitado = '';
-      });
-    } finally {
-      if (mounted) setState(() => _ocupado = false);
-    }
-  }
+  Future<void> _entregar(String segredo) => umaVez(
+    () => widget.aoEscolher(segredo, _tipo),
+    aoFalhar: (erro) => setState(() {
+      _erro = textoDaFalha(erro);
+      _primeiro = '';
+      _digitado = '';
+    }),
+  );
 
   void _digito(String digito) {
-    if (_ocupado || _digitado.length >= digitosDoPin) return;
+    if (ocupado || _digitado.length >= digitosDoPin) return;
     setState(() {
       _digitado += digito;
       _erro = null;
@@ -101,7 +92,7 @@ class _EstadoDeEscolherSegredo extends State<EscolherSegredo> {
   }
 
   void _apagar() {
-    if (_ocupado || _digitado.isEmpty) return;
+    if (ocupado || _digitado.isEmpty) return;
     setState(() => _digitado = _digitado.substring(0, _digitado.length - 1));
   }
 
@@ -157,19 +148,19 @@ class _EstadoDeEscolherSegredo extends State<EscolherSegredo> {
             const SizedBox(height: 24),
             if (pin) ...[
               PontosDoPin(digitados: _digitado.length),
-              _Aviso(erro: _erro, ocupado: _ocupado),
+              _Aviso(erro: _erro, ocupado: ocupado),
               const Spacer(),
               TecladoNumerico(
                 aoDigitar: _digito,
                 aoApagar: _apagar,
-                ligado: !_ocupado,
+                ligado: !ocupado,
               ),
             ] else ...[
               TextField(
                 key: const Key('senha'),
                 controller: _senha,
                 obscureText: !_aMostra,
-                enabled: !_ocupado,
+                enabled: !ocupado,
                 autofocus: true,
                 autocorrect: false,
                 enableSuggestions: false,
@@ -193,19 +184,19 @@ class _EstadoDeEscolherSegredo extends State<EscolherSegredo> {
                 key: const Key('senha_repetida'),
                 controller: _repetida,
                 obscureText: !_aMostra,
-                enabled: !_ocupado,
+                enabled: !ocupado,
                 autocorrect: false,
                 enableSuggestions: false,
                 decoration: const InputDecoration(labelText: 'Repita a senha'),
                 onChanged: (_) => setState(() => _erro = null),
                 onSubmitted: (_) => _conferirSenha(),
               ),
-              _Aviso(erro: _erro, ocupado: _ocupado),
+              _Aviso(erro: _erro, ocupado: ocupado),
               const Spacer(),
               SizedBox(
                 width: double.infinity,
                 child: FilledButton(
-                  onPressed: _ocupado || _senha.text.isEmpty
+                  onPressed: ocupado || _senha.text.isEmpty
                       ? null
                       : _conferirSenha,
                   child: const Text('Continuar'),
@@ -214,7 +205,7 @@ class _EstadoDeEscolherSegredo extends State<EscolherSegredo> {
             ],
             const SizedBox(height: 8),
             TextButton(
-              onPressed: _ocupado ? null : _trocarTipo,
+              onPressed: ocupado ? null : _trocarTipo,
               child: Text(pin ? 'Prefiro uma senha' : 'Prefiro um PIN'),
             ),
           ],

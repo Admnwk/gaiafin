@@ -10,6 +10,7 @@ import '../pecas.dart';
 import '../sessao.dart';
 import '../tema.dart';
 import '../textos.dart';
+import '../uma_vez.dart';
 import 'contas.dart';
 
 /// O cartao: a regua do ciclo (fechamento, vencimento e melhor dia), as faturas por mes, o que cada uma tem e o
@@ -24,7 +25,7 @@ class TelaCartao extends StatefulWidget {
   State<TelaCartao> createState() => _EstadoDoCartao();
 }
 
-class _EstadoDoCartao extends State<TelaCartao> {
+class _EstadoDoCartao extends State<TelaCartao> with UmaDeCadaVez {
   Cartao? _cartao;
   String? _mes;
   List<Movimento> _lancamentos = const [];
@@ -33,9 +34,6 @@ class _EstadoDoCartao extends State<TelaCartao> {
 
   /// So' a resposta do ultimo pedido entra: a leitura antiga voltava a fatura escolhida no meio para a anterior.
   int _pedido = 0;
-
-  /// As compras sendo excluidas agora: o segundo toque longo nao exclui de novo.
-  final _excluindo = <String>{};
 
   Sessao get _sessao => widget.sessao;
 
@@ -127,9 +125,9 @@ class _EstadoDoCartao extends State<TelaCartao> {
 
   Future<void> _excluirCompra(Movimento parcela) async {
     final grupo = parcela.grupo;
-    if (grupo == null || !_excluindo.add(grupo)) return;
+    if (grupo == null) return;
     final avisos = ScaffoldMessenger.of(context);
-    try {
+    await umaVezPor(grupo, () async {
       final excluidas = await _sessao.nucleo.excluirCompra(grupo);
       await _sessao.recarregar();
       avisos
@@ -145,6 +143,7 @@ class _EstadoDoCartao extends State<TelaCartao> {
               onPressed: () async {
                 // todas numa transacao: uma que nao pode voltar (a conta saiu) nao deixa a compra pela metade
                 try {
+                  // uma vez: SnackBarAction, um toque so' (material_ui snack_bar.dart:148)
                   await _sessao.nucleo.restaurarCompra(excluidas);
                   await _sessao.recarregar();
                 } on Object catch (erro) {
@@ -154,11 +153,7 @@ class _EstadoDoCartao extends State<TelaCartao> {
             ),
           ),
         );
-    } on Object catch (erro) {
-      if (mounted) mostrarFalha(context, erro);
-    } finally {
-      _excluindo.remove(grupo);
-    }
+    });
   }
 
   @override
@@ -609,10 +604,9 @@ class _Pagar extends StatefulWidget {
   State<_Pagar> createState() => _EstadoDePagar();
 }
 
-class _EstadoDePagar extends State<_Pagar> {
+class _EstadoDePagar extends State<_Pagar> with UmaDeCadaVez {
   late int _valor = widget.fatura.restante;
   late String? _de = _pagadoraInicial();
-  bool _ocupado = false;
   String? _erro;
 
   String? _pagadoraInicial() {
@@ -627,13 +621,9 @@ class _EstadoDePagar extends State<_Pagar> {
 
   Future<void> _confirmar() async {
     final de = _de;
-    // dois toques no mesmo quadro lancavam dois pagamentos
-    if (_ocupado || de == null || _valor <= 0) return;
-    setState(() {
-      _ocupado = true;
-      _erro = null;
-    });
-    try {
+    if (de == null || _valor <= 0) return;
+    await umaVez(() async {
+      setState(() => _erro = null);
       await widget.sessao.nucleo.salvarTransferencia(
         widget.sessao.espaco,
         null,
@@ -646,15 +636,8 @@ class _EstadoDePagar extends State<_Pagar> {
         ),
       );
       await widget.sessao.recarregar();
-      if (mounted) Navigator.pop(context, true);
-    } on Object catch (erro) {
-      if (mounted) {
-        setState(() {
-          _ocupado = false;
-          _erro = textoDaFalha(erro);
-        });
-      }
-    }
+      sair(true);
+    }, aoFalhar: (erro) => setState(() => _erro = textoDaFalha(erro)));
   }
 
   @override
@@ -709,7 +692,7 @@ class _EstadoDePagar extends State<_Pagar> {
           const SizedBox(height: 16),
           FilledButton(
             key: const Key('confirmar_pagamento'),
-            onPressed: _ocupado || _de == null || _valor <= 0
+            onPressed: ocupado || _de == null || _valor <= 0
                 ? null
                 : _confirmar,
             child: const Text('Lançar o pagamento'),

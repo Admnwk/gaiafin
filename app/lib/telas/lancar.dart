@@ -13,6 +13,7 @@ import '../pecas.dart';
 import '../sessao.dart';
 import '../tema.dart';
 import '../textos.dart';
+import '../uma_vez.dart';
 import 'escolhas.dart';
 
 /// O que a tela de lancar fez com o movimento.
@@ -56,14 +57,17 @@ void avisarMovimento(
     Feito.criado when grupo != null => (
       // o movimento e' a 1a parcela, que pode levar o centavo a mais: "Nx de" ela inflaria o total
       'Compra em ${movimento.parcelas}x salva, a 1ª de ${dinheiro(movimento.valor.abs())}',
+      // uma vez: SnackBarAction, um toque so'
       () => sessao.nucleo.excluirCompra(grupo),
     ),
     Feito.criado => (
       '$nome de ${dinheiro(movimento.valor.abs())} ${movimento.transferencia ? 'salva' : 'salvo'}',
+      // uma vez: SnackBarAction, um toque so'
       () => sessao.nucleo.excluir(registro, movimento.id),
     ),
     Feito.excluido => (
       '$nome ${movimento.transferencia ? 'excluída' : 'excluído'}',
+      // uma vez: SnackBarAction, um toque so'
       () => sessao.nucleo.restaurar(registro, movimento.id),
     ),
     Feito.alterado => (
@@ -111,7 +115,7 @@ class TelaLancar extends StatefulWidget {
   State<TelaLancar> createState() => _EstadoDeLancar();
 }
 
-class _EstadoDeLancar extends State<TelaLancar> {
+class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
   late _Tipo _tipo;
   int _centavos = 0;
   String? _conta;
@@ -128,7 +132,6 @@ class _EstadoDeLancar extends State<TelaLancar> {
   Habitos? _habitos;
   bool _contaEscolhida = false;
   bool _categoriaEscolhida = false;
-  bool _ocupado = false;
   String? _aviso;
 
   /// Em quantas parcelas a despesa vai: 1 e' a vista.
@@ -268,21 +271,8 @@ class _EstadoDeLancar extends State<TelaLancar> {
     if (escolhido != null) setState(() => _data = paraIso(escolhido));
   }
 
-  Future<void> _salvar() async {
-    if (_ocupado) return;
-    // trava ANTES do primeiro await: dois toques enquanto a linha e' lida gravariam duas vezes
-    setState(() => _ocupado = true);
-    try {
-      await _lerLinha();
-    } on Object catch (erro) {
-      // fora do try, o erro deixava _ocupado preso e o Salvar apagado para sempre
-      if (!mounted) return;
-      setState(() {
-        _ocupado = false;
-        _aviso = textoDaFalha(erro);
-      });
-      return;
-    }
+  Future<void> _salvar() => umaVez(() async {
+    await _lerLinha();
     if (!mounted) return;
     final conta = _conta;
     final destino = _destino;
@@ -294,84 +284,61 @@ class _EstadoDeLancar extends State<TelaLancar> {
         ? 'Escolha a conta de destino.'
         : null;
     if (falta != null || conta == null) {
-      setState(() {
-        _aviso = falta;
-        _ocupado = false;
-      });
+      setState(() => _aviso = falta);
       return;
     }
-    try {
-      final id = widget.movimento?.id;
-      final Movimento salvo;
-      if (_tipo == .transferencia) {
-        salvo = await _sessao.nucleo.salvarTransferencia(
-          _sessao.espaco,
-          id,
-          DadosDaTransferencia(
-            origem: conta,
-            destino: destino!,
-            valor: _centavos,
-            data: _data,
-            descricao: _descricao,
-          ),
-        );
-      } else if (_parcelas > 1 && _tipo == .despesa && !_alterando) {
-        final parcelas = await _sessao.nucleo.parcelar(
-          _sessao.espaco,
-          DadosDoLancamento(
-            conta: conta,
-            categoria: _categoria,
-            valor: -_centavos,
-            data: _data,
-            descricao: _descricao,
-          ),
-          _parcelas,
-        );
-        salvo = parcelas.first;
-      } else {
-        salvo = await _sessao.nucleo.salvarLancamento(
-          _sessao.espaco,
-          id,
-          DadosDoLancamento(
-            conta: conta,
-            categoria: _categoria,
-            valor: _tipo == .receita ? _centavos : -_centavos,
-            data: _data,
-            descricao: _descricao,
-          ),
-        );
-      }
-      await _sessao.recarregar();
-      if (!mounted) return;
-      Navigator.pop(context, (
-        _alterando ? Feito.alterado : Feito.criado,
-        salvo,
-      ));
-    } on Object catch (erro) {
-      if (!mounted) return;
-      setState(() {
-        _ocupado = false;
-        _aviso = textoDaFalha(erro);
-      });
+    final id = widget.movimento?.id;
+    final Movimento salvo;
+    if (_tipo == .transferencia) {
+      salvo = await _sessao.nucleo.salvarTransferencia(
+        _sessao.espaco,
+        id,
+        DadosDaTransferencia(
+          origem: conta,
+          destino: destino!,
+          valor: _centavos,
+          data: _data,
+          descricao: _descricao,
+        ),
+      );
+    } else if (_parcelas > 1 && _tipo == .despesa && !_alterando) {
+      final parcelas = await _sessao.nucleo.parcelar(
+        _sessao.espaco,
+        DadosDoLancamento(
+          conta: conta,
+          categoria: _categoria,
+          valor: -_centavos,
+          data: _data,
+          descricao: _descricao,
+        ),
+        _parcelas,
+      );
+      salvo = parcelas.first;
+    } else {
+      salvo = await _sessao.nucleo.salvarLancamento(
+        _sessao.espaco,
+        id,
+        DadosDoLancamento(
+          conta: conta,
+          categoria: _categoria,
+          valor: _tipo == .receita ? _centavos : -_centavos,
+          data: _data,
+          descricao: _descricao,
+        ),
+      );
     }
-  }
+    await _sessao.recarregar();
+    sair((_alterando ? Feito.alterado : Feito.criado, salvo));
+  }, aoFalhar: (erro) => setState(() => _aviso = textoDaFalha(erro)));
 
   Future<void> _excluir() async {
     final movimento = widget.movimento;
-    if (movimento == null || _ocupado) return;
-    setState(() => _ocupado = true);
-    try {
+    if (movimento == null) return;
+    await umaVez(() async {
       await _sessao.nucleo.excluir(_registroDe(movimento), movimento.id);
       await _sessao.recarregar();
-      if (!mounted) return;
-      Navigator.pop(context, (Feito.excluido, movimento));
-    } on Object catch (erro) {
-      if (!mounted) return;
-      setState(() {
-        _ocupado = false;
-        _aviso = textoDaFalha(erro);
-      });
-    }
+      sair((Feito.excluido, movimento));
+    }, aoFalhar: (erro) => setState(() => _aviso = textoDaFalha(erro)));
   }
 
   /// As categorias oferecidas de pronto: as mais usadas e, para completar, as primeiras da lista.
@@ -468,7 +435,7 @@ class _EstadoDeLancar extends State<TelaLancar> {
               key: const Key('excluir'),
               tooltip: 'Excluir',
               icon: const Icon(Icons.delete_outline),
-              onPressed: _ocupado ? null : _excluir,
+              onPressed: ocupado ? null : _excluir,
             ),
         ],
       ),
@@ -676,7 +643,7 @@ class _EstadoDeLancar extends State<TelaLancar> {
                     aoApagar: _apagar,
                     aoConfirmar: _salvar,
                     comFoco: noBolso,
-                    ligado: !_ocupado,
+                    ligado: !ocupado,
                   ),
                 ),
               Padding(
@@ -685,7 +652,7 @@ class _EstadoDeLancar extends State<TelaLancar> {
                   width: double.infinity,
                   child: FilledButton(
                     key: const Key('salvar'),
-                    onPressed: _ocupado ? null : _salvar,
+                    onPressed: ocupado ? null : _salvar,
                     child: Text(_alterando ? 'Salvar alteração' : 'Salvar'),
                   ),
                 ),

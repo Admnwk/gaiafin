@@ -8,6 +8,7 @@ import '../nucleo.dart';
 import '../pecas.dart';
 import '../sessao.dart';
 import '../textos.dart';
+import '../uma_vez.dart';
 import 'escolhas.dart';
 
 /// As categorias do espaco, despesas e receitas, cada uma com as partes dela.
@@ -136,13 +137,12 @@ class TelaCategoria extends StatefulWidget {
   State<TelaCategoria> createState() => _EstadoDaCategoria();
 }
 
-class _EstadoDaCategoria extends State<TelaCategoria> {
+class _EstadoDaCategoria extends State<TelaCategoria> with UmaDeCadaVez {
   late final _nome = TextEditingController(text: widget.categoria?.dados.nome);
   late String? _pai = widget.categoria?.dados.pai;
   late bool _arquivada = widget.categoria?.dados.arquivada ?? false;
   late String? _cor = widget.categoria?.dados.cor ?? 'verde';
   late String? _icone = widget.categoria?.dados.icone ?? 'ponto';
-  bool _ocupado = false;
   String? _erro;
 
   NaturezaDaCategoria get _natureza =>
@@ -154,25 +154,12 @@ class _EstadoDaCategoria extends State<TelaCategoria> {
     super.dispose();
   }
 
-  Future<void> _fazer(Future<void> Function() acao) async {
-    // trava antes do primeiro await: o segundo toque no mesmo quadro chega antes do botao se apagar
-    if (_ocupado) return;
-    setState(() {
-      _ocupado = true;
-      _erro = null;
-    });
-    try {
-      await acao();
-      await widget.sessao.recarregar();
-      if (mounted) Navigator.pop(context);
-    } on Object catch (erro) {
-      if (!mounted) return;
-      setState(() {
-        _ocupado = false;
-        _erro = textoDaFalha(erro);
-      });
-    }
-  }
+  Future<void> _fazer(Future<void> Function() acao) => umaVez(() async {
+    setState(() => _erro = null);
+    await acao();
+    await widget.sessao.recarregar();
+    sair();
+  }, aoFalhar: (erro) => setState(() => _erro = textoDaFalha(erro)));
 
   Future<void> _salvar() => _fazer(
     () => widget.sessao.nucleo.salvarCategoria(
@@ -222,7 +209,7 @@ class _EstadoDaCategoria extends State<TelaCategoria> {
               key: const Key('excluir'),
               tooltip: 'Excluir',
               icon: const Icon(Icons.delete_outline),
-              onPressed: _ocupado ? null : _excluir,
+              onPressed: ocupado ? null : _excluir,
             ),
         ],
       ),
@@ -308,7 +295,7 @@ class _EstadoDaCategoria extends State<TelaCategoria> {
                   ),
                 FilledButton(
                   key: const Key('salvar'),
-                  onPressed: _ocupado ? null : _salvar,
+                  onPressed: ocupado ? null : _salvar,
                   child: const Text('Salvar'),
                 ),
               ],
