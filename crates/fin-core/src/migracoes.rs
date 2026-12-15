@@ -9,7 +9,7 @@
 
 use crate::{banco, Erro};
 use fin_tipos::Relogio;
-use rusqlite::{Connection, Transaction};
+use rusqlite::{Connection, Transaction, TransactionBehavior};
 
 /// A versao do desenho das tabelas que este programa conhece.
 pub const ESQUEMA: u32 = 4;
@@ -20,18 +20,24 @@ type Passo = fn(&Transaction<'_>) -> Result<(), Erro>;
 const PASSOS: [Passo; ESQUEMA as usize] = [configuracao, registros, aparencia, cartao_e_fixas];
 
 /// Leva o arquivo ate' o desenho de tabelas deste programa.
+///
+/// Cada passo le a versao e grava dentro da mesma transacao, que ja' nasce com a escrita reservada: duas aberturas
+/// ao mesmo tempo (dois programas, a biometria junto com o PIN) fazem cada passo uma vez so', e a segunda encontra o
+/// passo feito.
 pub(crate) fn migrar(con: &mut Connection) -> Result<(), Erro> {
-    let atual: u32 = con.pragma_query_value(None, "user_version", |l| l.get(0))?;
-    if atual > ESQUEMA {
-        return Err(Erro::VersaoMaisNova);
-    }
-    for (versao, passo) in (1..=ESQUEMA).zip(PASSOS).skip(atual as usize) {
-        let tx = con.transaction()?;
+    loop {
+        let tx = con.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let atual: u32 = tx.pragma_query_value(None, "user_version", |l| l.get(0))?;
+        if atual > ESQUEMA {
+            return Err(Erro::VersaoMaisNova);
+        }
+        let Some(passo) = PASSOS.get(atual as usize) else {
+            return Ok(());
+        };
         passo(&tx)?;
-        tx.pragma_update(None, "user_version", versao)?;
+        tx.pragma_update(None, "user_version", atual + 1)?;
         tx.commit()?;
     }
-    Ok(())
 }
 
 /// Versao 1: a configuracao do proprio banco.

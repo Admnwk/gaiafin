@@ -15,7 +15,13 @@
 //!
 //! A cada tentativa o arquivo anota o erro ANTES de conferir o segredo, e a partir do quinto erro seguido a
 //! proxima tentativa tem de esperar. A espera protege de quem tenta pela tela; de quem levou o arquivo, quem
-//! protege e' o custo do Argon2id e o tamanho do segredo.
+//! protege e' o custo do Argon2id e o tamanho do segredo. A espera e' medida pelo relogio do aparelho: o relogio
+//! que volta recomeca a espera, mas quem adianta o relogio do aparelho encurta a espera. Nenhum relogio que o
+//! programa enxerga sobrevive a fechar o programa e nao pode ser adiantado, e por isso a espera e' um freio de
+//! tela e nao a protecao do segredo.
+//!
+//! Ler, conferir e gravar o arquivo acontece com a trava da guarda presa (um arquivo `.trava` ao lado): duas
+//! chamadas ao mesmo tempo passam uma de cada vez.
 
 use crate::banco::Chave;
 use crate::Erro;
@@ -244,6 +250,8 @@ impl Guarda {
     /// tudo); [`Erro::SegredoFraco`] se o segredo for recusado; [`Erro::Sorteio`] e [`Erro::Arquivo`] nas falhas
     /// do sistema.
     pub fn criar(&self, segredo: &str, tipo: Tipo) -> Result<(Chave, Frase), Erro> {
+        // conferir e gravar com a trava presa: dois `criar` ao mesmo tempo nao gravam duas chaves
+        let _trava = self.travar()?;
         if self.existe() || self.banco.exists() {
             return Err(Erro::GuardaJaExiste);
         }
@@ -269,6 +277,7 @@ impl Guarda {
     /// abre; [`Erro::SemGuarda`] se a guarda nao foi criada; [`Erro::GuardaIlegivel`] se o arquivo estiver
     /// estragado.
     pub fn abrir(&self, segredo: &str, agora_ms: i64) -> Result<Chave, Erro> {
+        let _trava = self.travar_a_criada()?;
         let mut arquivo = self.ler()?;
         self.abrir_lido(&mut arquivo, segredo, agora_ms)
     }
@@ -285,6 +294,7 @@ impl Guarda {
         agora_ms: i64,
     ) -> Result<(), Erro> {
         conferir_segredo(novo, tipo)?;
+        let _trava = self.travar_a_criada()?;
         let mut arquivo = self.ler()?;
         let chave = self.abrir_lido(&mut arquivo, atual, agora_ms)?;
         arquivo.segredo = self.embrulhar(&chave, novo.as_bytes(), Lugar::Segredo)?;
@@ -297,6 +307,7 @@ impl Guarda {
     /// # Errors
     /// Os de [`Guarda::abrir`].
     pub fn nova_frase(&self, segredo: &str, agora_ms: i64) -> Result<Frase, Erro> {
+        let _trava = self.travar_a_criada()?;
         let mut arquivo = self.ler()?;
         let chave = self.abrir_lido(&mut arquivo, segredo, agora_ms)?;
         let (frase, semente) = sortear_frase()?;
@@ -313,6 +324,7 @@ impl Guarda {
     /// valida ou nao abrir; [`Erro::SemGuarda`] e [`Erro::GuardaIlegivel`] como em [`Guarda::abrir`].
     pub fn recuperar(&self, frase: &str, novo: &str, tipo: Tipo) -> Result<Chave, Erro> {
         conferir_segredo(novo, tipo)?;
+        let _trava = self.travar_a_criada()?;
         let mut arquivo = self.ler()?;
         let semente = semente_da_frase(frase).ok_or(Erro::FraseErrada)?;
         let chave = desembrulhar(&arquivo.frase, semente.as_slice(), Lugar::Frase)?
@@ -391,18 +403,52 @@ impl Guarda {
         Ok(arquivo)
     }
 
-    /// Grava num arquivo ao lado e troca pelo definitivo de uma vez.
+    /// O arquivo ao lado do da guarda com o sufixo dado.
+    fn ao_lado(&self, sufixo: &str) -> PathBuf {
+        let mut nome = self.arquivo.as_os_str().to_owned();
+        nome.push(sufixo);
+        PathBuf::from(nome)
+    }
+
+    /// Prende a trava da guarda ate' o arquivo devolvido sair de uso. Quem le, confere e grava faz tudo com ela
+    /// presa: duas chamadas ao mesmo tempo, neste programa ou em outro, passam uma de cada vez, e nenhuma grava em
+    /// cima do que a outra acabou de gravar. A trava mora num arquivo vazio e proprio, que fica: apagar o arquivo da
+    /// trava abriria a porta para uma segunda trava em outro arquivo com o mesmo nome.
+    fn travar(&self) -> Result<std::fs::File, Erro> {
+        let trava = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(self.ao_lado(".trava"))?;
+        trava.lock()?;
+        Ok(trava)
+    }
+
+    /// A trava da guarda que ja' existe. Sem guarda nao ha' o que travar, e a pasta fica como estava.
+    fn travar_a_criada(&self) -> Result<std::fs::File, Erro> {
+        if !self.existe() {
+            return Err(Erro::SemGuarda);
+        }
+        self.travar()
+    }
+
+    /// Grava num arquivo ao lado e troca pelo definitivo de uma vez. Chamada so' com a trava presa: o arquivo ao
+    /// lado tem nome fixo.
     fn gravar(&self, arquivo: &Arquivo) -> Result<(), Erro> {
         let texto = serde_json::to_vec_pretty(arquivo).map_err(|_| Erro::GuardaIlegivel)?;
-        let mut nome = self.arquivo.as_os_str().to_owned();
-        nome.push(".novo");
-        let novo = PathBuf::from(nome);
+        let novo = self.ao_lado(".novo");
         {
             let mut saida = std::fs::File::create(&novo)?;
             saida.write_all(&texto)?;
             saida.sync_all()?;
         }
         std::fs::rename(&novo, &self.arquivo)?;
+        // no Android e no Linux a troca de nome so' esta' no disco depois que a pasta for sincronizada
+        #[cfg(unix)]
+        if let Some(pasta) = self.arquivo.parent() {
+            std::fs::File::open(pasta)?.sync_all()?;
+        }
         Ok(())
     }
 }

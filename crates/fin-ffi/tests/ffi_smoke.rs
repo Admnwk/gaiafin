@@ -1417,3 +1417,39 @@ fn fixas_previstas_e_projecao_pela_ponte() {
         .iter()
         .all(|s| s.descricao != "Internet"));
 }
+
+/// Quatro aberturas ao mesmo tempo pela chave do aparelho (o toque duplo, a biometria que responde duas vezes) num
+/// banco que ainda nao tem as tabelas: todas abrem, uma de cada vez, e a sessao que fica usa o banco.
+#[test]
+fn aberturas_ao_mesmo_tempo_abrem_todas_e_a_sessao_funciona() {
+    let b = bancada();
+    criar_guarda(b.pasta(), PIN.to_string(), TipoDeSegredo::Pin).expect("criar");
+    let chave = chave_para_o_aparelho().expect("chave");
+    for _ in 0..3 {
+        fechar();
+        // o banco sai e a guarda fica: a proxima abertura cria e migra o arquivo de novo
+        for sufixo in ["", "-wal", "-shm"] {
+            match std::fs::remove_file(b.pasta.path().join(format!("gaiafin.db{sufixo}"))) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => panic!("apagar: {e}"),
+                _ => {}
+            }
+        }
+        let barreira = std::sync::Arc::new(std::sync::Barrier::new(4));
+        let filhas: Vec<_> = (0..4)
+            .map(|_| {
+                let barreira = std::sync::Arc::clone(&barreira);
+                let pasta = b.pasta();
+                let chave = chave.clone();
+                std::thread::spawn(move || {
+                    barreira.wait();
+                    abrir_com_chave(pasta, chave)
+                })
+            })
+            .collect();
+        for filha in filhas {
+            assert_eq!(filha.join().expect("linha de execucao"), Ok(()));
+        }
+        assert_eq!(estado_da_sessao(), EstadoDaSessao::Aberta);
+        criar_espaco("Casa".to_string(), TipoDeEspaco::Pessoal).expect("o banco da sessao grava");
+    }
+}
