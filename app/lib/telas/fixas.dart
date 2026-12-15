@@ -58,6 +58,9 @@ class _EstadoDasFixas extends State<TelaFixas> {
   List<SugestaoDeFixa> _sugestoes = const [];
   int _versaoLida = -1;
 
+  /// So' a resposta do ultimo pedido entra.
+  int _pedido = 0;
+
   /// As sugestoes sendo aceitas agora: o segundo toque antes do nucleo responder nao cria a fixa de novo.
   final _aceitando = <String>{};
 
@@ -87,6 +90,7 @@ class _EstadoDasFixas extends State<TelaFixas> {
   }
 
   Future<void> _ler() async {
+    final pedido = ++_pedido;
     _versaoLida = _sessao.versao;
     try {
       final fixas = await _sessao.nucleo.contasFixas(_sessao.espaco);
@@ -94,7 +98,7 @@ class _EstadoDasFixas extends State<TelaFixas> {
         _sessao.espaco,
         _sessao.hoje,
       );
-      if (mounted) {
+      if (mounted && pedido == _pedido) {
         setState(() {
           _fixas = fixas;
           _sugestoes = sugestoes;
@@ -367,6 +371,8 @@ class _EstadoDaFixa extends State<TelaFixa> {
   }
 
   Future<void> _fazer(Future<void> Function() acao) async {
+    // trava antes do primeiro await: o segundo toque no mesmo quadro chega antes do botao se apagar
+    if (_ocupado) return;
     setState(() {
       _ocupado = true;
       _erro = null;
@@ -493,7 +499,7 @@ class _EstadoDaFixa extends State<TelaFixa> {
                 subtitle: const Text('Conta'),
                 onTap: () async {
                   final id = await escolherConta(context, _sessao);
-                  if (id != null) setState(() => _conta = id);
+                  if (id != null && mounted) setState(() => _conta = id);
                 },
               ),
               ListTile(
@@ -511,7 +517,7 @@ class _EstadoDaFixa extends State<TelaFixa> {
                     _sessao,
                     natureza: natureza,
                   );
-                  if (id != null) setState(() => _categoria = id);
+                  if (id != null && mounted) setState(() => _categoria = id);
                 },
               ),
               const SizedBox(height: 16),

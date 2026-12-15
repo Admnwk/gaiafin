@@ -366,7 +366,7 @@ class _EstadoDoInicio extends State<TelaInicio> {
             escolhido: _sessao.conta(_conta)?.dados.nome,
             aoAbrir: () async {
               final id = await escolherConta(context, _sessao);
-              if (id != null) _filtrar(() => _conta = id);
+              if (id != null && mounted) _filtrar(() => _conta = id);
             },
             aoLimpar: () => _filtrar(() => _conta = null),
           ),
@@ -376,7 +376,7 @@ class _EstadoDoInicio extends State<TelaInicio> {
             escolhido: _sessao.categoria(_categoria)?.dados.nome,
             aoAbrir: () async {
               final id = await escolherCategoria(context, _sessao);
-              if (id != null) _filtrar(() => _categoria = id);
+              if (id != null && mounted) _filtrar(() => _categoria = id);
             },
             aoLimpar: () => _filtrar(() => _categoria = null),
           ),
@@ -388,7 +388,9 @@ class _EstadoDoInicio extends State<TelaInicio> {
               final i = await escolherOpcao(context, 'Período', [
                 for (final p in _Periodo.values) p.nome,
               ]);
-              if (i != null) _filtrar(() => _periodo = _Periodo.values[i]);
+              if (i != null && mounted) {
+                _filtrar(() => _periodo = _Periodo.values[i]);
+              }
             },
             aoLimpar: () => _filtrar(() => _periodo = .tudo),
           ),
@@ -661,6 +663,9 @@ class _EstadoDoQueVem extends State<OQueVem> {
   List<ItemDaAgenda>? _itens;
   int _versao = -1;
 
+  /// So' a resposta do ultimo pedido entra.
+  int _pedido = 0;
+
   Sessao get _sessao => widget.sessao;
 
   @override
@@ -683,6 +688,7 @@ class _EstadoDoQueVem extends State<OQueVem> {
   }
 
   Future<void> _ler() async {
+    final pedido = ++_pedido;
     final hoje = _sessao.agora();
     final ate = DateTime(hoje.year, hoje.month, hoje.day + OQueVem.dias);
     try {
@@ -691,7 +697,7 @@ class _EstadoDoQueVem extends State<OQueVem> {
         DateTime(hoje.year, hoje.month),
         ate,
       );
-      if (mounted) {
+      if (mounted && pedido == _pedido) {
         setState(
           () => _itens = itens
               .where((i) => !deIso(i.data).isAfter(ate))
@@ -707,7 +713,7 @@ class _EstadoDoQueVem extends State<OQueVem> {
       }
     } on Object {
       // o futuro e' um extra do inicio: sem ele a tela continua de pe'
-      if (mounted) setState(() => _itens = const []);
+      if (mounted && pedido == _pedido) setState(() => _itens = const []);
     }
   }
 

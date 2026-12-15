@@ -52,8 +52,18 @@ class Sessao extends ChangeNotifier {
   Totais? _totaisDoMes;
   bool _biometriaDisponivel = false;
   int _versao = 0;
+  Object? _falhaAoIniciar;
+
+  /// Conta as leituras de [recarregar]: so' a ultima entra, e o [bloquear] invalida a que estiver no meio.
+  int _leitura = 0;
+
+  /// Ligar e desligar a biometria, um passo de cada vez e na ordem em que foram pedidos.
+  Future<void> _filaDaBiometria = Future<void>.value();
 
   Fase get fase => _fase;
+
+  /// A leitura da situacao do aparelho falhou: a tela de carregando mostra o erro e deixa tentar de novo.
+  Object? get falhaAoIniciar => _falhaAoIniciar;
 
   /// O banco aberto e' o dos dados de exemplo.
   bool get demonstracao => _demonstracao;
@@ -101,9 +111,20 @@ class Sessao extends ChangeNotifier {
       _categorias.where((c) => !c.dados.arquivada).toList();
 
   /// Le a situacao do aparelho e decide a primeira tela.
+  /// Nao lanca: a falha fica em [falhaAoIniciar] (ela vem depois do runApp, e ninguem mais a veria).
   Future<void> iniciar() async {
-    _biometriaDisponivel = await cofre.disponivel();
-    await _lerGuarda();
+    _falhaAoIniciar = null;
+    _fase = Fase.carregando;
+    notifyListeners();
+    try {
+      _biometriaDisponivel = await cofre.disponivel();
+      await _lerGuarda();
+    } on Object catch (erro, pilha) {
+      _relatar(erro, pilha, 'ao ler a situacao do aparelho');
+      _falhaAoIniciar = erro;
+      notifyListeners();
+      return;
+    }
     _fase = _guarda == null ? Fase.primeiraVez : Fase.bloqueada;
     notifyListeners();
   }
@@ -192,17 +213,41 @@ class Sessao extends ChangeNotifier {
   }
 
   /// Fecha o banco. Dos dados de exemplo, volta para onde o aparelho estava (primeira abertura ou bloqueio).
+  /// Nao lanca: quem chama e' o ciclo de vida e o botao Sair, que nao esperam a resposta.
   Future<void> bloquear() async {
-    await nucleo.fechar();
+    // a tela sai ANTES de fechar o banco: nada fica tocavel enquanto ele fecha, e a leitura no meio nao volta
+    _leitura++;
     _espaco = null;
     _contas = const [];
     _categorias = const [];
     _posicao = null;
     _totaisDoMes = null;
     _demonstracao = false;
-    await _lerGuarda();
+    _fase = Fase.carregando;
+    notifyListeners();
+    try {
+      await nucleo.fechar();
+    } on Object catch (erro, pilha) {
+      _relatar(erro, pilha, 'ao fechar o banco');
+    }
+    try {
+      await _lerGuarda();
+    } on Object catch (erro, pilha) {
+      _relatar(erro, pilha, 'ao ler a guarda depois de fechar');
+    }
     _fase = _guarda == null ? Fase.primeiraVez : Fase.bloqueada;
     notifyListeners();
+  }
+
+  void _relatar(Object erro, StackTrace pilha, String quando) {
+    FlutterError.reportError(
+      FlutterErrorDetails(
+        exception: erro,
+        stack: pilha,
+        library: 'gaiafin',
+        context: ErrorDescription(quando),
+      ),
+    );
   }
 
   /// Troca o PIN ou a senha. A chave do banco e a frase de recuperacao continuam as mesmas.
@@ -227,7 +272,7 @@ class Sessao extends ChangeNotifier {
   }
 
   /// Liga a biometria: entrega a chave do banco aberto ao cofre do aparelho.
-  Future<void> ligarBiometria() async {
+  Future<void> ligarBiometria() => _naFilaDaBiometria(() async {
     final chave = await nucleo.chaveParaOAparelho();
     try {
       await cofre.guardar(chave);
@@ -235,11 +280,20 @@ class Sessao extends ChangeNotifier {
       chave.fillRange(0, chave.length, 0);
     }
     await preferencias.usarBiometria(true);
-  }
+  });
 
-  Future<void> desligarBiometria() async {
+  Future<void> desligarBiometria() => _naFilaDaBiometria(() async {
     await cofre.apagar();
     await preferencias.usarBiometria(false);
+  });
+
+  /// Ligar e desligar mexem no cofre e na preferencia: juntos, o guardar de um chegava depois do apagar do
+  /// outro, e a chave ficava no cofre com a chave desligada na tela.
+  Future<void> _naFilaDaBiometria(Future<void> Function() passo) {
+    final feito = _filaDaBiometria.then((_) => passo());
+    // a falha volta para quem pediu; a fila segue para o proximo
+    _filaDaBiometria = feito.then<void>((_) {}, onError: (Object _) {});
+    return feito;
   }
 
   Future<void> _abrirListas({required bool demonstracao}) async {
@@ -254,17 +308,24 @@ class Sessao extends ChangeNotifier {
   Future<void> recarregar() async {
     final espaco = _espaco;
     if (espaco == null) return;
+    final leitura = ++_leitura;
     final hoje = agora();
     final ultimoDia = DateTime(hoje.year, hoje.month + 1, 0);
-    _contas = await nucleo.contas(espaco.id);
-    _categorias = await nucleo.categorias(espaco.id);
+    final contas = await nucleo.contas(espaco.id);
+    final categorias = await nucleo.categorias(espaco.id);
     // o saldo de hoje: parcela e lancamento de data futura ainda nao sairam da conta
-    _posicao = await nucleo.posicao(espaco.id, ate: paraIso(hoje));
-    _totaisDoMes = await nucleo.totais(
+    final posicao = await nucleo.posicao(espaco.id, ate: paraIso(hoje));
+    final totais = await nucleo.totais(
       espaco.id,
       paraIso(DateTime(hoje.year, hoje.month)),
       paraIso(ultimoDia),
     );
+    // bloqueou no meio, ou uma leitura mais nova comecou: esta resposta e' velha e nao entra
+    if (leitura != _leitura) return;
+    _contas = contas;
+    _categorias = categorias;
+    _posicao = posicao;
+    _totaisDoMes = totais;
     _versao++;
     notifyListeners();
   }

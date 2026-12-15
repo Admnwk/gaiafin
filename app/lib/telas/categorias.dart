@@ -155,6 +155,8 @@ class _EstadoDaCategoria extends State<TelaCategoria> {
   }
 
   Future<void> _fazer(Future<void> Function() acao) async {
+    // trava antes do primeiro await: o segundo toque no mesmo quadro chega antes do botao se apagar
+    if (_ocupado) return;
     setState(() {
       _ocupado = true;
       _erro = null;

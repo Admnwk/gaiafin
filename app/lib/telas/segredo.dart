@@ -53,13 +53,16 @@ class _EstadoDeEscolherSegredo extends State<EscolherSegredo> {
   }
 
   Future<void> _entregar(String segredo) async {
+    // Enter duas vezes no mesmo quadro: criava a guarda duas vezes
+    if (_ocupado) return;
     setState(() => _ocupado = true);
     try {
       await widget.aoEscolher(segredo, _tipo);
-    } on Falha catch (falha) {
+    } on Object catch (erro) {
+      // qualquer erro, nao so' Falha: fora daqui ele sumia, e a tela ficava sem dizer nada
       if (!mounted) return;
       setState(() {
-        _erro = textoDaFalha(falha);
+        _erro = textoDaFalha(erro);
         _primeiro = '';
         _digitado = '';
       });

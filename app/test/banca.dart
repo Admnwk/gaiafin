@@ -37,19 +37,21 @@ class Banca {
   DateTime agora = DateTime(2026, 12, 14, 10);
 }
 
-/// Monta o aplicativo. Com [comBanco] o aparelho ja' passou pela primeira abertura e esta' bloqueado.
+/// Monta o aplicativo. Com [comBanco] o aparelho ja' passou pela primeira abertura e esta' bloqueado; com [senha],
+/// a guarda e' de senha, e nao de PIN.
 Future<Banca> montar(
   WidgetTester tester, {
   Size tamanho = const Size(390, 844),
   bool comBanco = false,
   bool biometria = false,
+  String? senha,
 }) async {
   tester.view.physicalSize = tamanho;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final banca = Banca(biometria: biometria);
   if (comBanco) {
-    await banca.sessao.criar(pin, .pin);
+    await banca.sessao.criar(senha ?? pin, senha == null ? .pin : .senha);
     await banca.nucleo.fechar();
   }
   await tester.pumpWidget(Aplicativo(sessao: banca.sessao));

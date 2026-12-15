@@ -31,10 +31,15 @@ class ArquivoDePreferencias implements ArmazemDePreferencias {
     }
   }
 
+  /// Grava num temporario e troca de nome: o arquivo nunca fica pela metade (pela metade, ele voltava aos padroes,
+  /// com a biometria desligada e a chave ainda no cofre). O rename substitui o que existe
+  /// (`dart-sdk/lib/io/file.dart:281`).
   @override
   Future<void> gravar(Map<String, Object?> valores) async {
+    final temporario = File('$caminho.tmp');
     try {
-      await File(caminho).writeAsString(jsonEncode(valores), flush: true);
+      await temporario.writeAsString(jsonEncode(valores), flush: true);
+      await temporario.rename(caminho);
     } on IOException {
       // preferencia que nao gravou volta ao padrao na proxima abertura; nao e' motivo para parar o aplicativo
     }
@@ -52,6 +57,9 @@ class Preferencias extends ChangeNotifier {
   bool _biometria = false;
   bool _fraseConferida = false;
   Set<String> _dispensadas = {};
+
+  /// As gravacoes, uma de cada vez e na ordem: duas juntas podiam terminar ao contrario e deixar a velha valendo.
+  Future<void> _gravacao = Future<void>.value();
 
   ThemeMode get modo => _modo;
 
@@ -89,13 +97,16 @@ class Preferencias extends ChangeNotifier {
   Future<void> _mudar(VoidCallback mudanca) {
     mudanca();
     notifyListeners();
-    return _armazem.gravar({
+    final valores = {
       'modo': _modo.name,
       'ocultar_valores': _ocultarValores,
       'biometria': _biometria,
       'frase_conferida': _fraseConferida,
       'sugestoes_dispensadas': _dispensadas.toList(),
-    });
+    };
+    final feita = _gravacao.then((_) => _armazem.gravar(valores));
+    _gravacao = feita.then<void>((_) {}, onError: (Object _) {});
+    return feita;
   }
 
   Future<void> escolherModo(ThemeMode modo) => _mudar(() => _modo = modo);
