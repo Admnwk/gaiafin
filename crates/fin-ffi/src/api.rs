@@ -68,8 +68,8 @@ fn sessao() -> MutexGuard<'static, Option<Sessao>> {
     SESSAO.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn trocar_sessao(nova: Option<Sessao>) {
-    let antiga = std::mem::replace(&mut *sessao(), nova);
+/// Fecha o banco da sessao que saiu e apaga o que ela pediu para apagar.
+fn encerrar(antiga: Option<Sessao>) {
     if let Some(Sessao {
         banco, descartar, ..
     }) = antiga
@@ -80,6 +80,22 @@ fn trocar_sessao(nova: Option<Sessao>) {
             let _ = std::fs::remove_file(arquivo);
         }
     }
+}
+
+fn fechar_sessao() {
+    let antiga = sessao().take();
+    encerrar(antiga);
+}
+
+/// Fecha a sessao que houver e abre a nova com a trava presa do comeco ao fim: duas aberturas ao mesmo tempo (a
+/// biometria junto com o PIN, o toque duplo) passam uma de cada vez, nunca ha' duas conexoes ao mesmo arquivo e
+/// nenhuma chamada usa o banco no meio da troca. Se a nova nao abre, fica a sessao fechada.
+fn trocar_sessao(abrir: impl FnOnce() -> Result<Sessao, Falha>) -> Result<(), Falha> {
+    let mut atual = sessao();
+    // fecha antes: dois acessos ao mesmo arquivo nao convivem
+    encerrar(atual.take());
+    *atual = Some(abrir()?);
+    Ok(())
 }
 
 fn com_banco<T>(usar: impl FnOnce(&mut Banco) -> Result<T, Erro>) -> Result<T, Falha> {
@@ -103,15 +119,13 @@ fn guarda_da(pasta: &str) -> Guarda {
 }
 
 fn abrir_sessao(pasta: &str, chave: Chave) -> Result<(), Falha> {
-    // fecha antes: dois acessos ao mesmo arquivo nao convivem
-    trocar_sessao(None);
-    let banco = Banco::abrir(&Path::new(pasta).join(BANCO), &chave)?;
-    trocar_sessao(Some(Sessao {
-        banco,
-        chave: Some(chave),
-        descartar: Vec::new(),
-    }));
-    Ok(())
+    trocar_sessao(|| {
+        Ok(Sessao {
+            banco: Banco::abrir(&Path::new(pasta).join(BANCO), &chave)?,
+            chave: Some(chave),
+            descartar: Vec::new(),
+        })
+    })
 }
 
 /// Prepara a ponte quando o aplicativo abre.
@@ -306,29 +320,30 @@ pub fn abrir_com_chave(pasta: String, chave: Vec<u8>) -> Result<(), Falha> {
 /// # Errors
 /// A [`Falha`] com o codigo do erro do nucleo.
 pub fn abrir_demonstracao(pasta: String) -> Result<(), Falha> {
-    trocar_sessao(None);
-    let caminho = Path::new(&pasta).join(DEMONSTRACAO);
-    let arquivos: Vec<PathBuf> = ["", "-wal", "-shm"]
-        .iter()
-        .map(|sufixo| {
-            let mut nome = caminho.as_os_str().to_owned();
-            nome.push(sufixo);
-            PathBuf::from(nome)
-        })
-        .collect();
-    for arquivo in &arquivos {
-        match std::fs::remove_file(arquivo) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(Erro::from(e).into()),
-            _ => {}
+    trocar_sessao(|| {
+        let caminho = Path::new(&pasta).join(DEMONSTRACAO);
+        let arquivos: Vec<PathBuf> = ["", "-wal", "-shm"]
+            .iter()
+            .map(|sufixo| {
+                let mut nome = caminho.as_os_str().to_owned();
+                nome.push(sufixo);
+                PathBuf::from(nome)
+            })
+            .collect();
+        for arquivo in &arquivos {
+            match std::fs::remove_file(arquivo) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                    return Err(Erro::from(e).into())
+                }
+                _ => {}
+            }
         }
-    }
-    let banco = Banco::abrir(&caminho, &Chave::sortear()?)?;
-    trocar_sessao(Some(Sessao {
-        banco,
-        chave: None,
-        descartar: arquivos,
-    }));
-    Ok(())
+        Ok(Sessao {
+            banco: Banco::abrir(&caminho, &Chave::sortear()?)?,
+            chave: None,
+            descartar: arquivos,
+        })
+    })
 }
 
 /// Como a sessao esta'.
@@ -355,7 +370,7 @@ pub fn estado_da_sessao() -> EstadoDaSessao {
 
 /// Fecha a sessao: o banco e' fechado e a chave sai da memoria. Fechar sem sessao aberta nao faz nada.
 pub fn fechar() {
-    trocar_sessao(None);
+    fechar_sessao();
 }
 
 // ---------------------------------------------------------------- as opcoes

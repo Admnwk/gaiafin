@@ -719,3 +719,27 @@ fn arquivo_travado_por_outro_programa_e_erro_e_nao_resposta() {
     trava.unlock().expect("soltar");
     assert_eq!(em_claro(&caminho), Ok(true));
 }
+
+/// Duas aberturas ao mesmo tempo (a biometria junto com o PIN, dois programas) do banco que ainda nao tem as
+/// tabelas: cada passo da migracao roda uma vez so', e as duas abrem.
+#[test]
+fn aberturas_ao_mesmo_tempo_do_banco_novo_migram_uma_vez_so() {
+    for _ in 0..5 {
+        let pasta = pasta();
+        let caminho = std::sync::Arc::new(pasta.path().join("banco.db"));
+        let barreira = std::sync::Arc::new(std::sync::Barrier::new(4));
+        let filhas: Vec<_> = (0..4)
+            .map(|_| {
+                let caminho = std::sync::Arc::clone(&caminho);
+                let barreira = std::sync::Arc::clone(&barreira);
+                std::thread::spawn(move || {
+                    barreira.wait();
+                    Banco::abrir(&caminho, &Chave::de_bytes([7u8; 32])).map(|b| b.esquema())
+                })
+            })
+            .collect();
+        for filha in filhas {
+            assert_eq!(filha.join().expect("linha de execucao"), Ok(Ok(ESQUEMA)));
+        }
+    }
+}

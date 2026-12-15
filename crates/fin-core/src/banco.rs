@@ -15,7 +15,7 @@ use rusqlite::functions::FunctionFlags;
 use rusqlite::{Connection, ErrorCode, OptionalExtension};
 use std::io::Read;
 use std::path::Path;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use zeroize::Zeroizing;
 
 pub use crate::migracoes::ESQUEMA;
@@ -83,6 +83,30 @@ pub struct Banco {
     pub(crate) relogio: fn() -> i64,
 }
 
+/// Quantas vezes a troca para o modo WAL e' tentada de novo, e a pausa entre elas: juntas, a mesma espera de 5 s
+/// que os outros comandos fazem pela trava do arquivo.
+const TENTATIVAS_DO_WAL: u32 = 250;
+const PAUSA_DO_WAL: Duration = Duration::from_millis(20);
+
+/// Liga o modo WAL. A troca acontece uma vez na vida do arquivo e, ao contrario dos outros comandos, nao espera
+/// pela trava: com outra conexao abrindo o mesmo arquivo no mesmo instante ela e' recusada na hora como ocupada.
+/// Por isso tenta de novo, ate' a mesma espera dos outros comandos.
+fn ligar_wal(con: &Connection) -> Result<(), Erro> {
+    let mut tentativas = 0;
+    loop {
+        match con.pragma_update_and_check(None, "journal_mode", "WAL", |_| Ok(())) {
+            Err(e)
+                if e.sqlite_error_code() == Some(ErrorCode::DatabaseBusy)
+                    && tentativas < TENTATIVAS_DO_WAL =>
+            {
+                tentativas += 1;
+                std::thread::sleep(PAUSA_DO_WAL);
+            }
+            feito => return Ok(feito?),
+        }
+    }
+}
+
 /// Os milissegundos desde 1970 pelo relogio do aparelho; zero se ele estiver antes disso.
 pub(crate) fn agora_ms() -> i64 {
     SystemTime::now()
@@ -138,7 +162,7 @@ impl Banco {
             _ => Erro::from(e),
         })?;
         con.pragma_update(None, "foreign_keys", true)?;
-        con.pragma_update_and_check(None, "journal_mode", "WAL", |_| Ok(()))?;
+        ligar_wal(&con)?;
         // `dobra(texto)`: o texto em minusculas e sem acento, para a busca comparar como quem usa escreve
         con.create_scalar_function(
             "dobra",
