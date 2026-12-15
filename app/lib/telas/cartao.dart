@@ -99,10 +99,8 @@ class _EstadoDoCartao extends State<TelaCartao> {
 
   Future<void> _alterar() => Navigator.of(context).push<void>(
     MaterialPageRoute(
-      builder: (_) => TelaConta(
-        sessao: _sessao,
-        conta: _cartao?.conta ?? widget.conta,
-      ),
+      builder: (_) =>
+          TelaConta(sessao: _sessao, conta: _cartao?.conta ?? widget.conta),
     ),
   );
 
@@ -111,11 +109,8 @@ class _EstadoDoCartao extends State<TelaCartao> {
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (_) => _Pagar(
-        sessao: _sessao,
-        cartao: _cartao!.conta,
-        fatura: fatura,
-      ),
+      builder: (_) =>
+          _Pagar(sessao: _sessao, cartao: _cartao!.conta, fatura: fatura),
     );
     if (pago == true && mounted) {
       ScaffoldMessenger.of(context)
@@ -245,9 +240,7 @@ class _EstadoDoCartao extends State<TelaCartao> {
               categoria: _sessao.categoria(m.categoria),
               oculto: oculto,
               hoje: hoje,
-              aoExcluirCompra: m.grupo == null
-                  ? null
-                  : () => _excluirCompra(m),
+              aoExcluirCompra: m.grupo == null ? null : () => _excluirCompra(m),
             ),
         ],
       );
@@ -457,10 +450,7 @@ class _Situacao extends StatelessWidget {
         tema.colorScheme.primaryContainer,
         tema.colorScheme.onPrimaryContainer,
       ),
-      _ => (
-        tema.colorScheme.surfaceContainerHigh,
-        tema.colorScheme.onSurface,
-      ),
+      _ => (tema.colorScheme.surfaceContainerHigh, tema.colorScheme.onSurface),
     };
     return Container(
       padding: const .symmetric(horizontal: 10, vertical: 4),
@@ -558,10 +548,7 @@ class _LinhaDaFatura extends StatelessWidget {
     return ListTile(
       key: Key('na_fatura_${m.id}'),
       contentPadding: const .symmetric(horizontal: 20),
-      leading: Marca(
-        cor: categoria?.dados.cor,
-        icone: categoria?.dados.icone,
-      ),
+      leading: Marca(cor: categoria?.dados.cor, icone: categoria?.dados.icone),
       title: Text(titulo, maxLines: 1, overflow: .ellipsis),
       subtitle: Text('${diaCurto(m.data, hoje)}$parcela'),
       trailing: Valor(m.valor, oculto: oculto, comCor: m.valor > 0),
@@ -627,9 +614,8 @@ class _EstadoDePagar extends State<_Pagar> {
     return contas.isEmpty ? null : contas.first.id;
   }
 
-  List<Conta> get _pagadoras => widget.sessao.contasEmUso
-      .where((c) => c.dados.tipo != .cartao)
-      .toList();
+  List<Conta> get _pagadoras =>
+      widget.sessao.contasEmUso.where((c) => c.dados.tipo != .cartao).toList();
 
   Future<void> _confirmar() async {
     final de = _de;

@@ -56,7 +56,8 @@ const Map<String, String> _erros = {
       'Informe o dia do fechamento e o do vencimento deste cartão.',
   'lancamento.parcela': 'Escolha de 2 a 120 parcelas.',
   'lancamento.competencia': 'Esse lançamento não pertence a essa conta fixa.',
-  'recorrencia.regra': 'Confira a repetição: a cada 1 a 12, e o fim depois do início.',
+  'recorrencia.regra':
+      'Confira a repetição: a cada 1 a 12, e o fim depois do início.',
   'recorrencia.competencia': 'Essa conta fixa não cai nesse período.',
   'recorrencia.ja_resolvida': 'Essa já foi lançada ou pulada.',
   'cofre.cancelado': 'A biometria foi cancelada.',
@@ -178,5 +179,7 @@ String textoDaRepeticao(Frequencia frequencia, int intervalo, int? dia) {
     Frequencia.anual => ('Todo ano', 'anos'),
   };
   final base = intervalo == 1 ? um : 'A cada $intervalo $varios';
-  return dia == null || frequencia == Frequencia.semanal ? base : '$base, dia $dia';
+  return dia == null || frequencia == Frequencia.semanal
+      ? base
+      : '$base, dia $dia';
 }

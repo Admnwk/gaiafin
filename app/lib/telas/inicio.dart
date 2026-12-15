@@ -699,9 +699,8 @@ class _EstadoDoQueVem extends State<OQueVem> {
                 (i) =>
                     i.prevista?.atrasada == true ||
                     i.fatura?.situacao == SituacaoDaFatura.vencida ||
-                    !deIso(i.data).isBefore(
-                      DateTime(hoje.year, hoje.month, hoje.day),
-                    ),
+                    !deIso(i.data)
+                        .isBefore(DateTime(hoje.year, hoje.month, hoje.day)),
               )
               .toList(),
         );
@@ -727,10 +726,7 @@ class _EstadoDoQueVem extends State<OQueVem> {
         children: [
           Padding(
             padding: const .fromLTRB(20, 14, 20, 4),
-            child: Text(
-              'O que vem',
-              style: tema.textTheme.titleMedium,
-            ),
+            child: Text('O que vem', style: tema.textTheme.titleMedium),
           ),
           for (final item in itens.take(OQueVem.linhas))
             LinhaDaAgenda(sessao: _sessao, item: item, oculto: oculto),

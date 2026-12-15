@@ -161,7 +161,8 @@ class _EstadoDaConta extends State<TelaConta> {
   Future<void> _salvar() async {
     if (_cartao && (_fechamento == null || _vencimento == null)) {
       setState(
-        () => _erro = 'Escolha o dia em que a fatura fecha e o dia em que vence.',
+        () =>
+            _erro = 'Escolha o dia em que a fatura fecha e o dia em que vence.',
       );
       return;
     }

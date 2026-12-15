@@ -231,7 +231,8 @@ class _EstadoDaAgenda extends State<TelaAgenda> {
     try {
       final itens = await lerAgenda(_sessao, mes, _ultimoDia);
       final hoje = _sessao.agora();
-      final projecao = _ultimoDia.isBefore(DateTime(hoje.year, hoje.month, hoje.day))
+      final projecao =
+          _ultimoDia.isBefore(DateTime(hoje.year, hoje.month, hoje.day))
           ? const <DiaProjetado>[]
           : await _sessao.nucleo.projecao(
               _sessao.espaco,
@@ -258,9 +259,9 @@ class _EstadoDaAgenda extends State<TelaAgenda> {
     _ler();
   }
 
-  Future<void> _abrirFixas() => Navigator.of(context).push<void>(
-    MaterialPageRoute(builder: (_) => TelaFixas(sessao: _sessao)),
-  );
+  Future<void> _abrirFixas() => Navigator.of(
+    context,
+  ).push<void>(MaterialPageRoute(builder: (_) => TelaFixas(sessao: _sessao)));
 
   @override
   Widget build(BuildContext context) {
@@ -360,11 +361,7 @@ class _EstadoDaAgenda extends State<TelaAgenda> {
             )
           else
             for (final item in doDia)
-              LinhaDaAgenda(
-                sessao: _sessao,
-                item: item,
-                oculto: oculto,
-              ),
+              LinhaDaAgenda(sessao: _sessao, item: item, oculto: oculto),
         ],
       ),
     );
@@ -392,7 +389,8 @@ class LinhaDaAgenda extends StatelessWidget {
     final prevista = item.prevista;
     final lancamento = item.lancamento;
     final atrasada =
-        prevista?.atrasada ?? (item.fatura?.situacao == SituacaoDaFatura.vencida);
+        prevista?.atrasada ??
+        (item.fatura?.situacao == SituacaoDaFatura.vencida);
     final categoria = sessao.categoria(
       prevista?.fixa.dados.categoria ?? lancamento?.categoria,
     );
@@ -438,8 +436,7 @@ class LinhaDaAgenda extends StatelessWidget {
           ? () => abrirLancar(context, sessao, movimento: lancamento)
           : () => Navigator.of(context).push<void>(
               MaterialPageRoute(
-                builder: (_) =>
-                    TelaCartao(sessao: sessao, conta: item.cartao!),
+                builder: (_) => TelaCartao(sessao: sessao, conta: item.cartao!),
               ),
             ),
     );
@@ -680,7 +677,8 @@ class _Linha extends CustomPainter {
     var menor = dias.reduce((a, b) => a < b ? a : b);
     if (menor > 0) menor = 0;
     if (maior == menor) maior = menor + 1;
-    double y(int v) => size.height - (v - menor) / (maior - menor) * size.height;
+    double y(int v) =>
+        size.height - (v - menor) / (maior - menor) * size.height;
     double x(int i) => i / (dias.length - 1) * size.width;
     if (menor < 0) {
       canvas.drawLine(
@@ -708,8 +706,7 @@ class _Linha extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_Linha antiga) =>
-      antiga.dias != dias || antiga.cor != cor;
+  bool shouldRepaint(_Linha antiga) => antiga.dias != dias || antiga.cor != cor;
 }
 
 /// Lancar a prevista: o valor (ja' com o da conta fixa) e o dia.

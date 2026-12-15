@@ -78,7 +78,10 @@ class Preferencias extends ChangeNotifier {
     _fraseConferida = v['frase_conferida'] == true;
     final dispensadas = v['sugestoes_dispensadas'];
     _dispensadas = dispensadas is List
-        ? {for (final d in dispensadas) if (d is String) d}
+        ? {
+            for (final d in dispensadas)
+              if (d is String) d,
+          }
         : {};
     notifyListeners();
   }

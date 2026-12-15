@@ -634,11 +634,9 @@ class _EstadoDeLancar extends State<TelaLancar> {
                           ),
                           onPressed: () async {
                             final opcoes = [for (var n = 2; n <= 48; n++) n];
-                            final i = await escolherOpcao(
-                              context,
-                              'Parcelas',
-                              [for (final n in opcoes) '${n}x'],
-                            );
+                            final i = await escolherOpcao(context, 'Parcelas', [
+                              for (final n in opcoes) '${n}x',
+                            ]);
                             if (i != null && mounted) {
                               setState(() => _parcelas = opcoes[i]);
                             }

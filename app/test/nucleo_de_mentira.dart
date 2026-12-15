@@ -626,9 +626,9 @@ class NucleoDeMentira implements Nucleo {
       );
     }
     final limite = achada.dados.limite;
-    final saldo = (await posicao(
-      achada.espaco,
-    )).contas.firstWhere((s) => s.conta.id == conta).saldo;
+    final saldo = (await posicao(achada.espaco)).contas
+        .firstWhere((s) => s.conta.id == conta)
+        .saldo;
     return Cartao(
       conta: achada,
       diaFechamento: ciclo.fecha,
@@ -746,7 +746,11 @@ class NucleoDeMentira implements Nucleo {
   }
 
   /// As ocorrencias da regra entre as duas datas (as duas entram): (competencia, dia).
-  List<(String, String)> _ocorrencias(DadosDaContaFixa r, String de, String ate) {
+  List<(String, String)> _ocorrencias(
+    DadosDaContaFixa r,
+    String de,
+    String ate,
+  ) {
     final saida = <(String, String)>[];
     final inicio = _data(r.inicio);
     final fim = r.fim;

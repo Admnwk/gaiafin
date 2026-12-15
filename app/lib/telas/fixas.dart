@@ -208,9 +208,15 @@ class _EstadoDasFixas extends State<TelaFixas> {
                         key: Key('fixa_${fixa.dados.descricao}'),
                         contentPadding: const .symmetric(horizontal: 20),
                         leading: Marca(
-                          cor: _sessao.categoria(fixa.dados.categoria)?.dados.cor,
+                          cor: _sessao
+                              .categoria(fixa.dados.categoria)
+                              ?.dados
+                              .cor,
                           icone:
-                              _sessao.categoria(fixa.dados.categoria)?.dados.icone ??
+                              _sessao
+                                  .categoria(fixa.dados.categoria)
+                                  ?.dados
+                                  .icone ??
                               'repetir',
                         ),
                         title: Text(
@@ -328,7 +334,10 @@ class _EstadoDaFixa extends State<TelaFixa> {
   late int _centavos = (_base?.valor ?? 0).abs();
   late String? _conta =
       _base?.conta ??
-      widget.sessao.contasEmUso.where((c) => c.dados.tipo != .cartao).firstOrNull?.id;
+      widget.sessao.contasEmUso
+          .where((c) => c.dados.tipo != .cartao)
+          .firstOrNull
+          ?.id;
   late String? _categoria = _base?.categoria;
   late Frequencia _frequencia = _base?.frequencia ?? .mensal;
   late int _intervalo = _base?.intervalo ?? 1;
@@ -476,7 +485,10 @@ class _EstadoDaFixa extends State<TelaFixa> {
               ListTile(
                 key: const Key('conta_da_fixa'),
                 contentPadding: .zero,
-                leading: Marca(cor: conta?.dados.cor, icone: conta?.dados.icone),
+                leading: Marca(
+                  cor: conta?.dados.cor,
+                  icone: conta?.dados.icone,
+                ),
                 title: Text(conta?.dados.nome ?? 'Escolha a conta'),
                 subtitle: const Text('Conta'),
                 onTap: () async {
