@@ -1037,7 +1037,7 @@ impl Campos for CamposRecorrencia {
                 .descricao
                 .clone()
                 .or_else(|| atual.map(|a| a.descricao.clone()))
-                .unwrap_or_default(),
+                .unwrap_or_default(), // CALADO-OK: fixa criada sem descricao fica com descricao vazia
             frequencia: manter(self.frequencia, atual.map(|a| a.frequencia))?,
             intervalo: self.intervalo.or(atual.map(|a| a.intervalo)).unwrap_or(1),
             dia: manter_opcional(&self.dia, atual.map(|a| &a.dia)),
@@ -1045,7 +1045,7 @@ impl Campos for CamposRecorrencia {
             fim: manter_opcional(&self.fim, atual.map(|a| &a.fim)),
             criado_em: atual.map_or(quando, |a| a.criado_em),
             alterado_em: quando,
-            excluido: self.excluido.or(atual.map(|a| a.excluido)).unwrap_or(false),
+            excluido: self.excluido.or(atual.map(|a| a.excluido)).unwrap_or(false), // CALADO-OK: registro sem a marca nasce nao excluido
         })
     }
 
@@ -1143,7 +1143,7 @@ impl Campos for CamposPulo {
             competencia: manter(self.competencia, atual.map(|a| a.competencia))?,
             criado_em: atual.map_or(quando, |a| a.criado_em),
             alterado_em: quando,
-            excluido: self.excluido.or(atual.map(|a| a.excluido)).unwrap_or(false),
+            excluido: self.excluido.or(atual.map(|a| a.excluido)).unwrap_or(false), // CALADO-OK: registro sem a marca nasce nao excluido
         })
     }
 

@@ -546,7 +546,9 @@ class _Calendario extends StatelessWidget {
           dia: DateTime(mes.year, mes.month, d),
           hoje: hoje,
           escolhido: escolhido,
+          // CALADO-OK: dia sem lancamento fica sem ponto de saida
           sai: marcas[d]?.$1 ?? false,
+          // CALADO-OK: dia sem lancamento fica sem ponto de entrada
           entra: marcas[d]?.$2 ?? false,
           corDeSaida: aparencia.saida,
           corDeEntrada: aparencia.entrada,

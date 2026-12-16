@@ -115,7 +115,7 @@ impl Banco {
         }
 
         let mut saldo = inicial.centavos();
-        let mut projecao = Vec::with_capacity(usize::try_from(hoje.dias_ate(ate) + 1).unwrap_or(0));
+        let mut projecao = Vec::with_capacity(usize::try_from(hoje.dias_ate(ate) + 1).unwrap_or(0)); // CALADO-OK: so' a capacidade inicial do vetor; o laco nao depende dela
         let mut dia = hoje;
         while dia <= ate {
             let (entradas, saidas) = dias.get(&dia).copied().unwrap_or((0, 0));

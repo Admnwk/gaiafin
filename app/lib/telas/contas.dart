@@ -128,6 +128,7 @@ class _EstadoDaConta extends State<TelaConta> with UmaDeCadaVez {
   late String? _icone = widget.conta?.dados.icone ?? 'banco';
   late int? _fechamento = widget.conta?.dados.diaFechamento;
   late int? _vencimento = widget.conta?.dados.diaVencimento;
+  // CALADO-OK: conta nova comeca com limite zero
   late int _limite = widget.conta?.dados.limite ?? 0;
   late String? _pagaCom = widget.conta?.dados.contaPagamento;
   String? _erro;

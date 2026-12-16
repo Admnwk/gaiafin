@@ -266,6 +266,7 @@ class _EstadoDasFixas extends State<TelaFixas> with UmaDeCadaVez {
                         ),
                         subtitle: Text(
                           '${textoDaRepeticao(fixa.dados.frequencia, fixa.dados.intervalo, fixa.dados.dia)}'
+                          // CALADO-OK: conta que ainda nao chegou do outro aparelho sai sem nome
                           ' · ${_sessao.conta(fixa.dados.conta)?.dados.nome ?? ''}',
                         ),
                         trailing: Valor(
@@ -371,6 +372,7 @@ class _EstadoDaFixa extends State<TelaFixa> with UmaDeCadaVez {
   late final DadosDaContaFixa? _base = widget.fixa?.dados ?? widget.rascunho;
   late final _descricao = TextEditingController(text: _base?.descricao);
   late bool _entrada = (_base?.valor ?? -1) > 0;
+  // CALADO-OK: fixa nova comeca com valor zero
   late int _centavos = (_base?.valor ?? 0).abs();
   late String? _conta =
       _base?.conta ??
