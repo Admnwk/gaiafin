@@ -1453,6 +1453,11 @@ fn recorrencia_cria_com_intervalo_1_e_altera_so_o_que_veio() {
     let criada = campos_da_recorrencia()
         .sobre(None, id(6), id(1), ANTES)
         .expect("criar");
+    assert!(!criada.excluido());
+    assert!(CamposRecorrencia::so_a_marca(true)
+        .sobre(Some(&criada), id(9), id(9), DEPOIS)
+        .expect("excluir")
+        .excluido());
     assert_eq!(
         criada,
         Recorrencia {
@@ -1675,6 +1680,7 @@ fn pulo_guarda_a_competencia() {
             ..pulo.clone()
         }
     );
+    assert!(desfeito.excluido());
 }
 
 #[test]

@@ -801,3 +801,27 @@ fn lancamento_confirmado_nao_vira_sugestao() {
         .expect("excluir a fixa");
     assert_eq!(k.b.banco.sugestoes(k.casa, dia("2027-01-14")), Ok(vec![]));
 }
+
+#[test]
+fn a_fixa_com_fim_volta_do_banco_com_o_fim() {
+    let mut b = bancada();
+    let casa = espaco(&mut b.banco, "Casa").id;
+    let corrente = conta(&mut b.banco, casa, "Corrente");
+    let curso = b
+        .banco
+        .criar(
+            casa,
+            CamposRecorrencia {
+                conta: Some(corrente.id),
+                valor: Some(c(-30_000)),
+                frequencia: Some(Frequencia::Mensal),
+                inicio: Some(dia("2026-12-10")),
+                fim: Some(Some(dia("2027-03-10"))),
+                ..Default::default()
+            },
+        )
+        .expect("criar fixa com fim");
+    let lida: Recorrencia = b.banco.obter(curso.id).expect("ler");
+    assert_eq!(lida.fim, Some(dia("2027-03-10")));
+    assert_eq!(lida, curso);
+}
