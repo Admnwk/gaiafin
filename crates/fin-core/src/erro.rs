@@ -133,9 +133,10 @@ impl From<std::io::Error> for Erro {
 
 impl From<rusqlite::Error> for Erro {
     fn from(e: rusqlite::Error) -> Self {
-        // So' o nome do codigo: a mensagem do banco pode trazer o caminho do arquivo ou o comando.
-        match e.sqlite_error_code() {
-            Some(codigo) => Self::Banco(format!("{codigo:?}")),
+        // So' o nome do codigo e o codigo estendido: a mensagem do banco pode trazer o caminho do arquivo ou o
+        // comando. O estendido separa as falhas que o nome junta (`Unknown` cobre todo SQLITE_ERROR).
+        match e.sqlite_error() {
+            Some(falha) => Self::Banco(format!("{:?} {}", falha.code, falha.extended_code)),
             None => Self::Banco("Outro".to_string()),
         }
     }

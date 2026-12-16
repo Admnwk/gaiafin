@@ -26,17 +26,24 @@ const PASSOS: [Passo; ESQUEMA as usize] = [configuracao, registros, aparencia, c
 /// passo feito.
 pub(crate) fn migrar(con: &mut Connection) -> Result<(), Erro> {
     loop {
-        let tx = con.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let atual: u32 = tx.pragma_query_value(None, "user_version", |l| l.get(0))?;
+        let tx = con
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| banco::no_passo("migrar/reserva", e))?;
+        let atual: u32 = tx
+            .pragma_query_value(None, "user_version", |l| l.get(0))
+            .map_err(|e| banco::no_passo("migrar/versao", e))?;
         if atual > ESQUEMA {
             return Err(Erro::VersaoMaisNova);
         }
         let Some(passo) = PASSOS.get(atual as usize) else {
             return Ok(());
         };
-        passo(&tx)?;
-        tx.pragma_update(None, "user_version", atual + 1)?;
-        tx.commit()?;
+        let proxima = atual + 1;
+        let no_passo = |e| banco::no_passo(&format!("migrar/v{proxima}"), e);
+        passo(&tx).map_err(no_passo)?;
+        tx.pragma_update(None, "user_version", proxima)
+            .map_err(|e| no_passo(e.into()))?;
+        tx.commit().map_err(|e| no_passo(e.into()))?;
     }
 }
 
