@@ -446,10 +446,17 @@ impl Guarda {
         std::fs::rename(&novo, &self.arquivo)?;
         // no Android e no Linux a troca de nome so' esta' no disco depois que a pasta for sincronizada
         #[cfg(unix)]
-        if let Some(pasta) = self.arquivo.parent() {
-            std::fs::File::open(pasta)?.sync_all()?;
-        }
+        std::fs::File::open(pasta_de(&self.arquivo))?.sync_all()?;
         Ok(())
+    }
+}
+
+/// A pasta do arquivo; a atual (`.`) quando o caminho e' so' o nome, que o `parent` devolve vazio.
+#[cfg_attr(not(unix), allow(dead_code))]
+fn pasta_de(arquivo: &Path) -> &Path {
+    match arquivo.parent() {
+        Some(pasta) if !pasta.as_os_str().is_empty() => pasta,
+        _ => Path::new("."),
     }
 }
 
@@ -648,4 +655,19 @@ fn de_hex<const N: usize>(texto: &str) -> Option<[u8; N]> {
         *saida = (digito(*alto)? << 4) + digito(*baixo)?;
     }
     Some(bytes)
+}
+
+#[cfg(test)]
+mod testes {
+    use super::pasta_de;
+    use std::path::Path;
+
+    #[test]
+    fn a_pasta_do_arquivo_so_com_o_nome_e_a_atual() {
+        assert_eq!(pasta_de(Path::new("fin.db.guarda")), Path::new("."));
+        assert_eq!(
+            pasta_de(Path::new("dados/fin.db.guarda")),
+            Path::new("dados")
+        );
+    }
 }

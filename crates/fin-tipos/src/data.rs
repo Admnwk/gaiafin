@@ -115,7 +115,7 @@ impl Data {
     /// # Errors
     /// [`Invalido::Data`] se o ano sair do aceito.
     pub fn de_dias_corridos(dias: i64) -> Result<Self, Invalido> {
-        let z = dias + 719_468;
+        let z = dias.checked_add(719_468).ok_or(Invalido::Data)?;
         let era = z.div_euclid(146_097);
         let dia_da_era = z - era * 146_097;
         let ano_da_era =

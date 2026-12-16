@@ -289,7 +289,9 @@ impl Tabela for Conta {
              SELECT 1 FROM transferencia
              WHERE (origem_id = ?1 OR destino_id = ?1) AND excluido = 0
              UNION ALL
-             SELECT 1 FROM recorrencia WHERE conta_id = ?1 AND excluido = 0",
+             SELECT 1 FROM recorrencia WHERE conta_id = ?1 AND excluido = 0
+             UNION ALL
+             SELECT 1 FROM conta WHERE conta_pagamento_id = ?1 AND excluido = 0",
             [self.id.to_string()],
         )
     }

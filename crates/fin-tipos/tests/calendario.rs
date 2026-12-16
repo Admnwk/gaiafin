@@ -64,6 +64,13 @@ fn somar_dias_vira_mes_e_ano_e_para_nos_anos_aceitos() {
     assert_eq!(d("2026-01-01").somar_dias(i64::MAX), Err(Invalido::Data));
     assert_eq!(Data::de_dias_corridos(-800_000), Err(Invalido::Data));
     assert_eq!(Data::de_dias_corridos(i64::MIN / 2), Err(Invalido::Data));
+    // perto do maximo do i64 a conta do calendario nao pode estourar
+    assert_eq!(Data::de_dias_corridos(i64::MAX), Err(Invalido::Data));
+    let ate_o_maximo = i64::MAX - d("2026-01-01").dias_corridos();
+    assert_eq!(
+        d("2026-01-01").somar_dias(ate_o_maximo),
+        Err(Invalido::Data)
+    );
 }
 
 #[test]

@@ -676,3 +676,38 @@ fn cartao_paga_por_conta_viva_que_nao_e_cartao() {
         Err(Erro::Invalido(Invalido::Cartao))
     );
 }
+
+#[test]
+fn a_conta_que_paga_um_cartao_vivo_nao_se_exclui() {
+    let mut b = bancada();
+    let casa = espaco(&mut b.banco, "Casa");
+    let corrente = conta(&mut b.banco, casa.id, "Corrente");
+    let visa = cartao(&mut b.banco, casa.id, 10, 17, None);
+    b.banco
+        .alterar::<CamposConta>(
+            visa.id,
+            CamposConta {
+                conta_pagamento: Some(Some(corrente.id)),
+                ..Default::default()
+            },
+        )
+        .expect("pagar com a corrente");
+    assert_eq!(
+        b.banco.excluir::<Conta>(corrente.id).map(|_| ()),
+        Err(Erro::EmUso)
+    );
+    // o cartao continua alteravel
+    assert!(b
+        .banco
+        .alterar::<CamposConta>(
+            visa.id,
+            CamposConta {
+                nome: Some("Visa nova".to_string()),
+                ..Default::default()
+            },
+        )
+        .is_ok());
+    // sem o cartao, a conta sai
+    b.banco.excluir::<Conta>(visa.id).expect("excluir o cartao");
+    assert!(b.banco.excluir::<Conta>(corrente.id).is_ok());
+}
