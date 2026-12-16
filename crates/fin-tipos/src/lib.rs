@@ -8,22 +8,29 @@
 //! categoria, lancamento, transferencia) e a operacao que muda um registro. Aqui so' ha' conta e conferencia de
 //! valor: nada de banco, de arquivo, de relogio do aparelho nem de tela.
 
+mod cartao;
 mod data;
 mod dinheiro;
 mod id;
 mod invalido;
+mod mes;
 mod operacao;
+mod recorrencia;
 mod registros;
 mod relogio;
 pub mod texto;
 
+pub use cartao::Ciclo;
 pub use data::Data;
 pub use dinheiro::Dinheiro;
 pub use id::Id;
 pub use invalido::Invalido;
+pub use mes::Mes;
 pub use operacao::{Mudanca, Operacao};
+pub use recorrencia::{Competencia, Frequencia, Ocorrencia, Regra};
 pub use registros::{
-    Campos, CamposCategoria, CamposConta, CamposEspaco, CamposLancamento, CamposTransferencia,
-    Categoria, Conta, Espaco, Lancamento, Natureza, Registro, TipoConta, TipoEspaco, Transferencia,
+    Campos, CamposCategoria, CamposConta, CamposEspaco, CamposLancamento, CamposPulo,
+    CamposRecorrencia, CamposTransferencia, Categoria, Conta, Espaco, Lancamento, Natureza, Pulo,
+    Recorrencia, Registro, TipoConta, TipoEspaco, Transferencia,
 };
 pub use relogio::{Instante, Relogio};

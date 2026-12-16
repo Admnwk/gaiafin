@@ -13,7 +13,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `abrir_sessao`, `agora_ms`, `com_banco`, `da_ponte`, `data_de`, `data_opcional`, `guarda_da`, `id_de`, `id_opcional`, `mudou`, `sessao`, `trocar_sessao`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Sessao`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 
 /// Como a guarda da pasta esta'; nada se ela ainda nao foi criada (primeira abertura).
 ///
@@ -229,6 +229,129 @@ Future<void> excluir({required TipoDeRegistro tipo, required String id}) =>
 Future<void> restaurar({required TipoDeRegistro tipo, required String id}) =>
     RustLib.instance.api.crateApiRestaurar(tipo: tipo, id: id);
 
+/// O cartao com as faturas e o limite disponivel no dia `hoje`.
+///
+/// # Errors
+/// `cartao.fatura` se a conta nao for cartao com os dias; ou a [`Falha`] com o codigo do erro do nucleo.
+Future<Cartao> cartao({required String conta, required String hoje}) =>
+    RustLib.instance.api.crateApiCartao(conta: conta, hoje: hoje);
+
+/// Os lancamentos vivos de uma fatura do cartao (`mes` = `AAAA-MM`), do dia mais recente para o mais antigo.
+///
+/// # Errors
+/// `cartao.fatura` se a conta nao for cartao com os dias; ou a [`Falha`] com o codigo do erro do nucleo.
+Future<List<Movimento>> lancamentosDaFatura({
+  required String conta,
+  required String mes,
+}) => RustLib.instance.api.crateApiLancamentosDaFatura(conta: conta, mes: mes);
+
+/// Lanca uma compra em `parcelas` parcelas (de 2 a 120); devolve as parcelas, da primeira para a ultima.
+///
+/// # Errors
+/// `lancamento.parcela` com parcelas fora do aceito; ou a [`Falha`] com o codigo do erro do nucleo.
+Future<List<Movimento>> parcelar({
+  required String espaco,
+  required DadosDoLancamento dados,
+  required int parcelas,
+}) => RustLib.instance.api.crateApiParcelar(
+  espaco: espaco,
+  dados: dados,
+  parcelas: parcelas,
+);
+
+/// Exclui as parcelas vivas da compra e devolve os identificadores delas (para desfazer com [`restaurar`]).
+///
+/// # Errors
+/// `registro.nao_encontrado` se nao houver parcela viva; ou a [`Falha`] com o codigo do erro do nucleo.
+Future<List<String>> excluirCompra({required String grupo}) =>
+    RustLib.instance.api.crateApiExcluirCompra(grupo: grupo);
+
+/// Desfaz [`excluir_compra`]: as parcelas informadas voltam todas, numa transacao, ou nenhuma volta.
+///
+/// # Errors
+/// `registro.nao_encontrado` ou `registro.referencia` (a conta saiu); ou a [`Falha`] com o codigo do erro do nucleo.
+Future<void> restaurarCompra({required List<String> parcelas}) =>
+    RustLib.instance.api.crateApiRestaurarCompra(parcelas: parcelas);
+
+/// As contas fixas vivas do espaco, da mais antiga para a mais nova.
+///
+/// # Errors
+/// `sessao.fechada` sem sessao aberta; ou a [`Falha`] com o codigo do erro do nucleo.
+Future<List<ContaFixa>> contasFixas({required String espaco}) =>
+    RustLib.instance.api.crateApiContasFixas(espaco: espaco);
+
+/// Grava a conta fixa: sem identificador cria uma no espaco; com identificador altera so' o que mudou.
+///
+/// # Errors
+/// `recorrencia.regra` com regra fora do aceito; ou a [`Falha`] com o codigo do erro do nucleo.
+Future<ContaFixa> salvarContaFixa({
+  required String espaco,
+  String? id,
+  required DadosDaContaFixa dados,
+}) => RustLib.instance.api.crateApiSalvarContaFixa(
+  espaco: espaco,
+  id: id,
+  dados: dados,
+);
+
+/// As previstas do espaco entre as duas datas (as duas entram), por data.
+///
+/// # Errors
+/// `sessao.fechada` sem sessao aberta; ou a [`Falha`] com o codigo do erro do nucleo.
+Future<List<Prevista>> previstas({
+  required String espaco,
+  required String de,
+  required String ate,
+  required String hoje,
+}) => RustLib.instance.api.crateApiPrevistas(
+  espaco: espaco,
+  de: de,
+  ate: ate,
+  hoje: hoje,
+);
+
+/// Confirma a prevista: vira lancamento.
+///
+/// # Errors
+/// `recorrencia.ja_resolvida` se a competencia ja' foi confirmada ou pulada; `recorrencia.competencia` se a conta
+/// fixa nao tem a competencia; ou a [`Falha`] com o codigo do erro do nucleo.
+Future<Movimento> confirmar({
+  required String fixa,
+  required String competencia,
+  required AjusteDaPrevista ajuste,
+}) => RustLib.instance.api.crateApiConfirmar(
+  fixa: fixa,
+  competencia: competencia,
+  ajuste: ajuste,
+);
+
+/// Pula a prevista e devolve o identificador do pulo (para desfazer com [`excluir`]).
+///
+/// # Errors
+/// `recorrencia.ja_resolvida` se a competencia ja' foi confirmada ou pulada; ou a [`Falha`] com o codigo do erro.
+Future<String> pular({required String fixa, required String competencia}) =>
+    RustLib.instance.api.crateApiPular(fixa: fixa, competencia: competencia);
+
+/// As contas fixas que o historico do espaco sugere no dia `hoje`, da maior para a menor.
+///
+/// # Errors
+/// `sessao.fechada` sem sessao aberta; ou a [`Falha`] com o codigo do erro do nucleo.
+Future<List<SugestaoDeFixa>> sugestoesDeFixas({
+  required String espaco,
+  required String hoje,
+}) => RustLib.instance.api.crateApiSugestoesDeFixas(espaco: espaco, hoje: hoje);
+
+/// O saldo projetado do espaco, dia a dia, de `hoje` ate' `ate` (no maximo 400 dias).
+///
+/// # Errors
+/// `sessao.fechada` sem sessao aberta; ou a [`Falha`] com o codigo do erro do nucleo.
+Future<List<DiaProjetado>> projecao({
+  required String espaco,
+  required String hoje,
+  required String ate,
+}) =>
+    RustLib.instance.api.crateApiProjecao(espaco: espaco, hoje: hoje, ate: ate);
+
 /// Os movimentos do espaco que passam no filtro, do dia mais recente para o mais antigo.
 ///
 /// # Errors
@@ -275,6 +398,32 @@ Future<Rascunho> interpretar({required String espaco, required String linha}) =>
 /// A [`Falha`] com o codigo do erro do nucleo.
 Future<Autoteste> autoteste({required String pasta}) =>
     RustLib.instance.api.crateApiAutoteste(pasta: pasta);
+
+/// O que muda ao confirmar uma prevista; o que vier vazio fica como na conta fixa.
+class AjusteDaPrevista {
+  /// O valor de verdade, em centavos.
+  final PlatformInt64? valor;
+
+  /// O dia de verdade, `AAAA-MM-DD`.
+  final String? data;
+
+  /// A conta de verdade.
+  final String? conta;
+
+  const AjusteDaPrevista({this.valor, this.data, this.conta});
+
+  @override
+  int get hashCode => valor.hashCode ^ data.hashCode ^ conta.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is AjusteDaPrevista &&
+          runtimeType == other.runtimeType &&
+          valor == other.valor &&
+          data == other.data &&
+          conta == other.conta;
+}
 
 /// O resultado do autoteste do nucleo.
 class Autoteste {
@@ -333,6 +482,51 @@ class Autoteste {
           passou == other.passou;
 }
 
+/// O cartao no dia consultado.
+class Cartao {
+  /// A conta do cartao.
+  final Conta conta;
+
+  /// O dia do fechamento (tambem o melhor dia de compra).
+  final int diaFechamento;
+
+  /// O dia do vencimento.
+  final int diaVencimento;
+
+  /// O limite menos o devido, parcelas futuras incluidas; vazio sem limite.
+  final PlatformInt64? disponivel;
+
+  /// As faturas, da mais velha para a mais nova.
+  final List<Fatura> faturas;
+
+  const Cartao({
+    required this.conta,
+    required this.diaFechamento,
+    required this.diaVencimento,
+    this.disponivel,
+    required this.faturas,
+  });
+
+  @override
+  int get hashCode =>
+      conta.hashCode ^
+      diaFechamento.hashCode ^
+      diaVencimento.hashCode ^
+      disponivel.hashCode ^
+      faturas.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Cartao &&
+          runtimeType == other.runtimeType &&
+          conta == other.conta &&
+          diaFechamento == other.diaFechamento &&
+          diaVencimento == other.diaVencimento &&
+          disponivel == other.disponivel &&
+          faturas == other.faturas;
+}
+
 /// Uma categoria.
 class Categoria {
   /// O identificador.
@@ -386,6 +580,28 @@ class Conta {
           runtimeType == other.runtimeType &&
           id == other.id &&
           espaco == other.espaco &&
+          dados == other.dados;
+}
+
+/// Uma conta fixa.
+class ContaFixa {
+  /// O identificador.
+  final String id;
+
+  /// O que quem usa preencheu.
+  final DadosDaContaFixa dados;
+
+  const ContaFixa({required this.id, required this.dados});
+
+  @override
+  int get hashCode => id.hashCode ^ dados.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ContaFixa &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
           dados == other.dados;
 }
 
@@ -460,6 +676,18 @@ class DadosDaConta {
   /// O simbolo do icone escolhido.
   final String? icone;
 
+  /// Cartao: o dia do fechamento da fatura.
+  final int? diaFechamento;
+
+  /// Cartao: o dia do vencimento da fatura.
+  final int? diaVencimento;
+
+  /// Cartao: o limite, em centavos.
+  final PlatformInt64? limite;
+
+  /// Cartao: a conta que costuma pagar a fatura.
+  final String? contaPagamento;
+
   const DadosDaConta({
     required this.nome,
     required this.tipo,
@@ -467,6 +695,10 @@ class DadosDaConta {
     required this.arquivada,
     this.cor,
     this.icone,
+    this.diaFechamento,
+    this.diaVencimento,
+    this.limite,
+    this.contaPagamento,
   });
 
   @override
@@ -476,7 +708,11 @@ class DadosDaConta {
       saldoInicial.hashCode ^
       arquivada.hashCode ^
       cor.hashCode ^
-      icone.hashCode;
+      icone.hashCode ^
+      diaFechamento.hashCode ^
+      diaVencimento.hashCode ^
+      limite.hashCode ^
+      contaPagamento.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -488,7 +724,80 @@ class DadosDaConta {
           saldoInicial == other.saldoInicial &&
           arquivada == other.arquivada &&
           cor == other.cor &&
-          icone == other.icone;
+          icone == other.icone &&
+          diaFechamento == other.diaFechamento &&
+          diaVencimento == other.diaVencimento &&
+          limite == other.limite &&
+          contaPagamento == other.contaPagamento;
+}
+
+/// O que quem usa preenche numa conta fixa.
+class DadosDaContaFixa {
+  /// A conta.
+  final String conta;
+
+  /// A categoria.
+  final String? categoria;
+
+  /// O valor de cada vez, em centavos: negativo e' saida, positivo e' entrada.
+  final PlatformInt64 valor;
+
+  /// A descricao.
+  final String descricao;
+
+  /// De quanto em quanto tempo.
+  final Frequencia frequencia;
+
+  /// A cada quantos periodos (1 a 12).
+  final int intervalo;
+
+  /// O dia do mes (mensal e anual); vazio usa o dia do inicio.
+  final int? dia;
+
+  /// A partir de quando, `AAAA-MM-DD`.
+  final String inicio;
+
+  /// Ate' quando, `AAAA-MM-DD`; vazio e' sem fim.
+  final String? fim;
+
+  const DadosDaContaFixa({
+    required this.conta,
+    this.categoria,
+    required this.valor,
+    required this.descricao,
+    required this.frequencia,
+    required this.intervalo,
+    this.dia,
+    required this.inicio,
+    this.fim,
+  });
+
+  @override
+  int get hashCode =>
+      conta.hashCode ^
+      categoria.hashCode ^
+      valor.hashCode ^
+      descricao.hashCode ^
+      frequencia.hashCode ^
+      intervalo.hashCode ^
+      dia.hashCode ^
+      inicio.hashCode ^
+      fim.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is DadosDaContaFixa &&
+          runtimeType == other.runtimeType &&
+          conta == other.conta &&
+          categoria == other.categoria &&
+          valor == other.valor &&
+          descricao == other.descricao &&
+          frequencia == other.frequencia &&
+          intervalo == other.intervalo &&
+          dia == other.dia &&
+          inicio == other.inicio &&
+          fim == other.fim;
 }
 
 /// O que quem usa preenche numa transferencia.
@@ -581,6 +890,42 @@ class DadosDoLancamento {
           descricao == other.descricao;
 }
 
+/// Um dia do futuro, em centavos.
+class DiaProjetado {
+  /// O dia, `AAAA-MM-DD`.
+  final String data;
+
+  /// O que entra no dia.
+  final PlatformInt64 entradas;
+
+  /// O que sai no dia (zero ou negativo).
+  final PlatformInt64 saidas;
+
+  /// O saldo das contas que nao sao cartao no fim do dia.
+  final PlatformInt64 saldo;
+
+  const DiaProjetado({
+    required this.data,
+    required this.entradas,
+    required this.saidas,
+    required this.saldo,
+  });
+
+  @override
+  int get hashCode =>
+      data.hashCode ^ entradas.hashCode ^ saidas.hashCode ^ saldo.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is DiaProjetado &&
+          runtimeType == other.runtimeType &&
+          data == other.data &&
+          entradas == other.entradas &&
+          saidas == other.saidas &&
+          saldo == other.saldo;
+}
+
 /// Um espaco: de quem sao as contas e os lancamentos.
 class Espaco {
   /// O identificador.
@@ -639,6 +984,63 @@ class Falha implements FrbException {
           runtimeType == other.runtimeType &&
           codigo == other.codigo &&
           esperaS == other.esperaS;
+}
+
+/// Uma fatura do cartao, em centavos.
+class Fatura {
+  /// O mes do vencimento, `AAAA-MM`: o nome da fatura.
+  final String mes;
+
+  /// O dia do fechamento, `AAAA-MM-DD`.
+  final String fechamento;
+
+  /// O dia do vencimento, `AAAA-MM-DD`.
+  final String vencimento;
+
+  /// O total: compras menos estornos.
+  final PlatformInt64 valor;
+
+  /// Quanto dos pagamentos ficou com ela.
+  final PlatformInt64 pago;
+
+  /// Quanto falta pagar.
+  final PlatformInt64 restante;
+
+  /// Em que pe' esta'.
+  final SituacaoDaFatura situacao;
+
+  const Fatura({
+    required this.mes,
+    required this.fechamento,
+    required this.vencimento,
+    required this.valor,
+    required this.pago,
+    required this.restante,
+    required this.situacao,
+  });
+
+  @override
+  int get hashCode =>
+      mes.hashCode ^
+      fechamento.hashCode ^
+      vencimento.hashCode ^
+      valor.hashCode ^
+      pago.hashCode ^
+      restante.hashCode ^
+      situacao.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Fatura &&
+          runtimeType == other.runtimeType &&
+          mes == other.mes &&
+          fechamento == other.fechamento &&
+          vencimento == other.vencimento &&
+          valor == other.valor &&
+          pago == other.pago &&
+          restante == other.restante &&
+          situacao == other.situacao;
 }
 
 /// O que a lista de movimentos deve trazer. O que fica vazio nao filtra.
@@ -713,6 +1115,18 @@ class FiltroDeMovimentos {
           limite == other.limite;
 }
 
+/// De quanto em quanto tempo a conta fixa volta.
+enum Frequencia {
+  /// Toda semana.
+  semanal,
+
+  /// Todo mes.
+  mensal,
+
+  /// Todo ano.
+  anual,
+}
+
 /// O que quem usa o espaco costuma escolher.
 class Habitos {
   /// A conta do ultimo lancamento.
@@ -765,6 +1179,21 @@ class Movimento {
   /// A conta de destino da transferencia.
   final String? destino;
 
+  /// No cartao: a fatura (`AAAA-MM`, o mes do vencimento) em que o lancamento entra.
+  final String? fatura;
+
+  /// Na compra parcelada: o grupo que as parcelas dividem.
+  final String? grupo;
+
+  /// Na compra parcelada: qual parcela e'.
+  final int? parcela;
+
+  /// Na compra parcelada: quantas parcelas a compra tem.
+  final int? parcelas;
+
+  /// A conta fixa que o lancamento confirma.
+  final String? recorrencia;
+
   const Movimento({
     required this.id,
     required this.transferencia,
@@ -774,6 +1203,11 @@ class Movimento {
     required this.conta,
     this.categoria,
     this.destino,
+    this.fatura,
+    this.grupo,
+    this.parcela,
+    this.parcelas,
+    this.recorrencia,
   });
 
   @override
@@ -785,7 +1219,12 @@ class Movimento {
       descricao.hashCode ^
       conta.hashCode ^
       categoria.hashCode ^
-      destino.hashCode;
+      destino.hashCode ^
+      fatura.hashCode ^
+      grupo.hashCode ^
+      parcela.hashCode ^
+      parcelas.hashCode ^
+      recorrencia.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -799,7 +1238,12 @@ class Movimento {
           descricao == other.descricao &&
           conta == other.conta &&
           categoria == other.categoria &&
-          destino == other.destino;
+          destino == other.destino &&
+          fatura == other.fatura &&
+          grupo == other.grupo &&
+          parcela == other.parcela &&
+          parcelas == other.parcelas &&
+          recorrencia == other.recorrencia;
 }
 
 /// De que lado do orcamento a categoria fica.
@@ -831,6 +1275,42 @@ class Posicao {
           runtimeType == other.runtimeType &&
           contas == other.contas &&
           total == other.total;
+}
+
+/// Uma ocorrencia de conta fixa ainda nao confirmada nem pulada.
+class Prevista {
+  /// A conta fixa.
+  final ContaFixa fixa;
+
+  /// A competencia: `AAAA`, `AAAA-MM` ou `AAAA-MM-DD`.
+  final String competencia;
+
+  /// O dia em que cai, `AAAA-MM-DD`.
+  final String data;
+
+  /// Caiu antes de hoje.
+  final bool atrasada;
+
+  const Prevista({
+    required this.fixa,
+    required this.competencia,
+    required this.data,
+    required this.atrasada,
+  });
+
+  @override
+  int get hashCode =>
+      fixa.hashCode ^ competencia.hashCode ^ data.hashCode ^ atrasada.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Prevista &&
+          runtimeType == other.runtimeType &&
+          fixa == other.fixa &&
+          competencia == other.competencia &&
+          data == other.data &&
+          atrasada == other.atrasada;
 }
 
 /// O que foi entendido de uma linha digitada.
@@ -903,6 +1383,21 @@ enum SentidoDoMovimento {
   transferencia,
 }
 
+/// Em que pe' esta' a fatura.
+enum SituacaoDaFatura {
+  /// Ainda recebe compras.
+  aberta,
+
+  /// Fechou e ainda nao venceu, com valor a pagar.
+  fechada,
+
+  /// Nada a pagar.
+  paga,
+
+  /// Venceu com valor a pagar.
+  vencida,
+}
+
 /// Como a guarda esta': o que pedir a quem usa e quanto falta para a proxima tentativa.
 class SituacaoDaGuarda {
   /// O que quem usa digita para abrir.
@@ -931,6 +1426,57 @@ class SituacaoDaGuarda {
           tipo == other.tipo &&
           erros == other.erros &&
           esperaS == other.esperaS;
+}
+
+/// Uma conta fixa que o historico sugere.
+class SugestaoDeFixa {
+  /// A conta.
+  final String conta;
+
+  /// A categoria do lancamento mais recente.
+  final String? categoria;
+
+  /// A descricao do lancamento mais recente.
+  final String descricao;
+
+  /// O valor do lancamento mais recente, em centavos.
+  final PlatformInt64 valor;
+
+  /// O dia do mes do lancamento mais recente.
+  final int dia;
+
+  /// Em quantos dos ultimos meses apareceu.
+  final int meses;
+
+  const SugestaoDeFixa({
+    required this.conta,
+    this.categoria,
+    required this.descricao,
+    required this.valor,
+    required this.dia,
+    required this.meses,
+  });
+
+  @override
+  int get hashCode =>
+      conta.hashCode ^
+      categoria.hashCode ^
+      descricao.hashCode ^
+      valor.hashCode ^
+      dia.hashCode ^
+      meses.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SugestaoDeFixa &&
+          runtimeType == other.runtimeType &&
+          conta == other.conta &&
+          categoria == other.categoria &&
+          descricao == other.descricao &&
+          valor == other.valor &&
+          dia == other.dia &&
+          meses == other.meses;
 }
 
 /// Onde o dinheiro da conta esta'.
@@ -976,6 +1522,12 @@ enum TipoDeRegistro {
 
   /// Uma transferencia.
   transferencia,
+
+  /// Uma conta fixa.
+  contaFixa,
+
+  /// Um pulo de conta fixa.
+  pulo,
 }
 
 /// O que quem usa digita para abrir.

@@ -11,146 +11,7 @@ import 'package:gaiafin/sessao.dart';
 import 'package:gaiafin/tema.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'nucleo_de_mentira.dart';
-
-const String pin = '135790';
-
-/// O aplicativo montado sobre o nucleo de mentira, com o relogio na mao do teste.
-class Banca {
-  Banca({bool biometria = false}) : cofre = CofreDeMentira(pronto: biometria) {
-    preferencias = Preferencias(armazem);
-    sessao = Sessao(
-      nucleo: nucleo,
-      cofre: cofre,
-      preferencias: preferencias,
-      agora: () => agora,
-    );
-  }
-
-  final nucleo = NucleoDeMentira();
-  final CofreDeMentira cofre;
-  final armazem = ArmazemDeMentira();
-  late final Preferencias preferencias;
-  late final Sessao sessao;
-  DateTime agora = DateTime(2026, 12, 14, 10);
-}
-
-/// Monta o aplicativo. Com [comBanco] o aparelho ja' passou pela primeira abertura e esta' bloqueado.
-Future<Banca> montar(
-  WidgetTester tester, {
-  Size tamanho = const Size(390, 844),
-  bool comBanco = false,
-  bool biometria = false,
-}) async {
-  tester.view.physicalSize = tamanho;
-  tester.view.devicePixelRatio = 1;
-  addTearDown(tester.view.reset);
-  final banca = Banca(biometria: biometria);
-  if (comBanco) {
-    await banca.sessao.criar(pin, .pin);
-    await banca.nucleo.fechar();
-  }
-  await tester.pumpWidget(Aplicativo(sessao: banca.sessao));
-  await banca.sessao.iniciar();
-  await tester.pumpAndSettle();
-  return banca;
-}
-
-/// O texto mostrado pelo widget da chave (ele mesmo, ou o texto dentro dele).
-String? textoDe(WidgetTester tester, String chave) {
-  final achado = find.byKey(Key(chave));
-  final widget = tester.widget(achado);
-  if (widget is Text) return widget.data;
-  return tester
-      .widget<Text>(find.descendant(of: achado, matching: find.byType(Text)))
-      .data;
-}
-
-/// O aplicativo sai da tela e volta, passando pelos estados que o sistema passa.
-Future<void> sairEVoltar(
-  WidgetTester tester,
-  Banca banca,
-  Duration fora,
-) async {
-  for (final estado in <AppLifecycleState>[.inactive, .hidden, .paused]) {
-    tester.binding.handleAppLifecycleStateChanged(estado);
-  }
-  banca.agora = banca.agora.add(fora);
-  for (final estado in <AppLifecycleState>[.hidden, .inactive, .resumed]) {
-    tester.binding.handleAppLifecycleStateChanged(estado);
-  }
-  await tester.pumpAndSettle();
-}
-
-Future<void> digitar(WidgetTester tester, String digitos) async {
-  for (final digito in digitos.split('')) {
-    await tester.tap(find.byKey(Key('tecla_$digito')));
-    await tester.pump();
-  }
-  await tester.pumpAndSettle();
-}
-
-/// Toca no alvo. Se ele esta' numa lista e ainda nao foi montado, rola ate' ele aparecer.
-Future<void> tocar(WidgetTester tester, Finder alvo) async {
-  if (alvo.evaluate().isEmpty) {
-    await tester.scrollUntilVisible(
-      alvo,
-      120,
-      scrollable: find.byType(Scrollable).first,
-    );
-  }
-  // so' rola se o toque nao alcanca o alvo (fora da tela, ou embaixo do pe' fixo): rolar sempre tiraria da vista
-  // o que o teste olha em seguida
-  final ponto = tester.getCenter(alvo);
-  final caixa = tester.renderObject(alvo);
-  final alcanca =
-      (Offset.zero & tester.view.physicalSize).contains(ponto) &&
-      tester.hitTestOnBinding(ponto).path.any((e) => e.target == caixa);
-  if (!alcanca) {
-    await tester.ensureVisible(alvo);
-    await tester.pumpAndSettle();
-  }
-  await tester.tap(alvo);
-  await tester.pumpAndSettle();
-}
-
-/// Escreve num campo e deixa passar a pausa que as telas esperam antes de ler o texto.
-Future<void> escrever(WidgetTester tester, Key campo, String texto) async {
-  await tester.enterText(find.byKey(campo), texto);
-  await tester.pump(const Duration(milliseconds: 300));
-  await tester.pumpAndSettle();
-}
-
-/// Responde a conferencia da frase: acha as posicoes pedidas e toca a palavra de cada uma.
-Future<void> conferirFrase(WidgetTester tester, {int errar = 0}) async {
-  final palavras = fraseDeMentira.split(' ');
-  var erradas = errar;
-  for (var n = 1; n <= palavras.length; n++) {
-    if (find.text('Palavra $n').evaluate().isEmpty) continue;
-    var escolha = find.byKey(Key('opcao_${n}_${palavras[n - 1]}'));
-    if (erradas > 0) {
-      erradas--;
-      escolha = find
-          .byWidgetPredicate(
-            (w) =>
-                w is ChoiceChip &&
-                '${w.key}'.contains("opcao_${n}_") &&
-                !'${w.key}'.contains(palavras[n - 1]),
-          )
-          .first;
-    }
-    await tocar(tester, escolha);
-  }
-  await tocar(tester, find.text('Conferir'));
-}
-
-Future<void> primeiraAbertura(WidgetTester tester) async {
-  await tocar(tester, find.text('Começar'));
-  await digitar(tester, pin);
-  await digitar(tester, pin);
-  await tocar(tester, find.text('Anotei as 24 palavras'));
-  await conferirFrase(tester);
-}
+import 'banca.dart';
 
 void main() {
   testWidgets('primeira abertura: PIN, frase anotada e conferida, e abre', (
@@ -606,7 +467,7 @@ void main() {
   ) async {
     await montar(tester, tamanho: const Size(320, 568));
     await tocar(tester, find.text('Ver com dados de exemplo'));
-    for (final destino in ['Contas', 'Categorias', 'Ajustes', 'Início']) {
+    for (final destino in ['Agenda', 'Contas', 'Ajustes', 'Início']) {
       await tocar(tester, find.text(destino).last);
       expect(tester.takeException(), isNull, reason: destino);
     }
@@ -614,36 +475,28 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('ajustes: identidade e tema mudam na hora e ficam gravados', (
-    tester,
-  ) async {
+  testWidgets('ajustes: o tema muda na hora e fica gravado', (tester) async {
     final banca = await montar(tester);
     await tocar(tester, find.text('Ver com dados de exemplo'));
     await tocar(tester, find.text('Ajustes'));
     BuildContext contexto() => tester.element(find.byType(NavigationBar));
-    expect(
-      Theme.of(contexto()).colorScheme.primary,
-      paletaDe(.folha, .light).primaria,
-    );
+    expect(Theme.of(contexto()).colorScheme.primary, paletaDe(.light).primaria);
 
-    await tocar(tester, find.byKey(const Key('identidade_anil')));
-    expect(
-      Theme.of(contexto()).colorScheme.primary,
-      paletaDe(.anil, .light).primaria,
-    );
     await tocar(tester, find.text('Escuro'));
-    expect(
-      Theme.of(contexto()).colorScheme.primary,
-      paletaDe(.anil, .dark).primaria,
-    );
-    expect(banca.armazem.valores, containsPair('identidade', 'anil'));
+    expect(Theme.of(contexto()).colorScheme.primary, paletaDe(.dark).primaria);
     expect(banca.armazem.valores, containsPair('modo', 'dark'));
+    expect(banca.armazem.valores.containsKey('identidade'), isFalse);
 
     // outra abertura le o que ficou gravado
     final outra = Preferencias(banca.armazem);
     await outra.carregar();
-    expect(outra.identidade, Identidade.anil);
     expect(outra.modo, ThemeMode.dark);
+    // o arquivo de uma versao que ainda escolhia a identidade abre sem tropecar
+    final antiga = Preferencias(
+      ArmazemDeMentira()..valores = {'modo': 'light', 'identidade': 'anil'},
+    );
+    await antiga.carregar();
+    expect(antiga.modo, ThemeMode.light);
     // nos dados de exemplo nao ha' o que proteger
     expect(find.byKey(const Key('trocar_segredo')), findsNothing);
   });
@@ -682,7 +535,8 @@ void main() {
   ) async {
     final banca = await montar(tester, comBanco: true);
     await digitar(tester, pin);
-    await tocar(tester, find.text('Categorias'));
+    await tocar(tester, find.text('Ajustes'));
+    await tocar(tester, find.byKey(const Key('abrir_categorias')));
     await tocar(tester, find.byKey(const Key('nova_categoria')));
     await tester.enterText(find.byKey(const Key('nome')), 'Hortifruti');
     await tocar(tester, find.byKey(const Key('mae_Mercado')));

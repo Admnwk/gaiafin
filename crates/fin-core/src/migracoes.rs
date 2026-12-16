@@ -9,29 +9,42 @@
 
 use crate::{banco, Erro};
 use fin_tipos::Relogio;
-use rusqlite::{Connection, Transaction};
+use rusqlite::{Connection, Transaction, TransactionBehavior};
 
 /// A versao do desenho das tabelas que este programa conhece.
-pub const ESQUEMA: u32 = 3;
+pub const ESQUEMA: u32 = 4;
 
 type Passo = fn(&Transaction<'_>) -> Result<(), Erro>;
 
 /// Um passo por versao, na ordem; o tamanho da lista e' a propria versao.
-const PASSOS: [Passo; ESQUEMA as usize] = [configuracao, registros, aparencia];
+const PASSOS: [Passo; ESQUEMA as usize] = [configuracao, registros, aparencia, cartao_e_fixas];
 
 /// Leva o arquivo ate' o desenho de tabelas deste programa.
+///
+/// Cada passo le a versao e grava dentro da mesma transacao, que ja' nasce com a escrita reservada: duas aberturas
+/// ao mesmo tempo (dois programas, a biometria junto com o PIN) fazem cada passo uma vez so', e a segunda encontra o
+/// passo feito.
 pub(crate) fn migrar(con: &mut Connection) -> Result<(), Erro> {
-    let atual: u32 = con.pragma_query_value(None, "user_version", |l| l.get(0))?;
-    if atual > ESQUEMA {
-        return Err(Erro::VersaoMaisNova);
+    loop {
+        let tx = con
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| banco::no_passo("migrar/reserva", e))?;
+        let atual: u32 = tx
+            .pragma_query_value(None, "user_version", |l| l.get(0))
+            .map_err(|e| banco::no_passo("migrar/versao", e))?;
+        if atual > ESQUEMA {
+            return Err(Erro::VersaoMaisNova);
+        }
+        let Some(passo) = PASSOS.get(atual as usize) else {
+            return Ok(());
+        };
+        let proxima = atual + 1;
+        let no_passo = |e| banco::no_passo(&format!("migrar/v{proxima}"), e);
+        passo(&tx).map_err(no_passo)?;
+        tx.pragma_update(None, "user_version", proxima)
+            .map_err(|e| no_passo(e.into()))?;
+        tx.commit().map_err(|e| no_passo(e.into()))?;
     }
-    for (versao, passo) in (1..=ESQUEMA).zip(PASSOS).skip(atual as usize) {
-        let tx = con.transaction()?;
-        passo(&tx)?;
-        tx.pragma_update(None, "user_version", versao)?;
-        tx.commit()?;
-    }
-    Ok(())
 }
 
 /// Versao 1: a configuracao do proprio banco.
@@ -160,5 +173,71 @@ fn aparencia(tx: &Transaction<'_>) -> Result<(), Erro> {
             ))?;
         }
     }
+    Ok(())
+}
+
+/// Versao 4: o cartao de credito, a compra parcelada e as contas fixas.
+///
+/// A conta de cartao ganha os dias do fechamento e do vencimento, o limite e a conta que paga a fatura. O
+/// lancamento ganha a fatura em que entra (`AAAA-MM`), o grupo e o numero da parcela, e a conta fixa e a
+/// competencia que ele confirma. As tabelas `recorrencia` (a regra da conta fixa) e `pulo` (a ocorrencia que nao
+/// vai acontecer) sao novas. Uma competencia de uma conta fixa so' e' confirmada ou pulada uma vez entre os
+/// registros vivos: os dois indices unicos garantem isso mesmo para o que chega de outro aparelho.
+fn cartao_e_fixas(tx: &Transaction<'_>) -> Result<(), Erro> {
+    tx.execute_batch(
+        "ALTER TABLE conta ADD COLUMN dia_fechamento INTEGER
+            CHECK (dia_fechamento IS NULL OR dia_fechamento BETWEEN 1 AND 31);
+        ALTER TABLE conta ADD COLUMN dia_vencimento INTEGER
+            CHECK (dia_vencimento IS NULL OR dia_vencimento BETWEEN 1 AND 31);
+        ALTER TABLE conta ADD COLUMN limite INTEGER CHECK (limite IS NULL OR limite > 0);
+        ALTER TABLE conta ADD COLUMN conta_pagamento_id TEXT REFERENCES conta (id);
+
+        CREATE TABLE recorrencia (
+            id TEXT NOT NULL PRIMARY KEY,
+            espaco_id TEXT NOT NULL REFERENCES espaco (id),
+            conta_id TEXT NOT NULL REFERENCES conta (id),
+            categoria_id TEXT REFERENCES categoria (id),
+            valor INTEGER NOT NULL CHECK (valor <> 0),
+            descricao TEXT NOT NULL,
+            frequencia TEXT NOT NULL CHECK (frequencia IN ('semanal', 'mensal', 'anual')),
+            intervalo INTEGER NOT NULL CHECK (intervalo BETWEEN 1 AND 12),
+            dia INTEGER CHECK (dia IS NULL OR dia BETWEEN 1 AND 31),
+            inicio TEXT NOT NULL CHECK (inicio IS date(inicio)),
+            fim TEXT CHECK (fim IS NULL OR (fim IS date(fim) AND fim >= inicio)),
+            criado_em INTEGER NOT NULL,
+            alterado_em INTEGER NOT NULL,
+            excluido INTEGER NOT NULL CHECK (excluido IN (0, 1))
+        ) STRICT, WITHOUT ROWID;
+        CREATE INDEX recorrencia_espaco ON recorrencia (espaco_id);
+        CREATE INDEX recorrencia_conta ON recorrencia (conta_id);
+        CREATE INDEX recorrencia_categoria ON recorrencia (categoria_id);
+
+        ALTER TABLE lancamento ADD COLUMN fatura TEXT CHECK (
+            fatura IS NULL OR (fatura GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]'
+                               AND date(fatura || '-01') IS fatura || '-01')
+        );
+        ALTER TABLE lancamento ADD COLUMN grupo_id TEXT;
+        ALTER TABLE lancamento ADD COLUMN parcela INTEGER CHECK (parcela IS NULL OR parcela >= 1);
+        ALTER TABLE lancamento ADD COLUMN parcelas INTEGER
+            CHECK (parcelas IS NULL OR parcelas BETWEEN 2 AND 120);
+        ALTER TABLE lancamento ADD COLUMN recorrencia_id TEXT REFERENCES recorrencia (id);
+        ALTER TABLE lancamento ADD COLUMN competencia TEXT;
+        CREATE INDEX lancamento_fatura ON lancamento (conta_id, fatura);
+        CREATE INDEX lancamento_grupo ON lancamento (grupo_id);
+        CREATE UNIQUE INDEX lancamento_competencia ON lancamento (recorrencia_id, competencia)
+            WHERE excluido = 0 AND recorrencia_id IS NOT NULL;
+
+        CREATE TABLE pulo (
+            id TEXT NOT NULL PRIMARY KEY,
+            espaco_id TEXT NOT NULL REFERENCES espaco (id),
+            recorrencia_id TEXT NOT NULL REFERENCES recorrencia (id),
+            competencia TEXT NOT NULL,
+            criado_em INTEGER NOT NULL,
+            alterado_em INTEGER NOT NULL,
+            excluido INTEGER NOT NULL CHECK (excluido IN (0, 1))
+        ) STRICT, WITHOUT ROWID;
+        CREATE UNIQUE INDEX pulo_competencia ON pulo (recorrencia_id, competencia)
+            WHERE excluido = 0;",
+    )?;
     Ok(())
 }

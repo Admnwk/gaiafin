@@ -10,6 +10,7 @@ import '../nucleo.dart';
 import '../pecas.dart';
 import '../sessao.dart';
 import '../textos.dart';
+import '../uma_vez.dart';
 import 'segredo.dart';
 
 /// Quantas palavras tem a frase de recuperacao.
@@ -25,10 +26,9 @@ class TelaBloqueio extends StatefulWidget {
   State<TelaBloqueio> createState() => _EstadoDoBloqueio();
 }
 
-class _EstadoDoBloqueio extends State<TelaBloqueio> {
+class _EstadoDoBloqueio extends State<TelaBloqueio> with UmaDeCadaVez {
   String _digitado = '';
   String? _erro;
-  bool _ocupado = false;
   bool _comBiometria = false;
   bool _recuperando = false;
   int _espera = 0;
@@ -69,52 +69,53 @@ class _EstadoDoBloqueio extends State<TelaBloqueio> {
   }
 
   Future<void> _oferecerBiometria() async {
-    final pode = await _sessao.podeAbrirComBiometria();
+    final bool pode;
+    try {
+      pode = await _sessao.podeAbrirComBiometria();
+    } on Object catch (erro, pilha) {
+      // CALADO-OK: sem resposta do cofre a biometria nao e' oferecida e o PIN continua valendo; o erro e' relatado
+      relatarSeNaoFalha(erro, pilha);
+      return;
+    }
     if (!mounted || !pode) return;
     setState(() => _comBiometria = true);
     await _abrirComBiometria();
   }
 
-  Future<void> _abrirComBiometria() async {
-    setState(() => _ocupado = true);
-    try {
-      await _sessao.abrirComBiometria();
-    } on Falha catch (falha) {
-      if (!mounted) return;
-      setState(() {
-        _ocupado = false;
-        // quem cancelou sabe que cancelou: so' as outras falhas viram aviso
-        _erro = falha.codigo == 'cofre.cancelado' ? null : textoDaFalha(falha);
-        if (falha.codigo == 'cofre.invalidado' ||
-            falha.codigo == 'banco.chave_errada') {
-          _comBiometria = false;
-        }
-      });
-    }
-  }
+  Future<void> _abrirComBiometria() => umaVez(
+    _sessao.abrirComBiometria,
+    aoFalhar: (erro) => setState(() {
+      // quem cancelou sabe que cancelou: so' as outras falhas viram aviso
+      final codigo = erro is Falha ? erro.codigo : null;
+      _erro = codigo == 'cofre.cancelado' ? null : textoDaFalha(erro);
+      if (codigo == 'cofre.invalidado' || codigo == 'banco.chave_errada') {
+        _comBiometria = false;
+      }
+    }),
+  );
 
-  Future<void> _abrir(String segredo) async {
-    setState(() {
-      _ocupado = true;
-      _erro = null;
-    });
-    try {
+  Future<void> _abrir(String segredo) => umaVez(
+    () async {
+      setState(() => _erro = null);
       await _sessao.abrir(segredo);
-    } on Falha catch (falha) {
-      if (!mounted) return;
+    },
+    aoFalhar: (erro) {
       final guarda = _sessao.guarda;
       setState(() {
-        _ocupado = false;
         _digitado = '';
         _senha.clear();
-        _esperar(guarda?.esperaS ?? falha.esperaS);
-        _erro = falha.codigo == 'guarda.aguarde' ? null : textoDaFalha(falha);
+        if (erro is Falha) {
+          _esperar(guarda?.esperaS ?? erro.esperaS);
+          _erro = erro.codigo == 'guarda.aguarde' ? null : textoDaFalha(erro);
+        } else {
+          _erro = textoDaFalha(erro);
+        }
       });
-    }
-  }
+    },
+  );
 
   void _digito(String digito) {
-    if (_ocupado || _espera > 0 || _digitado.length >= digitosDoPin) return;
+    if (ocupado || _espera > 0 || _digitado.length >= digitosDoPin) return;
     setState(() {
       _digitado += digito;
       _erro = null;
@@ -123,7 +124,7 @@ class _EstadoDoBloqueio extends State<TelaBloqueio> {
   }
 
   void _apagar() {
-    if (_ocupado || _digitado.isEmpty) return;
+    if (ocupado || _digitado.isEmpty) return;
     setState(() => _digitado = _digitado.substring(0, _digitado.length - 1));
   }
 
@@ -137,7 +138,7 @@ class _EstadoDoBloqueio extends State<TelaBloqueio> {
     }
     final tema = Theme.of(context);
     final pin = _tipo == .pin;
-    final travado = _ocupado || _espera > 0;
+    final travado = ocupado || _espera > 0;
     return Scaffold(
       body: SafeArea(
         child: Coluna(
@@ -175,7 +176,7 @@ class _EstadoDoBloqueio extends State<TelaBloqueio> {
                 SizedBox(
                   height: 72,
                   child: Center(
-                    child: _ocupado
+                    child: ocupado
                         ? const SizedBox(
                             width: 24,
                             height: 24,
@@ -203,7 +204,7 @@ class _EstadoDoBloqueio extends State<TelaBloqueio> {
                             tooltip: 'Abrir com a biometria',
                             iconSize: 32,
                             icon: const Icon(Icons.fingerprint),
-                            onPressed: _ocupado ? null : _abrirComBiometria,
+                            onPressed: ocupado ? null : _abrirComBiometria,
                           )
                         : null,
                   )
@@ -218,14 +219,14 @@ class _EstadoDoBloqueio extends State<TelaBloqueio> {
                   if (_comBiometria)
                     TextButton.icon(
                       key: const Key('biometria'),
-                      onPressed: _ocupado ? null : _abrirComBiometria,
+                      onPressed: ocupado ? null : _abrirComBiometria,
                       icon: const Icon(Icons.fingerprint),
                       label: const Text('Abrir com a biometria'),
                     ),
                 ],
                 const SizedBox(height: 8),
                 TextButton(
-                  onPressed: _ocupado
+                  onPressed: ocupado
                       ? null
                       : () => setState(() => _recuperando = true),
                   child: Text(pin ? 'Esqueci o PIN' : 'Esqueci a senha'),
@@ -307,6 +308,7 @@ class _EstadoDeRecuperar extends State<_Recuperar> {
 
   Future<void> _recuperar(String segredo, TipoDeSegredo tipo) async {
     try {
+      // uma vez: EscolherSegredo._entregar
       await widget.sessao.recuperar(_frase.text, segredo, tipo);
     } on Falha catch (falha) {
       if (falha.codigo != 'guarda.frase_errada') rethrow;

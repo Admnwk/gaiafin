@@ -15,7 +15,7 @@ use rusqlite::functions::FunctionFlags;
 use rusqlite::{Connection, ErrorCode, OptionalExtension};
 use std::io::Read;
 use std::path::Path;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use zeroize::Zeroizing;
 
 pub use crate::migracoes::ESQUEMA;
@@ -83,6 +83,45 @@ pub struct Banco {
     pub(crate) relogio: fn() -> i64,
 }
 
+/// Quantas vezes a troca para o modo WAL e' tentada de novo, e a pausa entre elas: juntas, a mesma espera de 5 s
+/// que os outros comandos fazem pela trava do arquivo.
+const TENTATIVAS_DO_WAL: u32 = 250;
+const PAUSA_DO_WAL: Duration = Duration::from_millis(20);
+/// A espera pela trava do arquivo nos outros comandos: o padrao do rusqlite, dito aqui para voltar a ele.
+const ESPERA_DA_TRAVA: Duration = Duration::from_secs(5);
+
+/// O erro com o passo em que aconteceu na frente do codigo (`abrir/wal: Unknown 1`), quando e' do banco: a mesma
+/// falha em passos diferentes da abertura tem causas diferentes. Os outros erros passam como vieram.
+pub(crate) fn no_passo(passo: &str, e: impl Into<Erro>) -> Erro {
+    match e.into() {
+        Erro::Banco(codigo) => Erro::Banco(format!("{passo}: {codigo}")),
+        outro => outro,
+    }
+}
+
+/// Liga o modo WAL. A troca acontece uma vez na vida do arquivo e, ao contrario dos outros comandos, nao espera
+/// pela trava: com outra conexao abrindo o mesmo arquivo no mesmo instante ela e' recusada na hora como ocupada.
+/// Por isso tenta de novo, ate' a mesma espera dos outros comandos.
+///
+/// Com outra conexao LENDO o arquivo a troca chama a espera da conexao (5 s no rusqlite) a cada tentativa: 250
+/// tentativas davam ~21 min de aplicativo parado. Durante a troca a espera da conexao fica em zero e quem espera e'
+/// este laco; depois ela volta, com erro ou sem.
+fn ligar_wal(con: &Connection) -> Result<(), Erro> {
+    con.busy_timeout(Duration::ZERO)?;
+    let mut resultado = Ok(());
+    for _ in 0..=TENTATIVAS_DO_WAL {
+        resultado = con.pragma_update_and_check(None, "journal_mode", "WAL", |_| Ok(()));
+        match &resultado {
+            Err(e) if e.sqlite_error_code() == Some(ErrorCode::DatabaseBusy) => {
+                std::thread::sleep(PAUSA_DO_WAL);
+            }
+            _ => break,
+        }
+    }
+    con.busy_timeout(ESPERA_DA_TRAVA)?;
+    Ok(resultado?)
+}
+
 /// Os milissegundos desde 1970 pelo relogio do aparelho; zero se ele estiver antes disso.
 pub(crate) fn agora_ms() -> i64 {
     SystemTime::now()
@@ -118,14 +157,17 @@ impl Banco {
         if em_claro(caminho)? {
             return Err(Erro::NaoCifrado);
         }
-        let mut con = Connection::open(caminho)?;
+        let mut con = Connection::open(caminho).map_err(|e| no_passo("abrir/arquivo", e))?;
         // A cifra escreve na saida de erro a cada chave recusada; quem responde por isso e' o erro tipado.
-        con.pragma_update_and_check(None, "cipher_log_level", "NONE", |_| Ok(()))?;
-        con.pragma_update(None, "key", chave.para_o_banco().as_str())?;
+        con.pragma_update_and_check(None, "cipher_log_level", "NONE", |_| Ok(()))
+            .map_err(|e| no_passo("abrir/registro_da_cifra", e))?;
+        con.pragma_update(None, "key", chave.para_o_banco().as_str())
+            .map_err(|e| no_passo("abrir/chave", e))?;
         // Sem a cifra compilada o comando acima e' ignorado em silencio e o banco sairia em claro.
         let cifra: Option<String> = con
             .query_row("PRAGMA cipher_version", [], |l| l.get(0))
-            .optional()?;
+            .optional()
+            .map_err(|e| no_passo("abrir/versao_da_cifra", e))?;
         if cifra.is_none_or(|v| v.trim().is_empty()) {
             return Err(Erro::SemCifra);
         }
@@ -135,10 +177,11 @@ impl Banco {
         })
         .map_err(|e| match e.sqlite_error_code() {
             Some(ErrorCode::NotADatabase) => Erro::ChaveErrada,
-            _ => Erro::from(e),
+            _ => no_passo("abrir/primeira_leitura", e),
         })?;
-        con.pragma_update(None, "foreign_keys", true)?;
-        con.pragma_update_and_check(None, "journal_mode", "WAL", |_| Ok(()))?;
+        con.pragma_update(None, "foreign_keys", true)
+            .map_err(|e| no_passo("abrir/chaves_estrangeiras", e))?;
+        ligar_wal(&con).map_err(|e| no_passo("abrir/wal", e))?;
         // `dobra(texto)`: o texto em minusculas e sem acento, para a busca comparar como quem usa escreve
         con.create_scalar_function(
             "dobra",
@@ -148,7 +191,8 @@ impl Banco {
                 let texto: Option<String> = argumentos.get(0)?;
                 Ok(texto.map(|t| dobrar(&t)))
             },
-        )?;
+        )
+        .map_err(|e| no_passo("abrir/funcao_dobra", e))?;
         migrar(&mut con)?;
         Ok(Self {
             con,
@@ -226,5 +270,32 @@ pub fn em_claro(caminho: &Path) -> Result<bool, Erro> {
         Ok(()) => Ok(&inicio == CABECALHO_EM_CLARO),
         Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => Ok(false),
         Err(e) => Err(e.into()),
+    }
+}
+
+#[cfg(test)]
+mod testes {
+    use super::no_passo;
+    use crate::Erro;
+
+    #[test]
+    fn o_erro_do_banco_ganha_o_passo_e_os_outros_passam_como_vieram() {
+        assert_eq!(
+            no_passo("abrir/wal", Erro::Banco("Unknown 1".to_string())),
+            Erro::Banco("abrir/wal: Unknown 1".to_string())
+        );
+        assert_eq!(no_passo("abrir/wal", Erro::ChaveErrada), Erro::ChaveErrada);
+    }
+
+    #[test]
+    fn o_codigo_estendido_vai_junto_do_nome() {
+        let falha = rusqlite::Error::SqliteFailure(
+            rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_IOERR_SHORT_READ),
+            Some("/caminho/que/nao/pode/sair".to_string()),
+        );
+        assert_eq!(
+            no_passo("migrar/v2", falha),
+            Erro::Banco("migrar/v2: SystemIoFailure 522".to_string())
+        );
     }
 }

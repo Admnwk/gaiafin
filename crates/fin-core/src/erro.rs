@@ -79,6 +79,15 @@ pub enum Erro {
     /// O arquivo da guarda da chave nao pode ser lido.
     #[error("o arquivo da guarda da chave esta' ilegivel")]
     GuardaIlegivel,
+    /// Fatura em lancamento de conta que nao e' cartao, ou cartao sem os dias do fechamento e do vencimento.
+    #[error("fatura so' em cartao com fechamento e vencimento")]
+    Fatura,
+    /// A competencia nao e' uma das ocorrencias da conta fixa.
+    #[error("a conta fixa nao tem essa competencia")]
+    Competencia,
+    /// A competencia da conta fixa ja' foi confirmada ou pulada.
+    #[error("essa competencia da conta fixa ja' foi confirmada ou pulada")]
+    JaResolvida,
 }
 
 impl Erro {
@@ -109,6 +118,9 @@ impl Erro {
             Self::GuardaJaExiste => "guarda.ja_existe",
             Self::SemGuarda => "guarda.ausente",
             Self::GuardaIlegivel => "guarda.ilegivel",
+            Self::Fatura => "cartao.fatura",
+            Self::Competencia => "recorrencia.competencia",
+            Self::JaResolvida => "recorrencia.ja_resolvida",
         }
     }
 }
@@ -121,9 +133,10 @@ impl From<std::io::Error> for Erro {
 
 impl From<rusqlite::Error> for Erro {
     fn from(e: rusqlite::Error) -> Self {
-        // So' o nome do codigo: a mensagem do banco pode trazer o caminho do arquivo ou o comando.
-        match e.sqlite_error_code() {
-            Some(codigo) => Self::Banco(format!("{codigo:?}")),
+        // So' o nome do codigo e o codigo estendido: a mensagem do banco pode trazer o caminho do arquivo ou o
+        // comando. O estendido separa as falhas que o nome junta (`Unknown` cobre todo SQLITE_ERROR).
+        match e.sqlite_error() {
+            Some(falha) => Self::Banco(format!("{:?} {}", falha.code, falha.extended_code)),
             None => Self::Banco("Outro".to_string()),
         }
     }

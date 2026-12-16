@@ -9,24 +9,34 @@ import 'ponte/api.dart';
 
 export 'ponte/api.dart'
     show
+        AjusteDaPrevista,
         Autoteste,
+        Cartao,
         Categoria,
         Conta,
+        ContaFixa,
         DadosDaCategoria,
         DadosDaConta,
+        DadosDaContaFixa,
         DadosDaTransferencia,
         DadosDoLancamento,
+        DiaProjetado,
         Espaco,
         Falha,
+        Fatura,
         FiltroDeMovimentos,
+        Frequencia,
         Habitos,
         Movimento,
         NaturezaDaCategoria,
         Posicao,
+        Prevista,
         Rascunho,
         SaldoDaConta,
         SentidoDoMovimento,
+        SituacaoDaFatura,
         SituacaoDaGuarda,
+        SugestaoDeFixa,
         TipoDeConta,
         TipoDeEspaco,
         TipoDeRegistro,
@@ -81,6 +91,39 @@ abstract class Nucleo {
   Future<Totais> totais(String espaco, String de, String ate);
   Future<Habitos> habitos(String espaco);
   Future<Rascunho> interpretar(String espaco, String linha);
+
+  Future<Cartao> cartao(String conta, String hoje);
+  Future<List<Movimento>> lancamentosDaFatura(String conta, String mes);
+  Future<List<Movimento>> parcelar(
+    String espaco,
+    DadosDoLancamento dados,
+    int parcelas,
+  );
+  Future<List<String>> excluirCompra(String grupo);
+
+  /// Desfaz [excluirCompra]: todas as parcelas voltam, ou nenhuma.
+  Future<void> restaurarCompra(List<String> parcelas);
+
+  Future<List<ContaFixa>> contasFixas(String espaco);
+  Future<ContaFixa> salvarContaFixa(
+    String espaco,
+    String? id,
+    DadosDaContaFixa dados,
+  );
+  Future<List<Prevista>> previstas(
+    String espaco,
+    String de,
+    String ate,
+    String hoje,
+  );
+  Future<Movimento> confirmar(
+    String fixa,
+    String competencia,
+    AjusteDaPrevista ajuste,
+  );
+  Future<String> pular(String fixa, String competencia);
+  Future<List<SugestaoDeFixa>> sugestoesDeFixas(String espaco, String hoje);
+  Future<List<DiaProjetado>> projecao(String espaco, String hoje, String ate);
 
   Future<Autoteste> autoteste();
 }
@@ -212,6 +255,67 @@ class NucleoDaPonte implements Nucleo {
   @override
   Future<Rascunho> interpretar(String espaco, String linha) =>
       ponte.interpretar(espaco: espaco, linha: linha);
+
+  @override
+  Future<Cartao> cartao(String conta, String hoje) =>
+      ponte.cartao(conta: conta, hoje: hoje);
+
+  @override
+  Future<List<Movimento>> lancamentosDaFatura(String conta, String mes) =>
+      ponte.lancamentosDaFatura(conta: conta, mes: mes);
+
+  @override
+  Future<List<Movimento>> parcelar(
+    String espaco,
+    DadosDoLancamento dados,
+    int parcelas,
+  ) => ponte.parcelar(espaco: espaco, dados: dados, parcelas: parcelas);
+
+  @override
+  Future<List<String>> excluirCompra(String grupo) =>
+      ponte.excluirCompra(grupo: grupo);
+
+  @override
+  Future<void> restaurarCompra(List<String> parcelas) =>
+      ponte.restaurarCompra(parcelas: parcelas);
+
+  @override
+  Future<List<ContaFixa>> contasFixas(String espaco) =>
+      ponte.contasFixas(espaco: espaco);
+
+  @override
+  Future<ContaFixa> salvarContaFixa(
+    String espaco,
+    String? id,
+    DadosDaContaFixa dados,
+  ) => ponte.salvarContaFixa(espaco: espaco, id: id, dados: dados);
+
+  @override
+  Future<List<Prevista>> previstas(
+    String espaco,
+    String de,
+    String ate,
+    String hoje,
+  ) => ponte.previstas(espaco: espaco, de: de, ate: ate, hoje: hoje);
+
+  @override
+  Future<Movimento> confirmar(
+    String fixa,
+    String competencia,
+    AjusteDaPrevista ajuste,
+  ) => ponte.confirmar(fixa: fixa, competencia: competencia, ajuste: ajuste);
+
+  @override
+  Future<String> pular(String fixa, String competencia) =>
+      ponte.pular(fixa: fixa, competencia: competencia);
+
+  @override
+  Future<List<SugestaoDeFixa>> sugestoesDeFixas(String espaco, String hoje) =>
+      ponte.sugestoesDeFixas(espaco: espaco, hoje: hoje);
+
+  @override
+  Future<List<DiaProjetado>> projecao(String espaco, String hoje, String ate) =>
+      ponte.projecao(espaco: espaco, hoje: hoje, ate: ate);
 
   @override
   Future<Autoteste> autoteste() => ponte.autoteste(pasta: pastaTemporaria);

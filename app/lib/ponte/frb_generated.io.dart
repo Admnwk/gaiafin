@@ -29,16 +29,25 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   String dco_decode_String(dynamic raw);
 
   @protected
+  AjusteDaPrevista dco_decode_ajuste_da_prevista(dynamic raw);
+
+  @protected
   Autoteste dco_decode_autoteste(dynamic raw);
 
   @protected
   bool dco_decode_bool(dynamic raw);
 
   @protected
+  AjusteDaPrevista dco_decode_box_autoadd_ajuste_da_prevista(dynamic raw);
+
+  @protected
   DadosDaCategoria dco_decode_box_autoadd_dados_da_categoria(dynamic raw);
 
   @protected
   DadosDaConta dco_decode_box_autoadd_dados_da_conta(dynamic raw);
+
+  @protected
+  DadosDaContaFixa dco_decode_box_autoadd_dados_da_conta_fixa(dynamic raw);
 
   @protected
   DadosDaTransferencia dco_decode_box_autoadd_dados_da_transferencia(
@@ -61,10 +70,22 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SituacaoDaGuarda dco_decode_box_autoadd_situacao_da_guarda(dynamic raw);
 
   @protected
+  int dco_decode_box_autoadd_u_16(dynamic raw);
+
+  @protected
+  int dco_decode_box_autoadd_u_8(dynamic raw);
+
+  @protected
+  Cartao dco_decode_cartao(dynamic raw);
+
+  @protected
   Categoria dco_decode_categoria(dynamic raw);
 
   @protected
   Conta dco_decode_conta(dynamic raw);
+
+  @protected
+  ContaFixa dco_decode_conta_fixa(dynamic raw);
 
   @protected
   DadosDaCategoria dco_decode_dados_da_categoria(dynamic raw);
@@ -73,10 +94,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   DadosDaConta dco_decode_dados_da_conta(dynamic raw);
 
   @protected
+  DadosDaContaFixa dco_decode_dados_da_conta_fixa(dynamic raw);
+
+  @protected
   DadosDaTransferencia dco_decode_dados_da_transferencia(dynamic raw);
 
   @protected
   DadosDoLancamento dco_decode_dados_do_lancamento(dynamic raw);
+
+  @protected
+  DiaProjetado dco_decode_dia_projetado(dynamic raw);
 
   @protected
   Espaco dco_decode_espaco(dynamic raw);
@@ -88,7 +115,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Falha dco_decode_falha(dynamic raw);
 
   @protected
+  Fatura dco_decode_fatura(dynamic raw);
+
+  @protected
   FiltroDeMovimentos dco_decode_filtro_de_movimentos(dynamic raw);
+
+  @protected
+  Frequencia dco_decode_frequencia(dynamic raw);
 
   @protected
   Habitos dco_decode_habitos(dynamic raw);
@@ -109,10 +142,22 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<Conta> dco_decode_list_conta(dynamic raw);
 
   @protected
+  List<ContaFixa> dco_decode_list_conta_fixa(dynamic raw);
+
+  @protected
+  List<DiaProjetado> dco_decode_list_dia_projetado(dynamic raw);
+
+  @protected
   List<Espaco> dco_decode_list_espaco(dynamic raw);
 
   @protected
+  List<Fatura> dco_decode_list_fatura(dynamic raw);
+
+  @protected
   List<Movimento> dco_decode_list_movimento(dynamic raw);
+
+  @protected
+  List<Prevista> dco_decode_list_prevista(dynamic raw);
 
   @protected
   List<int> dco_decode_list_prim_u_8_loose(dynamic raw);
@@ -122,6 +167,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<SaldoDaConta> dco_decode_list_saldo_da_conta(dynamic raw);
+
+  @protected
+  List<SugestaoDeFixa> dco_decode_list_sugestao_de_fixa(dynamic raw);
 
   @protected
   Movimento dco_decode_movimento(dynamic raw);
@@ -144,7 +192,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SituacaoDaGuarda? dco_decode_opt_box_autoadd_situacao_da_guarda(dynamic raw);
 
   @protected
+  int? dco_decode_opt_box_autoadd_u_16(dynamic raw);
+
+  @protected
+  int? dco_decode_opt_box_autoadd_u_8(dynamic raw);
+
+  @protected
   Posicao dco_decode_posicao(dynamic raw);
+
+  @protected
+  Prevista dco_decode_prevista(dynamic raw);
 
   @protected
   Rascunho dco_decode_rascunho(dynamic raw);
@@ -156,7 +213,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SentidoDoMovimento dco_decode_sentido_do_movimento(dynamic raw);
 
   @protected
+  SituacaoDaFatura dco_decode_situacao_da_fatura(dynamic raw);
+
+  @protected
   SituacaoDaGuarda dco_decode_situacao_da_guarda(dynamic raw);
+
+  @protected
+  SugestaoDeFixa dco_decode_sugestao_de_fixa(dynamic raw);
 
   @protected
   TipoDeConta dco_decode_tipo_de_conta(dynamic raw);
@@ -174,6 +237,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Totais dco_decode_totais(dynamic raw);
 
   @protected
+  int dco_decode_u_16(dynamic raw);
+
+  @protected
   int dco_decode_u_32(dynamic raw);
 
   @protected
@@ -186,10 +252,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   String sse_decode_String(SseDeserializer deserializer);
 
   @protected
+  AjusteDaPrevista sse_decode_ajuste_da_prevista(SseDeserializer deserializer);
+
+  @protected
   Autoteste sse_decode_autoteste(SseDeserializer deserializer);
 
   @protected
   bool sse_decode_bool(SseDeserializer deserializer);
+
+  @protected
+  AjusteDaPrevista sse_decode_box_autoadd_ajuste_da_prevista(
+    SseDeserializer deserializer,
+  );
 
   @protected
   DadosDaCategoria sse_decode_box_autoadd_dados_da_categoria(
@@ -198,6 +272,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   DadosDaConta sse_decode_box_autoadd_dados_da_conta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  DadosDaContaFixa sse_decode_box_autoadd_dados_da_conta_fixa(
     SseDeserializer deserializer,
   );
 
@@ -230,16 +309,31 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  int sse_decode_box_autoadd_u_16(SseDeserializer deserializer);
+
+  @protected
+  int sse_decode_box_autoadd_u_8(SseDeserializer deserializer);
+
+  @protected
+  Cartao sse_decode_cartao(SseDeserializer deserializer);
+
+  @protected
   Categoria sse_decode_categoria(SseDeserializer deserializer);
 
   @protected
   Conta sse_decode_conta(SseDeserializer deserializer);
 
   @protected
+  ContaFixa sse_decode_conta_fixa(SseDeserializer deserializer);
+
+  @protected
   DadosDaCategoria sse_decode_dados_da_categoria(SseDeserializer deserializer);
 
   @protected
   DadosDaConta sse_decode_dados_da_conta(SseDeserializer deserializer);
+
+  @protected
+  DadosDaContaFixa sse_decode_dados_da_conta_fixa(SseDeserializer deserializer);
 
   @protected
   DadosDaTransferencia sse_decode_dados_da_transferencia(
@@ -252,6 +346,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  DiaProjetado sse_decode_dia_projetado(SseDeserializer deserializer);
+
+  @protected
   Espaco sse_decode_espaco(SseDeserializer deserializer);
 
   @protected
@@ -261,9 +358,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Falha sse_decode_falha(SseDeserializer deserializer);
 
   @protected
+  Fatura sse_decode_fatura(SseDeserializer deserializer);
+
+  @protected
   FiltroDeMovimentos sse_decode_filtro_de_movimentos(
     SseDeserializer deserializer,
   );
+
+  @protected
+  Frequencia sse_decode_frequencia(SseDeserializer deserializer);
 
   @protected
   Habitos sse_decode_habitos(SseDeserializer deserializer);
@@ -284,10 +387,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<Conta> sse_decode_list_conta(SseDeserializer deserializer);
 
   @protected
+  List<ContaFixa> sse_decode_list_conta_fixa(SseDeserializer deserializer);
+
+  @protected
+  List<DiaProjetado> sse_decode_list_dia_projetado(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<Espaco> sse_decode_list_espaco(SseDeserializer deserializer);
 
   @protected
+  List<Fatura> sse_decode_list_fatura(SseDeserializer deserializer);
+
+  @protected
   List<Movimento> sse_decode_list_movimento(SseDeserializer deserializer);
+
+  @protected
+  List<Prevista> sse_decode_list_prevista(SseDeserializer deserializer);
 
   @protected
   List<int> sse_decode_list_prim_u_8_loose(SseDeserializer deserializer);
@@ -297,6 +414,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<SaldoDaConta> sse_decode_list_saldo_da_conta(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<SugestaoDeFixa> sse_decode_list_sugestao_de_fixa(
     SseDeserializer deserializer,
   );
 
@@ -325,7 +447,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  int? sse_decode_opt_box_autoadd_u_16(SseDeserializer deserializer);
+
+  @protected
+  int? sse_decode_opt_box_autoadd_u_8(SseDeserializer deserializer);
+
+  @protected
   Posicao sse_decode_posicao(SseDeserializer deserializer);
+
+  @protected
+  Prevista sse_decode_prevista(SseDeserializer deserializer);
 
   @protected
   Rascunho sse_decode_rascunho(SseDeserializer deserializer);
@@ -339,7 +470,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  SituacaoDaFatura sse_decode_situacao_da_fatura(SseDeserializer deserializer);
+
+  @protected
   SituacaoDaGuarda sse_decode_situacao_da_guarda(SseDeserializer deserializer);
+
+  @protected
+  SugestaoDeFixa sse_decode_sugestao_de_fixa(SseDeserializer deserializer);
 
   @protected
   TipoDeConta sse_decode_tipo_de_conta(SseDeserializer deserializer);
@@ -357,6 +494,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Totais sse_decode_totais(SseDeserializer deserializer);
 
   @protected
+  int sse_decode_u_16(SseDeserializer deserializer);
+
+  @protected
   int sse_decode_u_32(SseDeserializer deserializer);
 
   @protected
@@ -369,10 +509,22 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_String(String self, SseSerializer serializer);
 
   @protected
+  void sse_encode_ajuste_da_prevista(
+    AjusteDaPrevista self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_autoteste(Autoteste self, SseSerializer serializer);
 
   @protected
   void sse_encode_bool(bool self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_ajuste_da_prevista(
+    AjusteDaPrevista self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_box_autoadd_dados_da_categoria(
@@ -383,6 +535,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_dados_da_conta(
     DadosDaConta self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_dados_da_conta_fixa(
+    DadosDaContaFixa self,
     SseSerializer serializer,
   );
 
@@ -423,10 +581,22 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_u_16(int self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_u_8(int self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_cartao(Cartao self, SseSerializer serializer);
+
+  @protected
   void sse_encode_categoria(Categoria self, SseSerializer serializer);
 
   @protected
   void sse_encode_conta(Conta self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_conta_fixa(ContaFixa self, SseSerializer serializer);
 
   @protected
   void sse_encode_dados_da_categoria(
@@ -436,6 +606,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_dados_da_conta(DadosDaConta self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_dados_da_conta_fixa(
+    DadosDaContaFixa self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_dados_da_transferencia(
@@ -450,6 +626,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_dia_projetado(DiaProjetado self, SseSerializer serializer);
+
+  @protected
   void sse_encode_espaco(Espaco self, SseSerializer serializer);
 
   @protected
@@ -462,10 +641,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_falha(Falha self, SseSerializer serializer);
 
   @protected
+  void sse_encode_fatura(Fatura self, SseSerializer serializer);
+
+  @protected
   void sse_encode_filtro_de_movimentos(
     FiltroDeMovimentos self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_frequencia(Frequencia self, SseSerializer serializer);
 
   @protected
   void sse_encode_habitos(Habitos self, SseSerializer serializer);
@@ -489,13 +674,31 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_list_conta(List<Conta> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_conta_fixa(
+    List<ContaFixa> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_dia_projetado(
+    List<DiaProjetado> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_espaco(List<Espaco> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_fatura(List<Fatura> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_movimento(
     List<Movimento> self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_list_prevista(List<Prevista> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_prim_u_8_loose(List<int> self, SseSerializer serializer);
@@ -509,6 +712,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_saldo_da_conta(
     List<SaldoDaConta> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_sugestao_de_fixa(
+    List<SugestaoDeFixa> self,
     SseSerializer serializer,
   );
 
@@ -543,7 +752,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_u_16(int? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_u_8(int? self, SseSerializer serializer);
+
+  @protected
   void sse_encode_posicao(Posicao self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_prevista(Prevista self, SseSerializer serializer);
 
   @protected
   void sse_encode_rascunho(Rascunho self, SseSerializer serializer);
@@ -558,8 +776,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_situacao_da_fatura(
+    SituacaoDaFatura self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_situacao_da_guarda(
     SituacaoDaGuarda self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_sugestao_de_fixa(
+    SugestaoDeFixa self,
     SseSerializer serializer,
   );
 
@@ -580,6 +810,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_totais(Totais self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_u_16(int self, SseSerializer serializer);
 
   @protected
   void sse_encode_u_32(int self, SseSerializer serializer);

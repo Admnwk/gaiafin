@@ -12,6 +12,7 @@ use fin_core::guarda::{
 };
 use fin_core::Erro;
 use std::path::PathBuf;
+use std::sync::{Arc, Barrier};
 
 const PIN: &str = "280417";
 const OUTRO_PIN: &str = "905162";
@@ -197,8 +198,8 @@ fn a_guarda_nasce_no_custo_padrao_e_o_arquivo_nao_traz_segredo_nem_chave() {
     assert!(!texto.contains(SENHA));
     assert!(!texto.contains(&hex));
     assert!(!texto.contains(frase.texto()));
-    // o arquivo temporario da troca nao sobra
-    let sobras: Vec<String> = std::fs::read_dir(b.pasta.path())
+    // o arquivo temporario da troca nao sobra; o da trava fica, vazio
+    let mut sobras: Vec<String> = std::fs::read_dir(b.pasta.path())
         .expect("listar")
         .map(|e| {
             e.expect("entrada")
@@ -207,7 +208,14 @@ fn a_guarda_nasce_no_custo_padrao_e_o_arquivo_nao_traz_segredo_nem_chave() {
                 .to_string()
         })
         .collect();
-    assert_eq!(sobras, ["banco.db.guarda"]);
+    sobras.sort();
+    assert_eq!(sobras, ["banco.db.guarda", "banco.db.guarda.trava"]);
+    assert_eq!(
+        std::fs::metadata(b.pasta.path().join("banco.db.guarda.trava"))
+            .expect("trava")
+            .len(),
+        0
+    );
 
     // o custo padrao gravado abre com a guarda de qualquer custo
     assert_eq!(
@@ -924,4 +932,117 @@ fn cada_erro_da_guarda_tem_o_seu_codigo() {
     }
     // a espera aparece no texto do erro, e so' ela
     assert_eq!(Erro::Aguarde(45).to_string(), "erros demais: aguarde 45 s");
+}
+
+// ---------------------------------------------------------------- chamadas ao mesmo tempo
+
+/// Roda a tarefa em `n` linhas de execucao soltas juntas por uma barreira e devolve o que cada uma devolveu, na
+/// ordem do indice. E' o duplo toque, a biometria junto com o PIN, dois programas na mesma pasta.
+fn juntas<T: Send + 'static>(
+    n: usize,
+    tarefa: impl Fn(usize) -> T + Send + Sync + 'static,
+) -> Vec<T> {
+    let barreira = Arc::new(Barrier::new(n));
+    let tarefa = Arc::new(tarefa);
+    let filhas: Vec<_> = (0..n)
+        .map(|i| {
+            let barreira = Arc::clone(&barreira);
+            let tarefa = Arc::clone(&tarefa);
+            std::thread::spawn(move || {
+                barreira.wait();
+                tarefa(i)
+            })
+        })
+        .collect();
+    filhas
+        .into_iter()
+        .map(|f| f.join().expect("linha de execucao"))
+        .collect()
+}
+
+#[test]
+fn criar_ao_mesmo_tempo_deixa_uma_guarda_so_e_ela_abre_com_a_chave_devolvida() {
+    for _ in 0..3 {
+        let b = bancada();
+        let g = b.guarda();
+        let criadas = juntas(4, move |_| {
+            g.criar(PIN, Tipo::Pin).map(|(chave, _)| *chave.expor())
+        });
+        let chaves: Vec<[u8; 32]> = criadas
+            .iter()
+            .filter_map(|c| c.as_ref().ok().copied())
+            .collect();
+        assert_eq!(chaves.len(), 1, "{criadas:?}");
+        assert!(criadas
+            .iter()
+            .all(|c| c.is_ok() || *c == Err(Erro::GuardaJaExiste)));
+        assert_eq!(
+            b.guarda().abrir(PIN, AGORA).map(|c| *c.expor()),
+            Ok(chaves[0])
+        );
+    }
+}
+
+#[test]
+fn erros_ao_mesmo_tempo_contam_um_por_um() {
+    let (b, _, _) = criada();
+    let n = ERROS_SEM_ESPERA - 1;
+    for _ in 0..3 {
+        let g = b.guarda();
+        let tentativas = juntas(n as usize, move |_| {
+            g.abrir(OUTRO_PIN, AGORA).map(|c| *c.expor())
+        });
+        assert!(tentativas.iter().all(|t| *t == Err(Erro::SegredoErrado)));
+        assert_eq!(situacao(&b, AGORA).erros, n);
+        // o acerto zera para a proxima rodada
+        assert!(b.guarda().abrir(PIN, AGORA).is_ok());
+    }
+}
+
+#[test]
+fn tentativas_ao_mesmo_tempo_nao_estragam_o_arquivo() {
+    let (b, chave, _) = criada();
+    let esperada = *chave.expor();
+    for _ in 0..3 {
+        let g = b.guarda();
+        let tentativas = juntas(8, move |i| {
+            let segredo = if i % 2 == 0 { PIN } else { OUTRO_PIN };
+            g.abrir(segredo, AGORA).map(|c| *c.expor())
+        });
+        for (i, t) in tentativas.iter().enumerate() {
+            let certo = if i % 2 == 0 {
+                Ok(esperada)
+            } else {
+                Err(Erro::SegredoErrado)
+            };
+            assert_eq!(*t, certo, "tentativa {i}");
+        }
+        assert!(b.guarda().abrir(PIN, AGORA).is_ok());
+    }
+}
+
+#[test]
+fn a_frase_nova_vale_mesmo_com_tentativas_ao_mesmo_tempo() {
+    let (b, chave, _) = criada();
+    for _ in 0..3 {
+        let g = b.guarda();
+        let feitas = juntas(4, move |i| {
+            if i == 0 {
+                g.nova_frase(PIN, AGORA)
+                    .map(|f| Some(f.texto().to_string()))
+            } else {
+                g.abrir(PIN, AGORA).map(|_| None)
+            }
+        });
+        let frase = feitas
+            .into_iter()
+            .find_map(|f| f.expect("abre"))
+            .expect("a frase nova");
+        assert_eq!(
+            b.guarda()
+                .recuperar(&frase, PIN, Tipo::Pin)
+                .map(|c| *c.expor()),
+            Ok(*chave.expor())
+        );
+    }
 }

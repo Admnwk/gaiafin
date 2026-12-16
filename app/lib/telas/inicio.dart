@@ -12,6 +12,8 @@ import '../pecas.dart';
 import '../sessao.dart';
 import '../tema.dart';
 import '../textos.dart';
+import '../uma_vez.dart';
+import 'agenda.dart';
 import 'escolhas.dart';
 import 'lancar.dart';
 
@@ -41,7 +43,7 @@ class TelaInicio extends StatefulWidget {
   State<TelaInicio> createState() => _EstadoDoInicio();
 }
 
-class _EstadoDoInicio extends State<TelaInicio> {
+class _EstadoDoInicio extends State<TelaInicio> with UmaDeCadaVez {
   final _busca = TextEditingController();
   final _rolagem = ScrollController();
   Timer? _pausa;
@@ -90,11 +92,12 @@ class _EstadoDoInicio extends State<TelaInicio> {
 
   (String?, String?) _dias() {
     final hoje = _sessao.agora();
+    // a lista e' o que ja' aconteceu: o que tem data depois de hoje (parcela, conta marcada) mora na Agenda
     return switch (_periodo) {
-      _Periodo.tudo => (null, null),
+      _Periodo.tudo => (null, paraIso(hoje)),
       _Periodo.esteMes => (
         paraIso(DateTime(hoje.year, hoje.month)),
-        paraIso(DateTime(hoje.year, hoje.month + 1, 0)),
+        paraIso(hoje),
       ),
       _Periodo.mesPassado => (
         paraIso(DateTime(hoje.year, hoje.month - 1)),
@@ -163,18 +166,24 @@ class _EstadoDoInicio extends State<TelaInicio> {
 
   Future<void> _excluir(Movimento movimento) async {
     final avisos = ScaffoldMessenger.of(context);
-    setState(() => _itens = _itens.where((m) => m.id != movimento.id).toList());
-    try {
-      await _sessao.nucleo.excluir(
-        movimento.transferencia ? .transferencia : .lancamento,
-        movimento.id,
-      );
-      await _sessao.recarregar();
-      avisarMovimento(avisos, _sessao, .excluido, movimento);
-    } on Object catch (erro) {
-      if (mounted) mostrarFalha(context, erro);
-      await _ler();
-    }
+    await umaVezPor(
+      movimento.id,
+      () async {
+        setState(
+          () => _itens = _itens.where((m) => m.id != movimento.id).toList(),
+        );
+        await _sessao.nucleo.excluir(
+          movimento.transferencia ? .transferencia : .lancamento,
+          movimento.id,
+        );
+        await _sessao.depoisDeGravar();
+        avisarMovimento(avisos, _sessao, .excluido, movimento);
+      },
+      aoFalhar: (erro) {
+        mostrarFalha(context, erro);
+        _ler();
+      },
+    );
   }
 
   @override
@@ -188,6 +197,11 @@ class _EstadoDoInicio extends State<TelaInicio> {
               padding: const .fromLTRB(16, 8, 16, 4),
               child: _Resumo(sessao: _sessao),
             ),
+            if (!_filtrando)
+              Padding(
+                padding: const .fromLTRB(16, 8, 16, 4),
+                child: OQueVem(sessao: _sessao),
+              ),
           ]);
         }
         return Row(
@@ -199,6 +213,8 @@ class _EstadoDoInicio extends State<TelaInicio> {
                 padding: const .fromLTRB(24, 16, 8, 24),
                 children: [
                   _Resumo(sessao: _sessao),
+                  const SizedBox(height: 16),
+                  OQueVem(sessao: _sessao),
                   const SizedBox(height: 16),
                   _ContasDoResumo(sessao: _sessao),
                 ],
@@ -357,7 +373,7 @@ class _EstadoDoInicio extends State<TelaInicio> {
             escolhido: _sessao.conta(_conta)?.dados.nome,
             aoAbrir: () async {
               final id = await escolherConta(context, _sessao);
-              if (id != null) _filtrar(() => _conta = id);
+              if (id != null && mounted) _filtrar(() => _conta = id);
             },
             aoLimpar: () => _filtrar(() => _conta = null),
           ),
@@ -367,7 +383,7 @@ class _EstadoDoInicio extends State<TelaInicio> {
             escolhido: _sessao.categoria(_categoria)?.dados.nome,
             aoAbrir: () async {
               final id = await escolherCategoria(context, _sessao);
-              if (id != null) _filtrar(() => _categoria = id);
+              if (id != null && mounted) _filtrar(() => _categoria = id);
             },
             aoLimpar: () => _filtrar(() => _categoria = null),
           ),
@@ -379,7 +395,9 @@ class _EstadoDoInicio extends State<TelaInicio> {
               final i = await escolherOpcao(context, 'Período', [
                 for (final p in _Periodo.values) p.nome,
               ]);
-              if (i != null) _filtrar(() => _periodo = _Periodo.values[i]);
+              if (i != null && mounted) {
+                _filtrar(() => _periodo = _Periodo.values[i]);
+              }
             },
             aoLimpar: () => _filtrar(() => _periodo = .tudo),
           ),
@@ -626,6 +644,141 @@ class _Recado extends StatelessWidget {
               color: tema.colorScheme.onSurfaceVariant,
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// O futuro proximo: o que esta' marcado para os proximos 14 dias (e o que atrasou), com o lancar de um toque.
+class OQueVem extends StatefulWidget {
+  const OQueVem({super.key, required this.sessao});
+
+  final Sessao sessao;
+
+  /// Quantos dias para a frente.
+  static const int dias = 14;
+
+  /// Quantas linhas, no maximo.
+  static const int linhas = 5;
+
+  @override
+  State<OQueVem> createState() => _EstadoDoQueVem();
+}
+
+class _EstadoDoQueVem extends State<OQueVem> {
+  List<ItemDaAgenda>? _itens;
+
+  /// A ultima leitura falhou: o cartao diz isso, em vez de sumir como se nada estivesse para vencer.
+  Object? _erro;
+  int _versao = -1;
+
+  /// So' a resposta do ultimo pedido entra.
+  int _pedido = 0;
+
+  Sessao get _sessao => widget.sessao;
+
+  @override
+  void initState() {
+    super.initState();
+    _sessao.addListener(_aoMudar);
+    _aoMudar();
+  }
+
+  @override
+  void dispose() {
+    _sessao.removeListener(_aoMudar);
+    super.dispose();
+  }
+
+  void _aoMudar() {
+    if (_sessao.fase != .aberta || _sessao.versao == _versao) return;
+    _versao = _sessao.versao;
+    _ler();
+  }
+
+  Future<void> _ler() async {
+    final pedido = ++_pedido;
+    final hoje = _sessao.agora();
+    final ate = DateTime(hoje.year, hoje.month, hoje.day + OQueVem.dias);
+    try {
+      final itens = await lerAgenda(
+        _sessao,
+        DateTime(hoje.year, hoje.month),
+        ate,
+      );
+      if (mounted && pedido == _pedido) {
+        setState(() {
+          _erro = null;
+          _itens = itens
+              .where((i) => !deIso(i.data).isAfter(ate))
+              .where(
+                (i) =>
+                    i.prevista?.atrasada == true ||
+                    i.fatura?.situacao == SituacaoDaFatura.vencida ||
+                    !deIso(i.data)
+                        .isBefore(DateTime(hoje.year, hoje.month, hoje.day)),
+              )
+              .toList();
+        });
+      }
+    } on Object catch (erro, pilha) {
+      // o futuro e' um extra do inicio: sem ele a tela continua de pe', com o aviso no lugar do cartao
+      relatarSeNaoFalha(erro, pilha);
+      if (mounted && pedido == _pedido) {
+        setState(() {
+          _erro = erro;
+          _itens = const [];
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_erro case final erro?) {
+      return Card(
+        key: const Key('o_que_vem_falhou'),
+        child: ListTile(
+          leading: const Icon(Icons.error_outline),
+          title: const Text('O que vem'),
+          subtitle: Text(textoDaFalha(erro)),
+          trailing: TextButton(
+            key: const Key('o_que_vem_de_novo'),
+            // uma vez: so' le; o pedido mais novo e' o que entra
+            onPressed: _ler,
+            child: const Text('Tentar de novo'),
+          ),
+        ),
+      );
+    }
+    final itens = _itens;
+    if (itens == null || itens.isEmpty) return const SizedBox.shrink();
+    final tema = Theme.of(context);
+    final oculto = _sessao.preferencias.ocultarValores;
+    final sobra = itens.length - OQueVem.linhas;
+    return Card(
+      key: const Key('o_que_vem'),
+      clipBehavior: .antiAlias,
+      child: Column(
+        crossAxisAlignment: .stretch,
+        children: [
+          Padding(
+            padding: const .fromLTRB(20, 14, 20, 4),
+            child: Text('O que vem', style: tema.textTheme.titleMedium),
+          ),
+          for (final item in itens.take(OQueVem.linhas))
+            LinhaDaAgenda(sessao: _sessao, item: item, oculto: oculto),
+          if (sobra > 0)
+            Padding(
+              padding: const .fromLTRB(20, 0, 20, 12),
+              child: Text(
+                'E mais $sobra na Agenda.',
+                style: tema.textTheme.bodySmall?.copyWith(
+                  color: tema.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
         ],
       ),
     );

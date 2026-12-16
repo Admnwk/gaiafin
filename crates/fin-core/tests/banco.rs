@@ -203,8 +203,8 @@ fn banco_da_versao_anterior_e_atualizado_sem_perder_nada() {
     }
     let chave = Chave::de_bytes([9u8; 32]);
     let mut banco = Banco::abrir(&caminho, &chave).expect("atualizar");
-    assert_eq!(ESQUEMA, 3);
-    assert_eq!(banco.esquema(), Ok(3));
+    assert_eq!(ESQUEMA, 4);
+    assert_eq!(banco.esquema(), Ok(4));
     assert_eq!(banco.ler_meta("saudacao"), Ok(Some("bom dia".to_string())));
     let aparelho = banco.aparelho().expect("aparelho");
     let casa = banco.criar_espaco(espaco_de_teste()).expect("criar");
@@ -212,7 +212,7 @@ fn banco_da_versao_anterior_e_atualizado_sem_perder_nada() {
 
     // abrir de novo nao refaz nada: o aparelho e os dados sao os mesmos
     let banco = Banco::abrir(&caminho, &chave).expect("reabrir");
-    assert_eq!(banco.esquema(), Ok(3));
+    assert_eq!(banco.esquema(), Ok(4));
     assert_eq!(banco.aparelho(), Ok(aparelho));
     assert_eq!(banco.espacos(), Ok(vec![casa]));
     assert_eq!(banco.ler_meta("saudacao"), Ok(Some("bom dia".to_string())));
@@ -319,13 +319,13 @@ fn as_tabelas_tambem_recusam_valor_e_data_que_o_programa_recusa() {
     };
     recusa("INSERT INTO espaco VALUES ('x' || ?1, 'Outro', 'empresa', 0, 0, 0)");
     recusa("INSERT INTO espaco VALUES ('x' || ?1, 'Outro', 'casa', 0, 0, 2)");
-    recusa("INSERT INTO conta VALUES ('x', ?1, 'Cofre', 'cofre', 0, 0, 0, 0, 0, NULL, NULL)");
+    recusa("INSERT INTO conta (id, espaco_id, nome, tipo, saldo_inicial, arquivada, criado_em, alterado_em, excluido, cor, icone) VALUES ('x', ?1, 'Cofre', 'cofre', 0, 0, 0, 0, 0, NULL, NULL)");
     recusa(
-        "INSERT INTO conta VALUES ('x', ?1, 'Cofre', 'corrente', 'muito', 0, 0, 0, 0, NULL, NULL)",
+        "INSERT INTO conta (id, espaco_id, nome, tipo, saldo_inicial, arquivada, criado_em, alterado_em, excluido, cor, icone) VALUES ('x', ?1, 'Cofre', 'corrente', 'muito', 0, 0, 0, 0, NULL, NULL)",
     );
-    recusa("INSERT INTO conta VALUES ('x', ?1, 'Cofre', 'corrente', 0, 2, 0, 0, 0, NULL, NULL)");
+    recusa("INSERT INTO conta (id, espaco_id, nome, tipo, saldo_inicial, arquivada, criado_em, alterado_em, excluido, cor, icone) VALUES ('x', ?1, 'Cofre', 'corrente', 0, 2, 0, 0, 0, NULL, NULL)");
     recusa(
-        "INSERT INTO conta VALUES ('x', 'y' || ?1, 'Cofre', 'corrente', 0, 0, 0, 0, 0, NULL, NULL)",
+        "INSERT INTO conta (id, espaco_id, nome, tipo, saldo_inicial, arquivada, criado_em, alterado_em, excluido, cor, icone) VALUES ('x', 'y' || ?1, 'Cofre', 'corrente', 0, 0, 0, 0, 0, NULL, NULL)",
     );
     recusa(
         "INSERT INTO categoria VALUES ('x', ?1, 'Outra', 'outra', NULL, 0, 0, 0, 0, NULL, NULL)",
@@ -346,7 +346,7 @@ fn as_tabelas_tambem_recusam_valor_e_data_que_o_programa_recusa() {
     ] {
         for (cor, icone) in [(ruim, "NULL"), ("NULL", ruim)] {
             recusa(&format!(
-                "INSERT INTO conta VALUES ('x', ?1, 'Cofre', 'corrente', 0, 0, 0, 0, 0, {cor}, {icone})"
+                "INSERT INTO conta (id, espaco_id, nome, tipo, saldo_inicial, arquivada, criado_em, alterado_em, excluido, cor, icone) VALUES ('x', ?1, 'Cofre', 'corrente', 0, 0, 0, 0, 0, {cor}, {icone})"
             ));
             recusa(&format!(
                 "INSERT INTO categoria VALUES ('x', ?1, 'Outra', 'despesa', NULL, 0, 0, 0, 0, {cor}, {icone})"
@@ -356,14 +356,14 @@ fn as_tabelas_tambem_recusam_valor_e_data_que_o_programa_recusa() {
     // e aceitam o que esta' certo
     assert_eq!(
         con.execute(
-            "INSERT INTO conta VALUES ('x', ?1, 'Cofre', 'corrente', 0, 0, 0, 0, 0, NULL, NULL)",
+            "INSERT INTO conta (id, espaco_id, nome, tipo, saldo_inicial, arquivada, criado_em, alterado_em, excluido, cor, icone) VALUES ('x', ?1, 'Cofre', 'corrente', 0, 0, 0, 0, 0, NULL, NULL)",
             [&casa]
         ),
         Ok(1)
     );
     assert_eq!(
         con.execute(
-            "INSERT INTO conta VALUES
+            "INSERT INTO conta (id, espaco_id, nome, tipo, saldo_inicial, arquivada, criado_em, alterado_em, excluido, cor, icone) VALUES
                 ('y', ?1, 'Cofre', 'corrente', 0, 0, 0, 0, 0, 'verde_2', 'aaaaaaaaaaaaaaaaaaaaaaaa')",
             [&casa]
         ),
@@ -376,6 +376,204 @@ fn as_tabelas_tambem_recusam_valor_e_data_que_o_programa_recusa() {
         ),
         Ok(1)
     );
+    // versao 4: os dias e o limite do cartao, a fatura e as parcelas do lancamento, a conta fixa e o pulo
+    let cartao = |colunas: &str| format!("UPDATE conta SET {colunas} WHERE id = 'x'");
+    for ruim in [
+        "dia_fechamento = 0",
+        "dia_fechamento = 32",
+        "dia_vencimento = 0",
+        "dia_vencimento = 32",
+        "limite = 0",
+        "limite = -1",
+        "conta_pagamento_id = 'nao existe'",
+    ] {
+        assert!(con.execute(&cartao(ruim), []).is_err(), "{ruim}");
+    }
+    assert_eq!(
+        con.execute(
+            &cartao(
+                "dia_fechamento = 31, dia_vencimento = 1, limite = 1, conta_pagamento_id = 'y'"
+            ),
+            []
+        ),
+        Ok(1)
+    );
+    let mut lancar_com = |colunas: &str, valores: &str| {
+        con.execute(
+            &format!(
+                "INSERT INTO lancamento
+                    (id, espaco_id, conta_id, categoria_id, valor, data, descricao,
+                     criado_em, alterado_em, excluido, {colunas})
+                 VALUES (?1, ?2, ?3, NULL, -100, '2026-12-14', '', 0, 0, 0, {valores})"
+            ),
+            (novo(), &casa, &corrente),
+        )
+    };
+    for fatura in [
+        "'2026-13'",
+        "'2026-1'",
+        "'2026-12-01'",
+        "'26-12'",
+        "'abcd-ef'",
+        "''",
+    ] {
+        assert!(lancar_com("fatura", fatura).is_err(), "fatura {fatura}");
+    }
+    assert_eq!(lancar_com("fatura", "'2026-12'"), Ok(1));
+    assert!(lancar_com("parcela", "0").is_err());
+    assert!(lancar_com("parcelas", "1").is_err());
+    assert!(lancar_com("parcelas", "121").is_err());
+    assert_eq!(
+        lancar_com("parcela, parcelas, grupo_id", "120, 120, 'g'"),
+        Ok(1)
+    );
+    assert!(lancar_com("recorrencia_id", "'nao existe'").is_err());
+
+    let mut fixa = |valores: &str| {
+        con.execute(
+            &format!(
+                "INSERT INTO recorrencia
+                    (id, espaco_id, conta_id, categoria_id, valor, descricao, frequencia, intervalo, dia,
+                     inicio, fim, criado_em, alterado_em, excluido)
+                 VALUES (?1, ?2, ?3, NULL, {valores}, 0, 0, 0)"
+            ),
+            (novo(), &casa, &corrente),
+        )
+    };
+    for ruim in [
+        "0, '', 'mensal', 1, NULL, '2026-12-01', NULL",
+        "-1, '', 'diaria', 1, NULL, '2026-12-01', NULL",
+        "-1, '', 'mensal', 0, NULL, '2026-12-01', NULL",
+        "-1, '', 'mensal', 13, NULL, '2026-12-01', NULL",
+        "-1, '', 'mensal', 1, 0, '2026-12-01', NULL",
+        "-1, '', 'mensal', 1, 32, '2026-12-01', NULL",
+        "-1, '', 'mensal', 1, NULL, '2026-02-30', NULL",
+        "-1, '', 'mensal', 1, NULL, '2026-12-01', '2026-11-30'",
+        "-1, '', 'mensal', 1, NULL, '2026-12-01', '2026-13-01'",
+    ] {
+        assert!(fixa(ruim).is_err(), "{ruim}");
+    }
+    assert_eq!(
+        fixa("-1, '', 'anual', 12, 31, '2026-12-01', '2026-12-01'"),
+        Ok(1)
+    );
+    let id_da_fixa: String = con
+        .query_row("SELECT id FROM recorrencia", [], |l| l.get(0))
+        .expect("fixa");
+    // a mesma competencia: uma vez entre os vivos, quantas vezes for entre os excluidos
+    let mut confirmar = |excluido: u8| {
+        con.execute(
+            "INSERT INTO lancamento
+                (id, espaco_id, conta_id, categoria_id, valor, data, descricao,
+                 criado_em, alterado_em, excluido, recorrencia_id, competencia)
+             VALUES (?1, ?2, ?3, NULL, -1, '2026-12-01', '', 0, 0, ?4, ?5, '2026')",
+            (novo(), &casa, &corrente, excluido, &id_da_fixa),
+        )
+    };
+    assert_eq!(confirmar(1), Ok(1));
+    assert_eq!(confirmar(0), Ok(1));
+    assert!(confirmar(0).is_err(), "segunda confirmacao viva");
+    assert_eq!(confirmar(1), Ok(1));
+    let mut pular = |excluido: u8| {
+        con.execute(
+            "INSERT INTO pulo (id, espaco_id, recorrencia_id, competencia, criado_em, alterado_em, excluido)
+             VALUES (?1, ?2, ?3, '2027', 0, 0, ?4)",
+            (novo(), &casa, &id_da_fixa, excluido),
+        )
+    };
+    assert_eq!(pular(0), Ok(1));
+    assert!(pular(0).is_err(), "segundo pulo vivo");
+    assert_eq!(pular(1), Ok(1));
+}
+
+/// Leva um banco do desenho atual ao da versao 3: tira o que a versao 4 pos.
+const DESFAZ_A_VERSAO_4: &str = "DROP INDEX lancamento_competencia;
+     DROP INDEX lancamento_fatura;
+     DROP INDEX lancamento_grupo;
+     DROP TABLE pulo;
+     ALTER TABLE lancamento DROP COLUMN fatura;
+     ALTER TABLE lancamento DROP COLUMN grupo_id;
+     ALTER TABLE lancamento DROP COLUMN parcela;
+     ALTER TABLE lancamento DROP COLUMN parcelas;
+     ALTER TABLE lancamento DROP COLUMN recorrencia_id;
+     ALTER TABLE lancamento DROP COLUMN competencia;
+     DROP TABLE recorrencia;
+     ALTER TABLE conta DROP COLUMN dia_fechamento;
+     ALTER TABLE conta DROP COLUMN dia_vencimento;
+     ALTER TABLE conta DROP COLUMN limite;
+     ALTER TABLE conta DROP COLUMN conta_pagamento_id;
+     PRAGMA user_version = 3;";
+
+#[test]
+fn banco_da_versao_3_ganha_cartao_e_fixas_sem_perder_o_que_tinha() {
+    let pasta = pasta();
+    let caminho = pasta.path().join("banco.db");
+    let chave = [5u8; 32];
+    let (casa, cartao, compra) = {
+        let mut banco = Banco::abrir(&caminho, &Chave::de_bytes(chave)).expect("criar");
+        let casa = banco.criar_espaco(espaco_de_teste()).expect("espaco");
+        let cartao: fin_core::tipos::Conta = banco
+            .criar(
+                casa.id,
+                fin_core::tipos::CamposConta {
+                    nome: Some("Cartao".to_string()),
+                    tipo: Some(fin_core::tipos::TipoConta::Cartao),
+                    ..Default::default()
+                },
+            )
+            .expect("cartao");
+        let compra: fin_core::tipos::Lancamento = banco
+            .criar(
+                casa.id,
+                fin_core::tipos::CamposLancamento {
+                    conta: Some(cartao.id),
+                    valor: Some(fin_core::tipos::Dinheiro::de_centavos(-5000)),
+                    data: Some(fin_core::tipos::Data::de_iso("2026-12-10").expect("data")),
+                    ..Default::default()
+                },
+            )
+            .expect("compra");
+        (casa, cartao, compra)
+    };
+    {
+        let con = abrir_cru(&caminho, chave);
+        con.execute_batch(DESFAZ_A_VERSAO_4)
+            .expect("voltar para a versao 3");
+        let colunas: i64 = con
+            .query_row(
+                "SELECT count(*) FROM pragma_table_info('lancamento')",
+                [],
+                |l| l.get(0),
+            )
+            .expect("colunas");
+        assert_eq!(colunas, 10);
+    }
+
+    let mut banco = Banco::abrir(&caminho, &Chave::de_bytes(chave)).expect("atualizar");
+    assert_eq!(banco.esquema(), Ok(4));
+    assert_eq!(banco.contas(casa.id), Ok(vec![cartao.clone()]));
+    assert_eq!(
+        banco.obter::<fin_core::tipos::Lancamento>(compra.id),
+        Ok(compra.clone())
+    );
+    assert_eq!((cartao.dia_fechamento, compra.fatura), (None, None));
+    // o cartao ganha os dias e a compra antiga, sem fatura gravada, entra na fatura da data dela
+    banco
+        .alterar::<fin_core::tipos::CamposConta>(
+            cartao.id,
+            fin_core::tipos::CamposConta {
+                dia_fechamento: Some(Some(5)),
+                dia_vencimento: Some(Some(12)),
+                ..Default::default()
+            },
+        )
+        .expect("dias");
+    let hoje = fin_core::tipos::Data::de_iso("2026-12-14").expect("hoje");
+    let faturas = banco.cartao(cartao.id, hoje).expect("cartao").faturas;
+    assert_eq!(faturas.len(), 1);
+    assert_eq!(faturas[0].mes.to_string(), "2027-01");
+    assert_eq!(faturas[0].valor.centavos(), 5000);
+    assert!(banco.recorrencias(casa.id).expect("fixas").is_empty());
 }
 
 #[test]
@@ -412,6 +610,8 @@ fn banco_da_versao_2_ganha_cor_e_icone_sem_perder_o_que_tinha() {
     };
     {
         let con = abrir_cru(&caminho, chave);
+        con.execute_batch(DESFAZ_A_VERSAO_4)
+            .expect("desfazer a versao 4");
         con.execute_batch(
             "ALTER TABLE conta DROP COLUMN cor;
              ALTER TABLE conta DROP COLUMN icone;
@@ -429,7 +629,7 @@ fn banco_da_versao_2_ganha_cor_e_icone_sem_perder_o_que_tinha() {
     }
 
     let mut banco = Banco::abrir(&caminho, &Chave::de_bytes(chave)).expect("atualizar");
-    assert_eq!(banco.esquema(), Ok(3));
+    assert_eq!(banco.esquema(), Ok(ESQUEMA));
     assert_eq!(banco.espacos(), Ok(vec![casa.clone()]));
     // os registros de antes voltam iguais, sem cor e sem icone
     assert_eq!((conta.cor.as_deref(), conta.icone.as_deref()), (None, None));
@@ -518,4 +718,99 @@ fn arquivo_travado_por_outro_programa_e_erro_e_nao_resposta() {
     assert!(matches!(em_claro(&caminho), Err(Erro::Arquivo(_))));
     trava.unlock().expect("soltar");
     assert_eq!(em_claro(&caminho), Ok(true));
+}
+
+/// Duas aberturas ao mesmo tempo (a biometria junto com o PIN, dois programas) do banco que ainda nao tem as
+/// tabelas: cada passo da migracao roda uma vez so', e as duas abrem.
+#[test]
+fn aberturas_ao_mesmo_tempo_do_banco_novo_migram_uma_vez_so() {
+    for _ in 0..5 {
+        let pasta = pasta();
+        let caminho = std::sync::Arc::new(pasta.path().join("banco.db"));
+        let barreira = std::sync::Arc::new(std::sync::Barrier::new(4));
+        let filhas: Vec<_> = (0..4)
+            .map(|_| {
+                let caminho = std::sync::Arc::clone(&caminho);
+                let barreira = std::sync::Arc::clone(&barreira);
+                std::thread::spawn(move || {
+                    barreira.wait();
+                    Banco::abrir(&caminho, &Chave::de_bytes([7u8; 32])).map(|b| b.esquema())
+                })
+            })
+            .collect();
+        for filha in filhas {
+            assert_eq!(filha.join().expect("linha de execucao"), Ok(Ok(ESQUEMA)));
+        }
+    }
+}
+
+// ---------------------------------------------------------------- modo WAL
+
+/// O modo do diario gravado no arquivo, lido por uma conexao crua.
+fn modo_do_diario(caminho: &std::path::Path, chave: [u8; 32]) -> String {
+    abrir_cru(caminho, chave)
+        .query_row("PRAGMA journal_mode", [], |l| l.get(0))
+        .expect("modo do diario")
+}
+
+/// Um banco atual que voltou ao diario antigo (o WAL fica no arquivo: so' assim a troca acontece de novo).
+fn banco_sem_wal(caminho: &std::path::Path, chave: [u8; 32]) {
+    drop(Banco::abrir(caminho, &Chave::de_bytes(chave)).expect("criar"));
+    let modo: String = abrir_cru(caminho, chave)
+        .query_row("PRAGMA journal_mode = DELETE", [], |l| l.get(0))
+        .expect("voltar ao diario antigo");
+    assert_eq!(modo, "delete");
+}
+
+/// Uma leitura aberta em outra conexao: segura a trava que a troca para o WAL precisa.
+fn leitor_com_a_trava(caminho: &std::path::Path, chave: [u8; 32]) -> rusqlite::Connection {
+    let con = abrir_cru(caminho, chave);
+    con.execute_batch("BEGIN").expect("abrir a transacao");
+    let _: i64 = con
+        .query_row("SELECT count(*) FROM sqlite_master", [], |l| l.get(0))
+        .expect("ler");
+    con
+}
+
+#[test]
+fn banco_novo_fica_no_modo_wal() {
+    let pasta = pasta();
+    let caminho = pasta.path().join("banco.db");
+    drop(Banco::abrir(&caminho, &Chave::de_bytes([4u8; 32])).expect("criar"));
+    assert_eq!(modo_do_diario(&caminho, [4u8; 32]), "wal");
+}
+
+#[test]
+fn a_troca_para_o_wal_espera_a_leitura_de_outra_conexao_acabar() {
+    let pasta = pasta();
+    let caminho = pasta.path().join("banco.db");
+    banco_sem_wal(&caminho, [5u8; 32]);
+    let leitor = leitor_com_a_trava(&caminho, [5u8; 32]);
+    let abrindo = {
+        let caminho = caminho.clone();
+        std::thread::spawn(move || Banco::abrir(&caminho, &Chave::de_bytes([5u8; 32])).map(drop))
+    };
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    leitor.execute_batch("COMMIT").expect("soltar a trava");
+    assert_eq!(abrindo.join().expect("thread"), Ok(()));
+    drop(leitor);
+    assert_eq!(modo_do_diario(&caminho, [5u8; 32]), "wal");
+}
+
+#[test]
+fn a_troca_para_o_wal_desiste_se_a_trava_nao_sai() {
+    let pasta = pasta();
+    let caminho = pasta.path().join("banco.db");
+    banco_sem_wal(&caminho, [6u8; 32]);
+    let leitor = leitor_com_a_trava(&caminho, [6u8; 32]);
+    let inicio = std::time::Instant::now();
+    let erro = Banco::abrir(&caminho, &Chave::de_bytes([6u8; 32])).expect_err("tem de desistir");
+    let levou = inicio.elapsed();
+    drop(leitor);
+    match erro {
+        Erro::Banco(texto) => assert!(texto.starts_with("abrir/wal: "), "{texto}"),
+        outro => panic!("erro inesperado: {outro:?}"),
+    }
+    // a espera e' a dos outros comandos (~5 s), nao para sempre
+    assert!(levou < std::time::Duration::from_secs(30), "{levou:?}");
 }

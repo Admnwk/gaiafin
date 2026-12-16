@@ -59,70 +59,60 @@ void main() {
   });
 
   group('tema', () {
-    for (final identidade in Identidade.values) {
-      for (final brilho in Brightness.values) {
-        final p = paletaDe(identidade, brilho);
-        final nome = '${identidade.name} ${brilho.name}';
+    for (final brilho in Brightness.values) {
+      final p = paletaDe(brilho);
+      final nome = brilho.name;
 
-        test('$nome: o texto tem contraste para leitura (4,5 para 1)', () {
-          final pares = {
-            'texto no fundo': (p.texto, p.fundo),
-            'texto no cartao': (p.texto, p.cartao),
-            'texto no cartao alto': (p.texto, p.cartaoAlto),
-            'texto suave no fundo': (p.textoSuave, p.fundo),
-            'texto suave no cartao': (p.textoSuave, p.cartao),
-            'texto suave no cartao alto': (p.textoSuave, p.cartaoAlto),
-            'primaria no fundo': (p.primaria, p.fundo),
-            'primaria no cartao': (p.primaria, p.cartao),
-            'sobre a primaria': (p.sobrePrimaria, p.primaria),
-            'sobre o recipiente': (p.sobreRecipiente, p.recipiente),
-            'sobre o destaque': (p.sobreDestaque, p.destaque),
-            'erro no fundo': (p.erro, p.fundo),
-            'sobre o erro': (p.sobreErro, p.erro),
-            'entrada no fundo': (p.entrada, p.fundo),
-            'entrada no cartao': (p.entrada, p.cartao),
-            'saida no fundo': (p.saida, p.fundo),
-            'saida no cartao': (p.saida, p.cartao),
-          };
-          for (final MapEntry(key: par, value: (frente, fundo))
-              in pares.entries) {
-            expect(
-              contraste(frente, fundo),
-              greaterThanOrEqualTo(4.5),
-              reason: '$nome: $par',
-            );
-          }
-        });
+      test('$nome: o texto tem contraste para leitura (4,5 para 1)', () {
+        final pares = {
+          'texto no fundo': (p.texto, p.fundo),
+          'texto no cartao': (p.texto, p.cartao),
+          'texto no cartao alto': (p.texto, p.cartaoAlto),
+          'texto suave no fundo': (p.textoSuave, p.fundo),
+          'texto suave no cartao': (p.textoSuave, p.cartao),
+          'texto suave no cartao alto': (p.textoSuave, p.cartaoAlto),
+          'primaria no fundo': (p.primaria, p.fundo),
+          'primaria no cartao': (p.primaria, p.cartao),
+          'sobre a primaria': (p.sobrePrimaria, p.primaria),
+          'sobre o recipiente': (p.sobreRecipiente, p.recipiente),
+          'sobre o destaque': (p.sobreDestaque, p.destaque),
+          'erro no fundo': (p.erro, p.fundo),
+          'sobre o erro': (p.sobreErro, p.erro),
+          'entrada no fundo': (p.entrada, p.fundo),
+          'entrada no cartao': (p.entrada, p.cartao),
+          'saida no fundo': (p.saida, p.fundo),
+          'saida no cartao': (p.saida, p.cartao),
+        };
+        for (final MapEntry(key: par, value: (frente, fundo))
+            in pares.entries) {
+          expect(
+            contraste(frente, fundo),
+            greaterThanOrEqualTo(4.5),
+            reason: '$nome: $par',
+          );
+        }
+      });
 
-        test('$nome: contorno e marcas aparecem (3 para 1)', () {
-          expect(contraste(p.contorno, p.fundo), greaterThanOrEqualTo(3));
-          for (final simbolo in simbolosDeCor) {
-            expect(
-              contraste(corDoSimbolo(simbolo, brilho), p.fundo),
-              greaterThanOrEqualTo(3),
-              reason: '$nome: marca $simbolo',
-            );
-          }
-        });
+      test('$nome: contorno e marcas aparecem (3 para 1)', () {
+        expect(contraste(p.contorno, p.fundo), greaterThanOrEqualTo(3));
+        for (final simbolo in simbolosDeCor) {
+          expect(
+            contraste(corDoSimbolo(simbolo, brilho), p.fundo),
+            greaterThanOrEqualTo(3),
+            reason: '$nome: marca $simbolo',
+          );
+        }
+      });
 
-        test('$nome: o tema usa as cores da paleta', () {
-          final tema = temaDe(identidade, brilho);
-          expect(tema.colorScheme.primary, p.primaria);
-          expect(tema.colorScheme.surface, p.fundo);
-          expect(tema.brightness, brilho);
-          expect(tema.extension<Aparencia>()!.entrada, p.entrada);
-          expect(tema.extension<Aparencia>()!.saida, p.saida);
-        });
-      }
+      test('$nome: o tema usa as cores da paleta', () {
+        final tema = temaDe(brilho);
+        expect(tema.colorScheme.primary, p.primaria);
+        expect(tema.colorScheme.surface, p.fundo);
+        expect(tema.brightness, brilho);
+        expect(tema.extension<Aparencia>()!.entrada, p.entrada);
+        expect(tema.extension<Aparencia>()!.saida, p.saida);
+      });
     }
-
-    test('as duas identidades nao tem a mesma forma', () {
-      final folha = temaDe(.folha, .light).extension<Aparencia>()!;
-      final anil = temaDe(.anil, .light).extension<Aparencia>()!;
-      expect(folha.raio, greaterThan(anil.raio));
-      expect(folha.comContorno, isFalse);
-      expect(anil.comContorno, isTrue);
-    });
 
     test('simbolo desconhecido cai no padrao, sem quebrar', () {
       expect(
@@ -131,8 +121,6 @@ void main() {
       );
       expect(corDoSimbolo(null, .dark), corDoSimbolo('cinza', .dark));
       expect(iconeDoSimbolo('de_outra_versao'), iconeDoSimbolo('ponto'));
-      expect(Identidade.doNome('de_outra_versao'), Identidade.folha);
-      expect(Identidade.doNome('anil'), Identidade.anil);
     });
 
     test('toda categoria de comeco usa cor e icone que existem', () {

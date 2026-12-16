@@ -9,9 +9,10 @@ use fin_tipos::texto::{
     descricao, dobrar, nome, simbolo, DESCRICAO_MAXIMA, NOME_MAXIMO, SIMBOLO_MAXIMO,
 };
 use fin_tipos::{
-    Campos, CamposCategoria, CamposConta, CamposEspaco, CamposLancamento, CamposTransferencia,
-    Categoria, Conta, Data, Dinheiro, Espaco, Id, Instante, Invalido, Lancamento, Mudanca,
-    Natureza, Operacao, Registro, Relogio, TipoConta, TipoEspaco, Transferencia,
+    Campos, CamposCategoria, CamposConta, CamposEspaco, CamposLancamento, CamposPulo,
+    CamposRecorrencia, CamposTransferencia, Categoria, Ciclo, Competencia, Conta, Data, Dinheiro,
+    Espaco, Frequencia, Id, Instante, Invalido, Lancamento, Mes, Mudanca, Natureza, Operacao, Pulo,
+    Recorrencia, Registro, Regra, Relogio, TipoConta, TipoEspaco, Transferencia,
 };
 
 fn id(n: u8) -> Id {
@@ -193,6 +194,10 @@ fn conta_cria_com_saldo_zero_e_altera_so_o_que_veio() {
             arquivada: false,
             cor: None,
             icone: None,
+            dia_fechamento: None,
+            dia_vencimento: None,
+            limite: None,
+            conta_pagamento: None,
             criado_em: ANTES,
             alterado_em: ANTES,
             excluido: false,
@@ -406,6 +411,12 @@ fn lancamento_cria_sem_categoria_e_altera_so_o_que_veio() {
             valor: c(-8490),
             data: dia("2026-12-14"),
             descricao: String::new(),
+            fatura: None,
+            grupo: None,
+            parcela: None,
+            parcelas: None,
+            recorrencia: None,
+            competencia: None,
             criado_em: ANTES,
             alterado_em: ANTES,
             excluido: false,
@@ -1117,9 +1128,599 @@ fn cada_recusa_tem_o_seu_codigo() {
         (Invalido::ValorNaoPositivo, "transferencia.valor"),
         (Invalido::ForaDoLimite, "valor.fora_do_limite"),
         (Invalido::MesmaConta, "transferencia.mesma_conta"),
+        (Invalido::Ciclo, "cartao.ciclo"),
+        (Invalido::Recorrencia, "recorrencia.regra"),
+        (Invalido::Cartao, "cartao.campos"),
+        (Invalido::Parcela, "lancamento.parcela"),
+        (Invalido::Competencia, "lancamento.competencia"),
     ];
     for (recusa, codigo) in codigos {
         assert_eq!(recusa.codigo(), codigo);
         assert!(!recusa.to_string().is_empty());
     }
+}
+
+// ---------------------------------------------------------------- cartao, parcelas e contas fixas
+
+fn cartao() -> Conta {
+    CamposConta {
+        nome: Some("Cartao".to_string()),
+        tipo: Some(TipoConta::Cartao),
+        dia_fechamento: Some(Some(28)),
+        dia_vencimento: Some(Some(5)),
+        limite: Some(Some(c(500_000))),
+        conta_pagamento: Some(Some(id(9))),
+        ..Default::default()
+    }
+    .sobre(None, id(2), id(1), ANTES)
+    .expect("cartao")
+}
+
+#[test]
+fn cartao_tem_ciclo_limite_e_conta_que_paga() {
+    let conta = cartao();
+    assert_eq!(conta.conferir(), Ok(()));
+    assert_eq!(conta.ciclo(), Some(Ciclo::novo(28, 5).expect("ciclo")));
+    assert_eq!(
+        (
+            conta.dia_fechamento,
+            conta.dia_vencimento,
+            conta.limite,
+            conta.conta_pagamento
+        ),
+        (Some(28), Some(5), Some(c(500_000)), Some(id(9)))
+    );
+
+    // alterar sem os campos mantem; `Some(None)` apaga
+    let mesma = CamposConta {
+        nome: Some("Outro".to_string()),
+        ..Default::default()
+    }
+    .sobre(Some(&conta), id(7), id(7), DEPOIS)
+    .expect("alterar");
+    assert_eq!(mesma.ciclo(), conta.ciclo());
+    assert_eq!(mesma.limite, conta.limite);
+    assert_eq!(mesma.conta_pagamento, conta.conta_pagamento);
+    let sem = CamposConta {
+        dia_fechamento: Some(None),
+        dia_vencimento: Some(None),
+        limite: Some(None),
+        conta_pagamento: Some(None),
+        ..Default::default()
+    }
+    .sobre(Some(&conta), id(7), id(7), DEPOIS)
+    .expect("apagar");
+    assert_eq!(
+        (
+            sem.dia_fechamento,
+            sem.dia_vencimento,
+            sem.limite,
+            sem.conta_pagamento
+        ),
+        (None, None, None, None)
+    );
+    assert_eq!(sem.ciclo(), None);
+    assert_eq!(sem.conferir(), Ok(()));
+
+    // so' um dos dias nao forma ciclo
+    let so_um = Conta {
+        dia_vencimento: None,
+        ..conta.clone()
+    };
+    assert_eq!(so_um.conferir(), Err(Invalido::Ciclo));
+    assert_eq!(so_um.ciclo(), None);
+    let iguais = Conta {
+        dia_vencimento: Some(28),
+        ..conta.clone()
+    };
+    assert_eq!(iguais.conferir(), Err(Invalido::Ciclo));
+    assert_eq!(iguais.ciclo(), None);
+    assert_eq!(
+        Conta {
+            dia_fechamento: Some(32),
+            ..conta.clone()
+        }
+        .conferir(),
+        Err(Invalido::Ciclo)
+    );
+}
+
+#[test]
+fn campo_de_cartao_so_em_cartao() {
+    let conta = cartao();
+    let corrente = Conta {
+        tipo: TipoConta::Corrente,
+        dia_fechamento: None,
+        dia_vencimento: None,
+        limite: None,
+        conta_pagamento: None,
+        ..conta.clone()
+    };
+    assert_eq!(corrente.conferir(), Ok(()));
+    assert_eq!(
+        Conta {
+            tipo: TipoConta::Corrente,
+            ..conta.clone()
+        }
+        .ciclo(),
+        None
+    );
+    for ruim in [
+        Conta {
+            dia_fechamento: Some(28),
+            dia_vencimento: Some(5),
+            ..corrente.clone()
+        },
+        Conta {
+            dia_fechamento: Some(28),
+            ..corrente.clone()
+        },
+    ] {
+        assert_eq!(ruim.conferir(), Err(Invalido::Ciclo), "{ruim:?}");
+    }
+    for ruim in [
+        Conta {
+            limite: Some(c(100)),
+            ..corrente.clone()
+        },
+        Conta {
+            conta_pagamento: Some(id(9)),
+            ..corrente.clone()
+        },
+        Conta {
+            limite: Some(Dinheiro::ZERO),
+            ..conta.clone()
+        },
+        Conta {
+            limite: Some(c(-1)),
+            ..conta.clone()
+        },
+        Conta {
+            conta_pagamento: Some(conta.id),
+            ..conta.clone()
+        },
+    ] {
+        assert_eq!(ruim.conferir(), Err(Invalido::Cartao), "{ruim:?}");
+    }
+    assert_eq!(
+        Conta {
+            limite: Some(c(100_000_000_000_000)),
+            ..conta.clone()
+        }
+        .conferir(),
+        Err(Invalido::ForaDoLimite)
+    );
+    assert_eq!(
+        Conta {
+            limite: Some(c(1)),
+            ..conta
+        }
+        .conferir(),
+        Ok(())
+    );
+}
+
+#[test]
+fn parcela_grupo_e_competencia_vem_juntos() {
+    let base = campos_do_lancamento()
+        .sobre(None, id(5), id(1), ANTES)
+        .expect("lancamento");
+    assert_eq!(base.conferir(), Ok(()));
+    let parcela = |grupo: Option<Id>, parcela: Option<u16>, parcelas: Option<u16>| Lancamento {
+        grupo,
+        parcela,
+        parcelas,
+        ..base.clone()
+    };
+    for (p, n) in [(1, 2), (2, 2), (1, 120), (120, 120), (37, 60)] {
+        assert_eq!(
+            parcela(Some(id(5)), Some(p), Some(n)).conferir(),
+            Ok(()),
+            "{p}/{n}"
+        );
+    }
+    for (g, p, n) in [
+        (None, Some(1), Some(2)),
+        (Some(id(5)), None, Some(2)),
+        (Some(id(5)), Some(1), None),
+        (Some(id(5)), None, None),
+        (None, Some(1), None),
+        (None, None, Some(2)),
+        (Some(id(5)), Some(0), Some(2)),
+        (Some(id(5)), Some(3), Some(2)),
+        (Some(id(5)), Some(1), Some(1)),
+        (Some(id(5)), Some(1), Some(121)),
+    ] {
+        assert_eq!(
+            parcela(g, p, n).conferir(),
+            Err(Invalido::Parcela),
+            "{g:?} {p:?} {n:?}"
+        );
+    }
+    let competencia = Competencia::Mes(Mes::novo(2026, 12).expect("mes"));
+    let fixa = |recorrencia: Option<Id>, competencia: Option<Competencia>| Lancamento {
+        recorrencia,
+        competencia,
+        ..base.clone()
+    };
+    assert_eq!(fixa(Some(id(6)), Some(competencia)).conferir(), Ok(()));
+    assert_eq!(
+        fixa(Some(id(6)), None).conferir(),
+        Err(Invalido::Competencia)
+    );
+    assert_eq!(
+        fixa(None, Some(competencia)).conferir(),
+        Err(Invalido::Competencia)
+    );
+    // o valor continua sendo conferido antes
+    assert_eq!(
+        Lancamento {
+            valor: Dinheiro::ZERO,
+            ..parcela(Some(id(5)), Some(1), Some(2))
+        }
+        .conferir(),
+        Err(Invalido::ValorZero)
+    );
+}
+
+#[test]
+fn lancamento_guarda_fatura_parcela_e_competencia() {
+    let mes = Mes::novo(2027, 1).expect("mes");
+    let competencia = Competencia::Mes(mes);
+    let campos = CamposLancamento {
+        fatura: Some(Some(mes)),
+        grupo: Some(id(5)),
+        parcela: Some(1),
+        parcelas: Some(3),
+        recorrencia: Some(id(6)),
+        competencia: Some(competencia),
+        ..campos_do_lancamento()
+    };
+    let criado = campos.sobre(None, id(5), id(1), ANTES).expect("criar");
+    assert_eq!(
+        (
+            criado.fatura,
+            criado.grupo,
+            criado.parcela,
+            criado.parcelas,
+            criado.recorrencia,
+            criado.competencia
+        ),
+        (
+            Some(mes),
+            Some(id(5)),
+            Some(1),
+            Some(3),
+            Some(id(6)),
+            Some(competencia)
+        )
+    );
+    // alterar a descricao mantem tudo
+    let mantido = CamposLancamento {
+        descricao: Some("outra".to_string()),
+        ..Default::default()
+    }
+    .sobre(Some(&criado), id(8), id(8), DEPOIS)
+    .expect("alterar");
+    assert_eq!(
+        Lancamento {
+            descricao: criado.descricao.clone(),
+            alterado_em: ANTES,
+            ..mantido
+        },
+        criado
+    );
+    // a fatura pode ser trocada e tirada
+    let outra = Mes::novo(2027, 2).expect("mes");
+    let trocada = CamposLancamento {
+        fatura: Some(Some(outra)),
+        ..Default::default()
+    }
+    .sobre(Some(&criado), id(8), id(8), DEPOIS)
+    .expect("trocar");
+    assert_eq!(trocada.fatura, Some(outra));
+    let tirada = CamposLancamento {
+        fatura: Some(None),
+        ..Default::default()
+    }
+    .sobre(Some(&criado), id(8), id(8), DEPOIS)
+    .expect("tirar");
+    assert_eq!(tirada.fatura, None);
+    // na operacao vai so' o que veio, com a fatura e a competencia em texto
+    let json = serde_json::to_value(Mudanca::Lancamento(campos.clone())).expect("json");
+    assert_eq!(json["campos"]["fatura"], "2027-01");
+    assert_eq!(json["campos"]["competencia"], "2027-01");
+    assert_eq!(json["campos"]["parcela"], 1);
+    let volta: Mudanca = serde_json::from_value(json).expect("volta");
+    assert_eq!(volta, Mudanca::Lancamento(campos));
+    let vazia: CamposLancamento =
+        serde_json::from_str(r#"{"fatura": null}"#).expect("fatura vazia");
+    assert_eq!(vazia.fatura, Some(None));
+}
+
+fn campos_da_recorrencia() -> CamposRecorrencia {
+    CamposRecorrencia {
+        conta: Some(id(2)),
+        valor: Some(c(-150_000)),
+        frequencia: Some(Frequencia::Mensal),
+        inicio: Some(dia("2026-12-05")),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn recorrencia_cria_com_intervalo_1_e_altera_so_o_que_veio() {
+    let criada = campos_da_recorrencia()
+        .sobre(None, id(6), id(1), ANTES)
+        .expect("criar");
+    assert!(!criada.excluido());
+    assert!(CamposRecorrencia::so_a_marca(true)
+        .sobre(Some(&criada), id(9), id(9), DEPOIS)
+        .expect("excluir")
+        .excluido());
+    assert_eq!(
+        criada,
+        Recorrencia {
+            id: id(6),
+            espaco: id(1),
+            conta: id(2),
+            categoria: None,
+            valor: c(-150_000),
+            descricao: String::new(),
+            frequencia: Frequencia::Mensal,
+            intervalo: 1,
+            dia: None,
+            inicio: dia("2026-12-05"),
+            fim: None,
+            criado_em: ANTES,
+            alterado_em: ANTES,
+            excluido: false,
+        }
+    );
+    assert_eq!(
+        (criada.id(), criada.espaco(), criada.excluido()),
+        (id(6), id(1), false)
+    );
+    assert_eq!(criada.conferir(), Ok(()));
+    assert_eq!(
+        criada.regra(),
+        Regra {
+            frequencia: Frequencia::Mensal,
+            intervalo: 1,
+            dia: None,
+            inicio: dia("2026-12-05"),
+            fim: None,
+        }
+    );
+    for incompleto in [
+        CamposRecorrencia {
+            conta: None,
+            ..campos_da_recorrencia()
+        },
+        CamposRecorrencia {
+            valor: None,
+            ..campos_da_recorrencia()
+        },
+        CamposRecorrencia {
+            frequencia: None,
+            ..campos_da_recorrencia()
+        },
+        CamposRecorrencia {
+            inicio: None,
+            ..campos_da_recorrencia()
+        },
+    ] {
+        assert_eq!(
+            incompleto.sobre(None, id(6), id(1), ANTES),
+            Err(Invalido::Incompleto)
+        );
+    }
+
+    let mudanca = CamposRecorrencia {
+        categoria: Some(Some(id(3))),
+        descricao: Some("Aluguel".to_string()),
+        intervalo: Some(2),
+        dia: Some(Some(10)),
+        fim: Some(Some(dia("2027-12-31"))),
+        ..Default::default()
+    };
+    let alterada = mudanca
+        .sobre(Some(&criada), id(9), id(9), DEPOIS)
+        .expect("alterar");
+    assert_eq!(
+        alterada,
+        Recorrencia {
+            categoria: Some(id(3)),
+            descricao: "Aluguel".to_string(),
+            intervalo: 2,
+            dia: Some(10),
+            fim: Some(dia("2027-12-31")),
+            alterado_em: DEPOIS,
+            ..criada.clone()
+        }
+    );
+    let de_volta = CamposRecorrencia {
+        categoria: Some(None),
+        dia: Some(None),
+        fim: Some(None),
+        valor: Some(c(2000)),
+        frequencia: Some(Frequencia::Anual),
+        inicio: Some(dia("2027-01-01")),
+        conta: Some(id(4)),
+        ..Default::default()
+    }
+    .sobre(Some(&alterada), id(9), id(9), DEPOIS)
+    .expect("voltar");
+    assert_eq!(
+        (
+            de_volta.categoria,
+            de_volta.dia,
+            de_volta.fim,
+            de_volta.intervalo
+        ),
+        (None, None, None, 2)
+    );
+    assert_eq!(
+        (
+            de_volta.valor,
+            de_volta.frequencia,
+            de_volta.inicio,
+            de_volta.conta
+        ),
+        (c(2000), Frequencia::Anual, dia("2027-01-01"), id(4))
+    );
+    assert_eq!(de_volta.descricao, "Aluguel");
+}
+
+#[test]
+fn recorrencia_recusa_valor_e_regra_ruins() {
+    let criada = campos_da_recorrencia()
+        .sobre(None, id(6), id(1), ANTES)
+        .expect("criar");
+    assert_eq!(
+        Recorrencia {
+            valor: Dinheiro::ZERO,
+            ..criada.clone()
+        }
+        .conferir(),
+        Err(Invalido::ValorZero)
+    );
+    assert_eq!(
+        Recorrencia {
+            valor: c(100_000_000_000_000),
+            ..criada.clone()
+        }
+        .conferir(),
+        Err(Invalido::ForaDoLimite)
+    );
+    assert_eq!(
+        Recorrencia {
+            intervalo: 0,
+            ..criada.clone()
+        }
+        .conferir(),
+        Err(Invalido::Recorrencia)
+    );
+    assert_eq!(
+        Recorrencia {
+            fim: Some(dia("2026-12-04")),
+            ..criada
+        }
+        .conferir(),
+        Err(Invalido::Recorrencia)
+    );
+    assert_eq!(
+        CamposRecorrencia {
+            descricao: Some("  aluguel  ".to_string()),
+            ..Default::default()
+        }
+        .normalizar()
+        .map(|c| c.descricao),
+        Ok(Some("aluguel".to_string()))
+    );
+    assert_eq!(
+        CamposRecorrencia {
+            descricao: Some("a\u{7}".to_string()),
+            ..Default::default()
+        }
+        .normalizar(),
+        Err(Invalido::Texto)
+    );
+}
+
+#[test]
+fn pulo_guarda_a_competencia() {
+    let competencia = Competencia::Mes(Mes::novo(2027, 1).expect("mes"));
+    let campos = CamposPulo {
+        recorrencia: Some(id(6)),
+        competencia: Some(competencia),
+        ..Default::default()
+    };
+    let pulo = campos.sobre(None, id(7), id(1), ANTES).expect("criar");
+    assert_eq!(
+        pulo,
+        Pulo {
+            id: id(7),
+            espaco: id(1),
+            recorrencia: id(6),
+            competencia,
+            criado_em: ANTES,
+            alterado_em: ANTES,
+            excluido: false,
+        }
+    );
+    assert_eq!(
+        (pulo.id(), pulo.espaco(), pulo.excluido(), pulo.conferir()),
+        (id(7), id(1), false, Ok(()))
+    );
+    assert_eq!(campos.clone().normalizar(), Ok(campos.clone()));
+    for incompleto in [
+        CamposPulo {
+            recorrencia: None,
+            ..campos.clone()
+        },
+        CamposPulo {
+            competencia: None,
+            ..campos.clone()
+        },
+    ] {
+        assert_eq!(
+            incompleto.sobre(None, id(7), id(1), ANTES),
+            Err(Invalido::Incompleto)
+        );
+    }
+    let desfeito = CamposPulo::so_a_marca(true)
+        .sobre(Some(&pulo), id(9), id(9), DEPOIS)
+        .expect("excluir");
+    assert_eq!(
+        desfeito,
+        Pulo {
+            excluido: true,
+            alterado_em: DEPOIS,
+            ..pulo.clone()
+        }
+    );
+    assert!(desfeito.excluido());
+}
+
+#[test]
+fn marca_e_mudanca_da_conta_fixa_e_do_pulo() {
+    assert_eq!(
+        CamposRecorrencia::so_a_marca(true),
+        CamposRecorrencia {
+            excluido: Some(true),
+            ..Default::default()
+        }
+    );
+    assert_eq!(
+        CamposPulo::so_a_marca(false),
+        CamposPulo {
+            excluido: Some(false),
+            ..Default::default()
+        }
+    );
+    assert_eq!(CamposRecorrencia::so_a_marca(true).marca(), Some(true));
+    assert_eq!(CamposPulo::so_a_marca(false).marca(), Some(false));
+    assert_eq!(campos_da_recorrencia().marca(), None);
+    assert_eq!(CamposPulo::default().marca(), None);
+    let json = serde_json::to_value(campos_da_recorrencia().mudanca()).expect("json");
+    assert_eq!(json["entidade"], "recorrencia");
+    assert_eq!(json["campos"]["frequencia"], "mensal");
+    assert_eq!(json["campos"]["inicio"], "2026-12-05");
+    assert_eq!(
+        serde_json::from_value::<Mudanca>(json).expect("volta"),
+        Mudanca::Recorrencia(campos_da_recorrencia())
+    );
+    let pulo = CamposPulo {
+        recorrencia: Some(id(6)),
+        competencia: Some(Competencia::Ano(2027)),
+        ..Default::default()
+    };
+    let json = serde_json::to_value(pulo.clone().mudanca()).expect("json");
+    assert_eq!(json["entidade"], "pulo");
+    assert_eq!(json["campos"]["competencia"], "2027");
+    assert_eq!(
+        serde_json::from_value::<Mudanca>(json).expect("volta"),
+        Mudanca::Pulo(pulo)
+    );
 }

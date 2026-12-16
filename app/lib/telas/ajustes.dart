@@ -7,8 +7,9 @@ import 'package:material_ui/material_ui.dart';
 import '../nucleo.dart';
 import '../pecas.dart';
 import '../sessao.dart';
-import '../tema.dart';
 import '../textos.dart';
+import '../uma_vez.dart';
+import 'categorias.dart';
 import 'frase.dart';
 import 'segredo.dart';
 import 'tela_autoteste.dart';
@@ -19,13 +20,19 @@ class TelaAjustes extends StatelessWidget {
 
   final Sessao sessao;
 
+  /// As acoes em curso desta tela (que nao guarda estado), por nome: o segundo toque nao repete a primeira. Entrar
+  /// nos dados de exemplo e sair deles mudam a fase: a mesma chave, uma de cada vez.
+  static final _acoes = Trava();
+
   Future<void> _tentar(
     BuildContext context,
+    String chave,
     Future<void> Function() acao,
   ) async {
     try {
-      await acao();
-    } on Object catch (erro) {
+      await _acoes.umaVez(chave, acao);
+    } on Object catch (erro, pilha) {
+      relatarSeNaoFalha(erro, pilha);
       if (context.mounted) mostrarFalha(context, erro);
     }
   }
@@ -68,26 +75,25 @@ class TelaAjustes extends StatelessWidget {
               onSelectionChanged: (e) => preferencias.escolherModo(e.first),
             ),
           ),
-          const SizedBox(height: 12),
-          Padding(
-            padding: const .symmetric(horizontal: 20),
-            child: Row(
-              children: [
-                for (final identidade in Identidade.values)
-                  Expanded(
-                    child: Padding(
-                      padding: .only(
-                        right: identidade == Identidade.values.last ? 0 : 12,
-                      ),
-                      child: _Amostra(
-                        identidade: identidade,
-                        escolhida: preferencias.identidade == identidade,
-                        aoEscolher: () =>
-                            preferencias.escolherIdentidade(identidade),
-                      ),
-                    ),
+          titulo('Organizar'),
+          ListTile(
+            key: const Key('abrir_categorias'),
+            contentPadding: const .symmetric(horizontal: 20),
+            leading: const Icon(Icons.label_outline),
+            title: const Text('Categorias'),
+            subtitle: const Text('Para onde o dinheiro vai e de onde vem.'),
+            onTap: () => _abrir(
+              context,
+              Scaffold(
+                appBar: AppBar(),
+                // a rota nao e' reconstruida pela casca: escuta a sessao para ver a categoria nova
+                body: SafeArea(
+                  child: ListenableBuilder(
+                    listenable: sessao,
+                    builder: (_, _) => TelaCategorias(sessao: sessao),
                   ),
-              ],
+                ),
+              ),
             ),
           ),
           titulo('Privacidade'),
@@ -110,6 +116,7 @@ class TelaAjustes extends StatelessWidget {
                 value: preferencias.biometria,
                 onChanged: (ligar) => _tentar(
                   context,
+                  'biometria',
                   ligar ? sessao.ligarBiometria : sessao.desligarBiometria,
                 ),
               ),
@@ -133,7 +140,7 @@ class TelaAjustes extends StatelessWidget {
               contentPadding: const .symmetric(horizontal: 20),
               leading: const Icon(Icons.lock_outline),
               title: const Text('Bloquear agora'),
-              onTap: () => _tentar(context, sessao.bloquear),
+              onTap: () => _tentar(context, 'fase', sessao.bloquear),
             ),
           ],
           titulo('Dados de exemplo'),
@@ -144,7 +151,7 @@ class TelaAjustes extends StatelessWidget {
               leading: const Icon(Icons.logout),
               title: const Text('Sair dos dados de exemplo'),
               subtitle: const Text('O que foi feito aqui é apagado.'),
-              onTap: () => _tentar(context, sessao.bloquear),
+              onTap: () => _tentar(context, 'fase', sessao.bloquear),
             )
           else
             ListTile(
@@ -155,7 +162,8 @@ class TelaAjustes extends StatelessWidget {
               subtitle: Text(
                 'Fecha os seus dados e abre uma casa inventada. Para voltar, o $segredo.',
               ),
-              onTap: () => _tentar(context, sessao.entrarNaDemonstracao),
+              onTap: () =>
+                  _tentar(context, 'fase', sessao.entrarNaDemonstracao),
             ),
           titulo('Sobre'),
           ListTile(
@@ -190,75 +198,6 @@ class TelaAjustes extends StatelessWidget {
   }
 }
 
-/// Uma amostra da identidade, com as cores dela no brilho em uso.
-class _Amostra extends StatelessWidget {
-  const _Amostra({
-    required this.identidade,
-    required this.escolhida,
-    required this.aoEscolher,
-  });
-
-  final Identidade identidade;
-  final bool escolhida;
-  final VoidCallback aoEscolher;
-
-  @override
-  Widget build(BuildContext context) {
-    final tema = Theme.of(context);
-    final p = paletaDe(identidade, tema.brightness);
-    final raio = identidade == .folha ? 20.0 : 10.0;
-    return Semantics(
-      button: true,
-      selected: escolhida,
-      label: 'Identidade ${identidade.nome}',
-      child: InkWell(
-        key: Key('identidade_${identidade.name}'),
-        borderRadius: .circular(raio),
-        onTap: aoEscolher,
-        child: Container(
-          padding: const .all(14),
-          decoration: BoxDecoration(
-            color: p.fundo,
-            borderRadius: .circular(raio),
-            border: Border.all(
-              color: escolhida ? tema.colorScheme.primary : p.contornoSuave,
-              width: escolhida ? 3 : 1,
-            ),
-          ),
-          child: Column(
-            crossAxisAlignment: .start,
-            children: [
-              Row(
-                children: [
-                  for (final cor in [p.primaria, p.destaque, p.recipiente])
-                    Container(
-                      width: 22,
-                      height: 22,
-                      margin: const .only(right: 6),
-                      decoration: BoxDecoration(
-                        color: cor,
-                        borderRadius: .circular(raio / 3),
-                      ),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Text(
-                identidade.nome,
-                style: tema.textTheme.titleMedium?.copyWith(color: p.texto),
-              ),
-              Text(
-                identidade == .folha ? 'Verde e papel' : 'Anil e coral',
-                style: tema.textTheme.bodySmall?.copyWith(color: p.textoSuave),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 /// Pede o segredo atual num campo so'. Serve a troca de segredo e a frase nova.
 class _PedirSegredo extends StatefulWidget {
   const _PedirSegredo({
@@ -277,9 +216,8 @@ class _PedirSegredo extends StatefulWidget {
   State<_PedirSegredo> createState() => _EstadoDePedirSegredo();
 }
 
-class _EstadoDePedirSegredo extends State<_PedirSegredo> {
+class _EstadoDePedirSegredo extends State<_PedirSegredo> with UmaDeCadaVez {
   final _campo = TextEditingController();
-  bool _ocupado = false;
   String? _erro;
 
   @override
@@ -290,22 +228,17 @@ class _EstadoDePedirSegredo extends State<_PedirSegredo> {
   }
 
   Future<void> _confirmar() async {
-    if (_ocupado || _campo.text.isEmpty) return;
-    setState(() {
-      _ocupado = true;
-      _erro = null;
-    });
-    try {
-      await widget.aoConfirmar(_campo.text);
-    } on Object catch (erro) {
-      if (!mounted) return;
-      setState(() {
+    if (_campo.text.isEmpty) return;
+    await umaVez(
+      () async {
+        setState(() => _erro = null);
+        await widget.aoConfirmar(_campo.text);
+      },
+      aoFalhar: (erro) => setState(() {
         _erro = textoDaFalha(erro);
         _campo.clear();
-      });
-    } finally {
-      if (mounted) setState(() => _ocupado = false);
-    }
+      }),
+    );
   }
 
   @override
@@ -334,7 +267,7 @@ class _EstadoDePedirSegredo extends State<_PedirSegredo> {
             controller: _campo,
             obscureText: true,
             autofocus: true,
-            enabled: !_ocupado,
+            enabled: !ocupado,
             autocorrect: false,
             enableSuggestions: false,
             keyboardType: pin ? TextInputType.number : TextInputType.text,
@@ -349,8 +282,8 @@ class _EstadoDePedirSegredo extends State<_PedirSegredo> {
           const SizedBox(height: 20),
           FilledButton(
             key: const Key('confirmar_segredo'),
-            onPressed: _ocupado ? null : _confirmar,
-            child: _ocupado
+            onPressed: ocupado ? null : _confirmar,
+            child: ocupado
                 ? const SizedBox(
                     width: 20,
                     height: 20,
@@ -381,6 +314,7 @@ class _EstadoDeTrocarSegredo extends State<_TrocarSegredo> {
 
   Future<void> _trocar(String novo, TipoDeSegredo tipo) async {
     try {
+      // uma vez: EscolherSegredo._entregar
       await _sessao.trocarSegredo(_atual!, novo, tipo);
     } on Falha catch (falha) {
       // o atual estava errado: volta para ele, com o aviso do nucleo
@@ -453,6 +387,7 @@ class _EstadoDeNovaFrase extends State<TelaNovaFrase> {
                 tipo: sessao.guarda?.tipo ?? .pin,
                 explicacao: 'A frase nova substitui a antiga na hora: tenha papel e caneta por perto.',
                 aoConfirmar: (segredo) async {
+                  // uma vez: _PedirSegredo._confirmar
                   final nova = await sessao.novaFrase(segredo);
                   if (mounted) setState(() => _frase = nova);
                 },

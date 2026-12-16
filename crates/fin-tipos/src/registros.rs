@@ -8,7 +8,10 @@
 //! mudanca grava, o resto fica como estava. Criar e' uma mudanca sobre nada, e por isso pede os campos
 //! obrigatorios. Excluir e' marcar o registro como excluido; nada e' apagado, e desfazer e' tirar a marca.
 
-use crate::{texto, Data, Dinheiro, Id, Instante, Invalido, Mudanca};
+use crate::{
+    texto, Ciclo, Competencia, Data, Dinheiro, Frequencia, Id, Instante, Invalido, Mes, Mudanca,
+    Regra,
+};
 use serde::{Deserialize, Deserializer, Serialize};
 
 /// Declara uma lista fechada de opcoes com o texto de cada uma (o mesmo no banco e na operacao gravada).
@@ -294,12 +297,31 @@ pub struct Conta {
     pub cor: Option<String>,
     /// O simbolo do icone que o aplicativo mostra; `None` enquanto ninguem escolheu.
     pub icone: Option<String>,
+    /// Cartao: o dia (1 a 31) em que a fatura fecha; `None` enquanto ninguem informou.
+    pub dia_fechamento: Option<u8>,
+    /// Cartao: o dia (1 a 31) em que a fatura vence; `None` enquanto ninguem informou.
+    pub dia_vencimento: Option<u8>,
+    /// Cartao: o limite de credito; `None` quando nao foi informado.
+    pub limite: Option<Dinheiro>,
+    /// Cartao: a conta que costuma pagar a fatura.
+    pub conta_pagamento: Option<Id>,
     /// Quando foi criada.
     pub criado_em: Instante,
     /// Quando mudou pela ultima vez.
     pub alterado_em: Instante,
     /// Esta' marcada como excluida.
     pub excluido: bool,
+}
+
+impl Conta {
+    /// O ciclo da fatura, se a conta for cartao com os dois dias informados.
+    #[must_use]
+    pub fn ciclo(&self) -> Option<Ciclo> {
+        if self.tipo != TipoConta::Cartao {
+            return None;
+        }
+        Ciclo::novo(self.dia_fechamento?, self.dia_vencimento?).ok()
+    }
 }
 
 /// Os campos de uma mudanca de [`Conta`]. Para criar: `nome` e `tipo`; o saldo inicial nasce em zero.
@@ -324,6 +346,18 @@ pub struct CamposConta {
     /// O simbolo do icone: `Some(None)` tira o icone escolhido.
     #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "presente")]
     pub icone: Option<Option<String>>,
+    /// Cartao: o dia do fechamento; `Some(None)` apaga.
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "presente")]
+    pub dia_fechamento: Option<Option<u8>>,
+    /// Cartao: o dia do vencimento; `Some(None)` apaga.
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "presente")]
+    pub dia_vencimento: Option<Option<u8>>,
+    /// Cartao: o limite; `Some(None)` apaga.
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "presente")]
+    pub limite: Option<Option<Dinheiro>>,
+    /// Cartao: a conta que paga a fatura; `Some(None)` apaga.
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "presente")]
+    pub conta_pagamento: Option<Option<Id>>,
     /// A marca de exclusao.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub excluido: Option<bool>,
@@ -344,8 +378,31 @@ impl Registro for Conta {
         self.excluido
     }
 
+    /// Os dias do fechamento e do vencimento vem juntos e formam um [`Ciclo`]; dias, limite e conta de pagamento
+    /// so' existem em cartao; o limite e' positivo e o cartao nao paga a si mesmo.
     fn conferir(&self) -> Result<(), Invalido> {
-        dentro_do_limite(self.saldo_inicial)
+        dentro_do_limite(self.saldo_inicial)?;
+        let cartao = self.tipo == TipoConta::Cartao;
+        match (self.dia_fechamento, self.dia_vencimento) {
+            (None, None) => {}
+            (Some(fechamento), Some(vencimento)) if cartao => {
+                Ciclo::novo(fechamento, vencimento)?;
+            }
+            _ => return Err(Invalido::Ciclo),
+        }
+        if let Some(limite) = self.limite {
+            if !cartao || limite <= Dinheiro::ZERO {
+                return Err(Invalido::Cartao);
+            }
+            dentro_do_limite(limite)?;
+        }
+        if self
+            .conta_pagamento
+            .is_some_and(|paga| !cartao || paga == self.id)
+        {
+            return Err(Invalido::Cartao);
+        }
+        Ok(())
     }
 }
 
@@ -381,6 +438,13 @@ impl Campos for CamposConta {
                 .unwrap_or(false),
             cor: manter_opcional(&self.cor, atual.map(|a| &a.cor)),
             icone: manter_opcional(&self.icone, atual.map(|a| &a.icone)),
+            dia_fechamento: manter_opcional(&self.dia_fechamento, atual.map(|a| &a.dia_fechamento)),
+            dia_vencimento: manter_opcional(&self.dia_vencimento, atual.map(|a| &a.dia_vencimento)),
+            limite: manter_opcional(&self.limite, atual.map(|a| &a.limite)),
+            conta_pagamento: manter_opcional(
+                &self.conta_pagamento,
+                atual.map(|a| &a.conta_pagamento),
+            ),
             criado_em: atual.map_or(quando, |a| a.criado_em),
             alterado_em: quando,
             excluido: self.excluido.or(atual.map(|a| a.excluido)).unwrap_or(false),
@@ -549,12 +613,29 @@ pub struct Lancamento {
     pub data: Data,
     /// O que quem usa escreveu sobre ele.
     pub descricao: String,
+    /// Em cartao: a fatura (o mes do vencimento) em que ele entra.
+    pub fatura: Option<Mes>,
+    /// Numa compra parcelada: o identificador que as parcelas da mesma compra dividem.
+    pub grupo: Option<Id>,
+    /// Numa compra parcelada: qual parcela e' esta, a partir de 1.
+    pub parcela: Option<u16>,
+    /// Numa compra parcelada: quantas parcelas a compra tem.
+    pub parcelas: Option<u16>,
+    /// Quando confirma uma conta fixa: a conta fixa.
+    pub recorrencia: Option<Id>,
+    /// Quando confirma uma conta fixa: a competencia que ele confirma.
+    pub competencia: Option<Competencia>,
     /// Quando foi criado.
     pub criado_em: Instante,
     /// Quando mudou pela ultima vez.
     pub alterado_em: Instante,
     /// Esta' marcado como excluido.
     pub excluido: bool,
+}
+
+impl Lancamento {
+    /// O maior numero de parcelas de uma compra.
+    pub const PARCELAS_MAXIMAS: u16 = 120;
 }
 
 /// Os campos de uma mudanca de [`Lancamento`]. Para criar: `conta`, `valor` e `data`.
@@ -576,6 +657,24 @@ pub struct CamposLancamento {
     /// A descricao.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub descricao: Option<String>,
+    /// A fatura do cartao: `Some(None)` tira o lancamento de fatura.
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "presente")]
+    pub fatura: Option<Option<Mes>>,
+    /// O grupo da compra parcelada (gravado na criacao).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub grupo: Option<Id>,
+    /// Qual parcela e' (gravado na criacao).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parcela: Option<u16>,
+    /// Quantas parcelas a compra tem (gravado na criacao).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parcelas: Option<u16>,
+    /// A conta fixa que ele confirma (gravado na criacao).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recorrencia: Option<Id>,
+    /// A competencia que ele confirma (gravado na criacao).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub competencia: Option<Competencia>,
     /// A marca de exclusao.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub excluido: Option<bool>,
@@ -596,11 +695,25 @@ impl Registro for Lancamento {
         self.excluido
     }
 
+    /// Alem do valor: parcela, quantas e grupo vem juntos, com 1 <= parcela <= parcelas, de 2 a
+    /// [`Lancamento::PARCELAS_MAXIMAS`]; conta fixa e competencia vem juntas.
     fn conferir(&self) -> Result<(), Invalido> {
         if self.valor == Dinheiro::ZERO {
             return Err(Invalido::ValorZero);
         }
-        dentro_do_limite(self.valor)
+        dentro_do_limite(self.valor)?;
+        match (self.grupo, self.parcela, self.parcelas) {
+            (None, None, None) => {}
+            (Some(_), Some(parcela), Some(parcelas))
+                if (1..=parcelas).contains(&parcela)
+                    && (2..=Self::PARCELAS_MAXIMAS).contains(&parcelas) => {}
+            _ => return Err(Invalido::Parcela),
+        }
+        if self.recorrencia.is_some() == self.competencia.is_some() {
+            Ok(())
+        } else {
+            Err(Invalido::Competencia)
+        }
     }
 }
 
@@ -634,6 +747,12 @@ impl Campos for CamposLancamento {
                 .clone()
                 .or_else(|| atual.map(|a| a.descricao.clone()))
                 .unwrap_or_default(),
+            fatura: manter_opcional(&self.fatura, atual.map(|a| &a.fatura)),
+            grupo: self.grupo.or(atual.and_then(|a| a.grupo)),
+            parcela: self.parcela.or(atual.and_then(|a| a.parcela)),
+            parcelas: self.parcelas.or(atual.and_then(|a| a.parcelas)),
+            recorrencia: self.recorrencia.or(atual.and_then(|a| a.recorrencia)),
+            competencia: self.competencia.or(atual.and_then(|a| a.competencia)),
             criado_em: atual.map_or(quando, |a| a.criado_em),
             alterado_em: quando,
             excluido: self.excluido.or(atual.map(|a| a.excluido)).unwrap_or(false),
@@ -779,5 +898,267 @@ impl Campos for CamposTransferencia {
 
     fn mudanca(self) -> Mudanca {
         Mudanca::Transferencia(self)
+    }
+}
+
+// ---------------------------------------------------------------- recorrencia
+
+/// Uma conta fixa: o que se repete (aluguel, salario, assinatura). Nao e' dinheiro que entrou ou saiu: cada
+/// ocorrencia aparece como prevista e vira [`Lancamento`] so' quando quem usa confirma.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Recorrencia {
+    /// O identificador.
+    pub id: Id,
+    /// O espaco a que pertence.
+    pub espaco: Id,
+    /// A conta em que o dinheiro entra ou de que sai.
+    pub conta: Id,
+    /// A categoria; `None` enquanto ninguem escolheu.
+    pub categoria: Option<Id>,
+    /// O valor de cada ocorrencia: negativo e' saida, positivo e' entrada.
+    pub valor: Dinheiro,
+    /// O que quem usa escreveu sobre ela.
+    pub descricao: String,
+    /// De quanto em quanto tempo.
+    pub frequencia: Frequencia,
+    /// A cada quantos periodos.
+    pub intervalo: u8,
+    /// O dia do mes (mensal e anual); `None` usa o dia do inicio.
+    pub dia: Option<u8>,
+    /// A partir de quando.
+    pub inicio: Data,
+    /// Ate' quando; `None` e' sem fim.
+    pub fim: Option<Data>,
+    /// Quando foi criada.
+    pub criado_em: Instante,
+    /// Quando mudou pela ultima vez.
+    pub alterado_em: Instante,
+    /// Esta' marcada como excluida.
+    pub excluido: bool,
+}
+
+impl Recorrencia {
+    /// A regra de repeticao.
+    #[must_use]
+    pub const fn regra(&self) -> Regra {
+        Regra {
+            frequencia: self.frequencia,
+            intervalo: self.intervalo,
+            dia: self.dia,
+            inicio: self.inicio,
+            fim: self.fim,
+        }
+    }
+}
+
+/// Os campos de uma mudanca de [`Recorrencia`]. Para criar: `conta`, `valor`, `frequencia` e `inicio`; o intervalo
+/// nasce em 1.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CamposRecorrencia {
+    /// A conta.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub conta: Option<Id>,
+    /// A categoria: `Some(None)` deixa sem categoria.
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "presente")]
+    pub categoria: Option<Option<Id>>,
+    /// O valor de cada ocorrencia.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub valor: Option<Dinheiro>,
+    /// A descricao.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub descricao: Option<String>,
+    /// De quanto em quanto tempo.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub frequencia: Option<Frequencia>,
+    /// A cada quantos periodos.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub intervalo: Option<u8>,
+    /// O dia do mes: `Some(None)` volta para o dia do inicio.
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "presente")]
+    pub dia: Option<Option<u8>>,
+    /// A partir de quando.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub inicio: Option<Data>,
+    /// Ate' quando: `Some(None)` tira o fim.
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "presente")]
+    pub fim: Option<Option<Data>>,
+    /// A marca de exclusao.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub excluido: Option<bool>,
+}
+
+impl Registro for Recorrencia {
+    type Campos = CamposRecorrencia;
+
+    fn id(&self) -> Id {
+        self.id
+    }
+
+    fn espaco(&self) -> Id {
+        self.espaco
+    }
+
+    fn excluido(&self) -> bool {
+        self.excluido
+    }
+
+    fn conferir(&self) -> Result<(), Invalido> {
+        if self.valor == Dinheiro::ZERO {
+            return Err(Invalido::ValorZero);
+        }
+        dentro_do_limite(self.valor)?;
+        self.regra().conferir()
+    }
+}
+
+impl Campos for CamposRecorrencia {
+    type Registro = Recorrencia;
+
+    fn normalizar(mut self) -> Result<Self, Invalido> {
+        self.descricao = descricao_opcional(self.descricao)?;
+        Ok(self)
+    }
+
+    fn sobre(
+        &self,
+        atual: Option<&Recorrencia>,
+        id: Id,
+        espaco: Id,
+        quando: Instante,
+    ) -> Result<Recorrencia, Invalido> {
+        Ok(Recorrencia {
+            id: atual.map_or(id, |a| a.id),
+            espaco: atual.map_or(espaco, |a| a.espaco),
+            conta: manter(self.conta, atual.map(|a| a.conta))?,
+            categoria: manter_opcional(&self.categoria, atual.map(|a| &a.categoria)),
+            valor: manter(self.valor, atual.map(|a| a.valor))?,
+            descricao: self
+                .descricao
+                .clone()
+                .or_else(|| atual.map(|a| a.descricao.clone()))
+                .unwrap_or_default(), // CALADO-OK: fixa criada sem descricao fica com descricao vazia
+            frequencia: manter(self.frequencia, atual.map(|a| a.frequencia))?,
+            intervalo: self.intervalo.or(atual.map(|a| a.intervalo)).unwrap_or(1),
+            dia: manter_opcional(&self.dia, atual.map(|a| &a.dia)),
+            inicio: manter(self.inicio, atual.map(|a| a.inicio))?,
+            fim: manter_opcional(&self.fim, atual.map(|a| &a.fim)),
+            criado_em: atual.map_or(quando, |a| a.criado_em),
+            alterado_em: quando,
+            excluido: self.excluido.or(atual.map(|a| a.excluido)).unwrap_or(false), // CALADO-OK: registro sem a marca nasce nao excluido
+        })
+    }
+
+    fn marca(&self) -> Option<bool> {
+        self.excluido
+    }
+
+    fn so_a_marca(excluido: bool) -> Self {
+        Self {
+            excluido: Some(excluido),
+            ..Self::default()
+        }
+    }
+
+    fn mudanca(self) -> Mudanca {
+        Mudanca::Recorrencia(self)
+    }
+}
+
+// ---------------------------------------------------------------- pulo
+
+/// Uma ocorrencia de conta fixa que nao vai acontecer ("este mes nao tem"). Sai das previstas; excluir o pulo a
+/// traz de volta.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pulo {
+    /// O identificador.
+    pub id: Id,
+    /// O espaco a que pertence.
+    pub espaco: Id,
+    /// A conta fixa.
+    pub recorrencia: Id,
+    /// A competencia pulada.
+    pub competencia: Competencia,
+    /// Quando foi criado.
+    pub criado_em: Instante,
+    /// Quando mudou pela ultima vez.
+    pub alterado_em: Instante,
+    /// Esta' marcado como excluido.
+    pub excluido: bool,
+}
+
+/// Os campos de uma mudanca de [`Pulo`]. Para criar: `recorrencia` e `competencia`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CamposPulo {
+    /// A conta fixa.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recorrencia: Option<Id>,
+    /// A competencia pulada.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub competencia: Option<Competencia>,
+    /// A marca de exclusao.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub excluido: Option<bool>,
+}
+
+impl Registro for Pulo {
+    type Campos = CamposPulo;
+
+    fn id(&self) -> Id {
+        self.id
+    }
+
+    fn espaco(&self) -> Id {
+        self.espaco
+    }
+
+    fn excluido(&self) -> bool {
+        self.excluido
+    }
+
+    fn conferir(&self) -> Result<(), Invalido> {
+        Ok(())
+    }
+}
+
+impl Campos for CamposPulo {
+    type Registro = Pulo;
+
+    fn normalizar(self) -> Result<Self, Invalido> {
+        Ok(self)
+    }
+
+    fn sobre(
+        &self,
+        atual: Option<&Pulo>,
+        id: Id,
+        espaco: Id,
+        quando: Instante,
+    ) -> Result<Pulo, Invalido> {
+        Ok(Pulo {
+            id: atual.map_or(id, |a| a.id),
+            espaco: atual.map_or(espaco, |a| a.espaco),
+            recorrencia: manter(self.recorrencia, atual.map(|a| a.recorrencia))?,
+            competencia: manter(self.competencia, atual.map(|a| a.competencia))?,
+            criado_em: atual.map_or(quando, |a| a.criado_em),
+            alterado_em: quando,
+            excluido: self.excluido.or(atual.map(|a| a.excluido)).unwrap_or(false), // CALADO-OK: registro sem a marca nasce nao excluido
+        })
+    }
+
+    fn marca(&self) -> Option<bool> {
+        self.excluido
+    }
+
+    fn so_a_marca(excluido: bool) -> Self {
+        Self {
+            excluido: Some(excluido),
+            ..Self::default()
+        }
+    }
+
+    fn mudanca(self) -> Mudanca {
+        Mudanca::Pulo(self)
     }
 }

@@ -1,0 +1,211 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+/// O nucleo que nao responde na hora: cada chamada espera de 0 a 3 voltas antes e depois de chegar ao nucleo de
+/// mentira, numa ordem fixa (o teste se repete igual). Duas leituras que se cruzam voltam fora de ordem, como pela
+/// ponte, que responde de outra thread; a tela que deixa a resposta velha passar por cima da nova aparece em qualquer
+/// teste, nao so' no que foi escrito para isso. Gerado de `lib/nucleo.dart`: metodo novo no Nucleo entra aqui.
+library;
+
+import 'dart:typed_data';
+
+import 'package:gaiafin/nucleo.dart';
+
+class NucleoHostil implements Nucleo {
+  NucleoHostil(this._n);
+
+  final Nucleo _n;
+  int _chamadas = 0;
+
+  Future<T> _vez<T>(Future<T> Function() chamada) async {
+    final voltas = _chamadas++ % 4;
+    for (var i = 0; i < voltas; i++) {
+      await Future<void>.value();
+    }
+    final resposta = await chamada();
+    for (var i = 0; i < voltas; i++) {
+      await Future<void>.value();
+    }
+    return resposta;
+  }
+
+  @override
+  Future<SituacaoDaGuarda?> situacaoDaGuarda() =>
+      _vez(() => _n.situacaoDaGuarda());
+
+  @override
+  bool segredoAceito(String segredo, TipoDeSegredo tipo) =>
+      _n.segredoAceito(segredo, tipo);
+
+  @override
+  Future<String> criarGuarda(String segredo, TipoDeSegredo tipo) =>
+      _vez(() => _n.criarGuarda(segredo, tipo));
+
+  @override
+  Future<void> abrirComSegredo(String segredo) =>
+      _vez(() => _n.abrirComSegredo(segredo));
+
+  @override
+  Future<void> recuperarComFrase(
+    String frase,
+    String segredo,
+    TipoDeSegredo tipo,
+  ) => _vez(() => _n.recuperarComFrase(frase, segredo, tipo));
+
+  @override
+  Future<void> trocarSegredo(String atual, String novo, TipoDeSegredo tipo) =>
+      _vez(() => _n.trocarSegredo(atual, novo, tipo));
+
+  @override
+  Future<String> novaFrase(String segredo) => _vez(() => _n.novaFrase(segredo));
+
+  @override
+  List<String> completarPalavra(String inicio, int limite) =>
+      _n.completarPalavra(inicio, limite);
+
+  @override
+  Future<Uint8List> chaveParaOAparelho() => _vez(() => _n.chaveParaOAparelho());
+
+  @override
+  Future<void> abrirComChave(List<int> chave) =>
+      _vez(() => _n.abrirComChave(chave));
+
+  @override
+  Future<void> abrirDemonstracao() => _vez(() => _n.abrirDemonstracao());
+
+  @override
+  Future<void> fechar() => _vez(() => _n.fechar());
+
+  @override
+  Future<List<Espaco>> espacos() => _vez(() => _n.espacos());
+
+  @override
+  Future<Espaco> criarEspaco(String nome, TipoDeEspaco tipo) =>
+      _vez(() => _n.criarEspaco(nome, tipo));
+
+  @override
+  Future<List<Conta>> contas(String espaco) => _vez(() => _n.contas(espaco));
+
+  @override
+  Future<Conta> salvarConta(String espaco, String? id, DadosDaConta dados) =>
+      _vez(() => _n.salvarConta(espaco, id, dados));
+
+  @override
+  Future<List<Categoria>> categorias(String espaco) =>
+      _vez(() => _n.categorias(espaco));
+
+  @override
+  Future<Categoria> salvarCategoria(
+    String espaco,
+    String? id,
+    DadosDaCategoria dados,
+  ) => _vez(() => _n.salvarCategoria(espaco, id, dados));
+
+  @override
+  Future<Movimento> salvarLancamento(
+    String espaco,
+    String? id,
+    DadosDoLancamento dados,
+  ) => _vez(() => _n.salvarLancamento(espaco, id, dados));
+
+  @override
+  Future<Movimento> salvarTransferencia(
+    String espaco,
+    String? id,
+    DadosDaTransferencia dados,
+  ) => _vez(() => _n.salvarTransferencia(espaco, id, dados));
+
+  @override
+  Future<void> excluir(TipoDeRegistro tipo, String id) =>
+      _vez(() => _n.excluir(tipo, id));
+
+  @override
+  Future<void> restaurar(TipoDeRegistro tipo, String id) =>
+      _vez(() => _n.restaurar(tipo, id));
+
+  @override
+  Future<List<Movimento>> movimentos(
+    String espaco,
+    FiltroDeMovimentos filtro,
+  ) => _vez(() => _n.movimentos(espaco, filtro));
+
+  @override
+  Future<Posicao> posicao(String espaco, {String? ate}) =>
+      _vez(() => _n.posicao(espaco, ate: ate));
+
+  @override
+  Future<Totais> totais(String espaco, String de, String ate) =>
+      _vez(() => _n.totais(espaco, de, ate));
+
+  @override
+  Future<Habitos> habitos(String espaco) => _vez(() => _n.habitos(espaco));
+
+  @override
+  Future<Rascunho> interpretar(String espaco, String linha) =>
+      _vez(() => _n.interpretar(espaco, linha));
+
+  @override
+  Future<Cartao> cartao(String conta, String hoje) =>
+      _vez(() => _n.cartao(conta, hoje));
+
+  @override
+  Future<List<Movimento>> lancamentosDaFatura(String conta, String mes) =>
+      _vez(() => _n.lancamentosDaFatura(conta, mes));
+
+  @override
+  Future<List<Movimento>> parcelar(
+    String espaco,
+    DadosDoLancamento dados,
+    int parcelas,
+  ) => _vez(() => _n.parcelar(espaco, dados, parcelas));
+
+  @override
+  Future<List<String>> excluirCompra(String grupo) =>
+      _vez(() => _n.excluirCompra(grupo));
+
+  @override
+  Future<void> restaurarCompra(List<String> parcelas) =>
+      _vez(() => _n.restaurarCompra(parcelas));
+
+  @override
+  Future<List<ContaFixa>> contasFixas(String espaco) =>
+      _vez(() => _n.contasFixas(espaco));
+
+  @override
+  Future<ContaFixa> salvarContaFixa(
+    String espaco,
+    String? id,
+    DadosDaContaFixa dados,
+  ) => _vez(() => _n.salvarContaFixa(espaco, id, dados));
+
+  @override
+  Future<List<Prevista>> previstas(
+    String espaco,
+    String de,
+    String ate,
+    String hoje,
+  ) => _vez(() => _n.previstas(espaco, de, ate, hoje));
+
+  @override
+  Future<Movimento> confirmar(
+    String fixa,
+    String competencia,
+    AjusteDaPrevista ajuste,
+  ) => _vez(() => _n.confirmar(fixa, competencia, ajuste));
+
+  @override
+  Future<String> pular(String fixa, String competencia) =>
+      _vez(() => _n.pular(fixa, competencia));
+
+  @override
+  Future<List<SugestaoDeFixa>> sugestoesDeFixas(String espaco, String hoje) =>
+      _vez(() => _n.sugestoesDeFixas(espaco, hoje));
+
+  @override
+  Future<List<DiaProjetado>> projecao(String espaco, String hoje, String ate) =>
+      _vez(() => _n.projecao(espaco, hoje, ate));
+
+  @override
+  Future<Autoteste> autoteste() => _vez(() => _n.autoteste());
+}

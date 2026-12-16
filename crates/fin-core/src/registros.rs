@@ -12,7 +12,7 @@ use crate::operacoes::{proximo_relogio, registrar};
 use crate::tabelas::{ler, Guardado, Tabela};
 use crate::Erro;
 use fin_tipos::{Campos, CamposEspaco, Espaco, Id, Registro};
-use rusqlite::TransactionBehavior;
+use rusqlite::{Connection, TransactionBehavior};
 
 impl Banco {
     /// Cria um espaco.
@@ -87,44 +87,57 @@ impl Banco {
         campos: T::Campos,
     ) -> Result<T, Erro> {
         let agora = (self.relogio)();
-        let campos = campos.normalizar()?;
         let tx = self
             .con
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let relogio = proximo_relogio(&tx, agora)?;
-        let (alvo, antes) = match alvo {
-            Some(id) => (id, Some(ler::<T>(&tx, id)?.ok_or(Erro::NaoEncontrado)?)),
-            None => (novo_id(relogio)?, None),
-        };
-        // registro excluido nao se altera: so' se restaura
-        let excluido = antes.as_ref().is_some_and(Registro::excluido);
-        if excluido && campos.marca() != Some(false) {
-            return Err(Erro::NaoEncontrado);
-        }
-        let espaco = if T::RAIZ {
-            alvo
-        } else {
-            antes
-                .as_ref()
-                .map(Registro::espaco)
-                .or(espaco)
-                .ok_or(Erro::Referencia)?
-        };
-        let depois = campos.sobre(antes.as_ref(), alvo, espaco, relogio.instante())?;
-        let mudanca = campos.mudanca();
-        let exclusao = depois.excluido() && antes.is_some();
-        if exclusao && depois.em_uso(&tx)? {
-            return Err(Erro::EmUso);
-        }
-        // excluir e' so' por a marca, e por isso o registro nao e' conferido de novo: o que ficou fora da regra
-        // ainda pode ser excluido. Qualquer outro campo que venha junto e' conferido como numa alteracao.
-        if !exclusao || mudanca != T::Campos::so_a_marca(true).mudanca() {
-            depois.conferir()?;
-            depois.validar(&tx)?;
-        }
-        registrar(&tx, relogio, espaco, alvo, mudanca)?;
-        let gravado = ler::<T>(&tx, alvo)?.ok_or(Erro::NaoEncontrado)?;
+        let gravado = mudar_na(&tx, agora, alvo, espaco, campos)?;
         tx.commit()?;
         Ok(gravado)
     }
+}
+
+/// A mudanca de um registro dentro de uma transacao aberta: conferida, completada e gravada como operacao. Varias
+/// mudancas na mesma transacao entram todas ou nenhuma.
+pub(crate) fn mudar_na<T: Tabela>(
+    con: &Connection,
+    agora: i64,
+    alvo: Option<Id>,
+    espaco: Option<Id>,
+    campos: T::Campos,
+) -> Result<T, Erro> {
+    let campos = campos.normalizar()?;
+    let relogio = proximo_relogio(con, agora)?;
+    let (alvo, antes) = match alvo {
+        Some(id) => (id, Some(ler::<T>(con, id)?.ok_or(Erro::NaoEncontrado)?)),
+        None => (novo_id(relogio)?, None),
+    };
+    // registro excluido nao se altera: so' se restaura
+    let excluido = antes.as_ref().is_some_and(Registro::excluido);
+    if excluido && campos.marca() != Some(false) {
+        return Err(Erro::NaoEncontrado);
+    }
+    let espaco = if T::RAIZ {
+        alvo
+    } else {
+        antes
+            .as_ref()
+            .map(Registro::espaco)
+            .or(espaco)
+            .ok_or(Erro::Referencia)?
+    };
+    let campos = T::completar(campos, antes.as_ref(), espaco, con)?;
+    let depois = campos.sobre(antes.as_ref(), alvo, espaco, relogio.instante())?;
+    let mudanca = campos.mudanca();
+    let exclusao = depois.excluido() && antes.is_some();
+    if exclusao && depois.em_uso(con)? {
+        return Err(Erro::EmUso);
+    }
+    // excluir e' so' por a marca, e por isso o registro nao e' conferido de novo: o que ficou fora da regra
+    // ainda pode ser excluido. Qualquer outro campo que venha junto e' conferido como numa alteracao.
+    if !exclusao || mudanca != T::Campos::so_a_marca(true).mudanca() {
+        depois.conferir()?;
+        depois.validar(con)?;
+    }
+    registrar(con, relogio, espaco, alvo, mudanca)?;
+    ler::<T>(con, alvo)?.ok_or(Erro::NaoEncontrado)
 }
