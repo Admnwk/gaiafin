@@ -139,6 +139,49 @@ fn previstas_por_data_com_as_atrasadas_marcadas() {
         k.b.banco.recorrencias(k.casa),
         Ok(vec![k.aluguel.clone(), k.salario.clone(), k.feira.clone()])
     );
+    // a borda: no proprio dia ainda nao esta atrasada; no dia seguinte, esta
+    assert_eq!(
+        previstas(&k.b.banco, k.casa, "2026-12-01", "2026-12-10", "2026-12-05"),
+        [p("2026-12-05", "Aluguel", false)]
+    );
+    assert_eq!(
+        previstas(&k.b.banco, k.casa, "2026-12-01", "2026-12-10", "2026-12-06"),
+        [p("2026-12-05", "Aluguel", true)]
+    );
+}
+
+#[test]
+fn confirmar_no_cartao_respeita_a_fatura_escolhida() {
+    let mut b = bancada();
+    let casa = espaco(&mut b.banco, "Casa");
+    let visa = cartao(&mut b.banco, casa.id, 28, 5, None);
+    let streaming = fixa(
+        &mut b.banco,
+        casa.id,
+        visa.id,
+        "Streaming",
+        -3990,
+        (Frequencia::Mensal, Some(10), "2026-12-10"),
+    );
+    // sem escolha: a fatura sai da data (dia 10 com fechamento 28 = fatura do mes seguinte)
+    let dezembro = b
+        .banco
+        .confirmar(streaming.id, mes("2026-12"), CamposLancamento::default())
+        .expect("dezembro");
+    assert_eq!(dezembro.fatura, Mes::de_iso("2027-01").ok());
+    // com escolha: a fatura escolhida vale, mesmo diferente da que a data daria
+    let janeiro = b
+        .banco
+        .confirmar(
+            streaming.id,
+            mes("2027-01"),
+            CamposLancamento {
+                fatura: Some(Some(Mes::de_iso("2027-03").expect("mes"))),
+                ..Default::default()
+            },
+        )
+        .expect("janeiro");
+    assert_eq!(janeiro.fatura, Mes::de_iso("2027-03").ok());
 }
 
 #[test]

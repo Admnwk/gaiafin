@@ -223,10 +223,12 @@ fn sugerir(mensais: Vec<Lancamento>) -> Option<Sugestao> {
     if mensais.len() < Sugestao::MESES_MINIMOS {
         return None;
     }
-    let entrada = ultimo.valor > Dinheiro::ZERO;
+    // o sinal pelo centavo: valor zero nao existe (`Invalido::ValorZero`), e `>`/`>=` contra zero dariam mutante
+    // equivalente
+    let entrada = ultimo.valor.centavos().is_positive();
     if mensais
         .iter()
-        .any(|l| (l.valor > Dinheiro::ZERO) != entrada)
+        .any(|l| l.valor.centavos().is_positive() != entrada)
     {
         return None;
     }

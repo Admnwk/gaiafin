@@ -194,3 +194,25 @@ fn limites_do_periodo() {
         )
     );
 }
+
+#[test]
+fn credito_na_fatura_nao_vira_entrada_de_caixa() {
+    let mut b = bancada();
+    let casa = espaco(&mut b.banco, "Casa").id;
+    conta(&mut b.banco, casa, "Corrente");
+    let visa = cartao(&mut b.banco, casa, 28, 5, None);
+    // estorno mensal no cartao: a de 15/12 abate a fatura de janeiro (vence 05/01, dentro do periodo), que fica
+    // com credito; nao ha o que pagar nem o que receber no caixa
+    fixa(&mut b.banco, casa, visa.id, 2000, 15, "2026-12-15");
+    let dias = b
+        .banco
+        .projecao(casa, dia("2026-12-14"), dia("2027-01-31"))
+        .expect("projecao");
+    assert_eq!(dias.len(), 49);
+    let mexeu: Vec<_> = dias
+        .iter()
+        .filter(|d| d.entradas != c(0) || d.saidas != c(0) || d.saldo != c(0))
+        .map(|d| d.data.to_string())
+        .collect();
+    assert_eq!(mexeu, Vec::<String>::new());
+}

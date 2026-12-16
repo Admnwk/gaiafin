@@ -743,3 +743,74 @@ fn aberturas_ao_mesmo_tempo_do_banco_novo_migram_uma_vez_so() {
         }
     }
 }
+
+// ---------------------------------------------------------------- modo WAL
+
+/// O modo do diario gravado no arquivo, lido por uma conexao crua.
+fn modo_do_diario(caminho: &std::path::Path, chave: [u8; 32]) -> String {
+    abrir_cru(caminho, chave)
+        .query_row("PRAGMA journal_mode", [], |l| l.get(0))
+        .expect("modo do diario")
+}
+
+/// Um banco atual que voltou ao diario antigo (o WAL fica no arquivo: so' assim a troca acontece de novo).
+fn banco_sem_wal(caminho: &std::path::Path, chave: [u8; 32]) {
+    drop(Banco::abrir(caminho, &Chave::de_bytes(chave)).expect("criar"));
+    let modo: String = abrir_cru(caminho, chave)
+        .query_row("PRAGMA journal_mode = DELETE", [], |l| l.get(0))
+        .expect("voltar ao diario antigo");
+    assert_eq!(modo, "delete");
+}
+
+/// Uma leitura aberta em outra conexao: segura a trava que a troca para o WAL precisa.
+fn leitor_com_a_trava(caminho: &std::path::Path, chave: [u8; 32]) -> rusqlite::Connection {
+    let con = abrir_cru(caminho, chave);
+    con.execute_batch("BEGIN").expect("abrir a transacao");
+    let _: i64 = con
+        .query_row("SELECT count(*) FROM sqlite_master", [], |l| l.get(0))
+        .expect("ler");
+    con
+}
+
+#[test]
+fn banco_novo_fica_no_modo_wal() {
+    let pasta = pasta();
+    let caminho = pasta.path().join("banco.db");
+    drop(Banco::abrir(&caminho, &Chave::de_bytes([4u8; 32])).expect("criar"));
+    assert_eq!(modo_do_diario(&caminho, [4u8; 32]), "wal");
+}
+
+#[test]
+fn a_troca_para_o_wal_espera_a_leitura_de_outra_conexao_acabar() {
+    let pasta = pasta();
+    let caminho = pasta.path().join("banco.db");
+    banco_sem_wal(&caminho, [5u8; 32]);
+    let leitor = leitor_com_a_trava(&caminho, [5u8; 32]);
+    let abrindo = {
+        let caminho = caminho.clone();
+        std::thread::spawn(move || Banco::abrir(&caminho, &Chave::de_bytes([5u8; 32])).map(drop))
+    };
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    leitor.execute_batch("COMMIT").expect("soltar a trava");
+    assert_eq!(abrindo.join().expect("thread"), Ok(()));
+    drop(leitor);
+    assert_eq!(modo_do_diario(&caminho, [5u8; 32]), "wal");
+}
+
+#[test]
+fn a_troca_para_o_wal_desiste_se_a_trava_nao_sai() {
+    let pasta = pasta();
+    let caminho = pasta.path().join("banco.db");
+    banco_sem_wal(&caminho, [6u8; 32]);
+    let leitor = leitor_com_a_trava(&caminho, [6u8; 32]);
+    let inicio = std::time::Instant::now();
+    let erro = Banco::abrir(&caminho, &Chave::de_bytes([6u8; 32])).expect_err("tem de desistir");
+    let levou = inicio.elapsed();
+    drop(leitor);
+    match erro {
+        Erro::Banco(texto) => assert!(texto.starts_with("abrir/wal: "), "{texto}"),
+        outro => panic!("erro inesperado: {outro:?}"),
+    }
+    // a espera e' a dos outros comandos (~5 s), nao para sempre
+    assert!(levou < std::time::Duration::from_secs(30), "{levou:?}");
+}

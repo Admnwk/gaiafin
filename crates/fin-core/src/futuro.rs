@@ -57,7 +57,8 @@ impl Banco {
         let mut dias: BTreeMap<Data, (i64, i64)> = BTreeMap::new();
         let mut somar = |dia: Data, valor: i64| {
             let par = dias.entry(dia.max(hoje)).or_insert((0, 0));
-            if valor > 0 {
+            // valor zero nunca chega aqui; pelo sinal, `>`/`>=` contra zero seriam o mesmo programa
+            if valor.is_positive() {
                 par.0 += valor;
             } else {
                 par.1 += valor;
@@ -108,7 +109,8 @@ impl Banco {
                     break;
                 }
                 let vencimento = cartao.ciclo.vencimento(*mes);
-                if *devido > 0 && vencimento <= ate {
+                // fatura com credito (devido negativo) nao vira entrada de caixa: o credito so' abate a fatura
+                if devido.is_positive() && vencimento <= ate {
                     somar(vencimento, -devido);
                 }
             }

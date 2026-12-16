@@ -87,6 +87,8 @@ pub struct Banco {
 /// que os outros comandos fazem pela trava do arquivo.
 const TENTATIVAS_DO_WAL: u32 = 250;
 const PAUSA_DO_WAL: Duration = Duration::from_millis(20);
+/// A espera pela trava do arquivo nos outros comandos: o padrao do rusqlite, dito aqui para voltar a ele.
+const ESPERA_DA_TRAVA: Duration = Duration::from_secs(5);
 
 /// O erro com o passo em que aconteceu na frente do codigo (`abrir/wal: Unknown 1`), quando e' do banco: a mesma
 /// falha em passos diferentes da abertura tem causas diferentes. Os outros erros passam como vieram.
@@ -100,20 +102,24 @@ pub(crate) fn no_passo(passo: &str, e: impl Into<Erro>) -> Erro {
 /// Liga o modo WAL. A troca acontece uma vez na vida do arquivo e, ao contrario dos outros comandos, nao espera
 /// pela trava: com outra conexao abrindo o mesmo arquivo no mesmo instante ela e' recusada na hora como ocupada.
 /// Por isso tenta de novo, ate' a mesma espera dos outros comandos.
+///
+/// Com outra conexao LENDO o arquivo a troca chama a espera da conexao (5 s no rusqlite) a cada tentativa: 250
+/// tentativas davam ~21 min de aplicativo parado. Durante a troca a espera da conexao fica em zero e quem espera e'
+/// este laco; depois ela volta, com erro ou sem.
 fn ligar_wal(con: &Connection) -> Result<(), Erro> {
-    let mut tentativas = 0;
-    loop {
-        match con.pragma_update_and_check(None, "journal_mode", "WAL", |_| Ok(())) {
-            Err(e)
-                if e.sqlite_error_code() == Some(ErrorCode::DatabaseBusy)
-                    && tentativas < TENTATIVAS_DO_WAL =>
-            {
-                tentativas += 1;
+    con.busy_timeout(Duration::ZERO)?;
+    let mut resultado = Ok(());
+    for _ in 0..=TENTATIVAS_DO_WAL {
+        resultado = con.pragma_update_and_check(None, "journal_mode", "WAL", |_| Ok(()));
+        match &resultado {
+            Err(e) if e.sqlite_error_code() == Some(ErrorCode::DatabaseBusy) => {
                 std::thread::sleep(PAUSA_DO_WAL);
             }
-            feito => return Ok(feito?),
+            _ => break,
         }
     }
+    con.busy_timeout(ESPERA_DA_TRAVA)?;
+    Ok(resultado?)
 }
 
 /// Os milissegundos desde 1970 pelo relogio do aparelho; zero se ele estiver antes disso.
