@@ -668,6 +668,9 @@ class OQueVem extends StatefulWidget {
 
 class _EstadoDoQueVem extends State<OQueVem> {
   List<ItemDaAgenda>? _itens;
+
+  /// A ultima leitura falhou: o cartao diz isso, em vez de sumir como se nada estivesse para vencer.
+  Object? _erro;
   int _versao = -1;
 
   /// So' a resposta do ultimo pedido entra.
@@ -705,8 +708,9 @@ class _EstadoDoQueVem extends State<OQueVem> {
         ate,
       );
       if (mounted && pedido == _pedido) {
-        setState(
-          () => _itens = itens
+        setState(() {
+          _erro = null;
+          _itens = itens
               .where((i) => !deIso(i.data).isAfter(ate))
               .where(
                 (i) =>
@@ -715,17 +719,39 @@ class _EstadoDoQueVem extends State<OQueVem> {
                     !deIso(i.data)
                         .isBefore(DateTime(hoje.year, hoje.month, hoje.day)),
               )
-              .toList(),
-        );
+              .toList();
+        });
       }
-    } on Object {
-      // o futuro e' um extra do inicio: sem ele a tela continua de pe'
-      if (mounted && pedido == _pedido) setState(() => _itens = const []);
+    } on Object catch (erro, pilha) {
+      // o futuro e' um extra do inicio: sem ele a tela continua de pe', com o aviso no lugar do cartao
+      relatarSeNaoFalha(erro, pilha);
+      if (mounted && pedido == _pedido) {
+        setState(() {
+          _erro = erro;
+          _itens = const [];
+        });
+      }
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    if (_erro case final erro?) {
+      return Card(
+        key: const Key('o_que_vem_falhou'),
+        child: ListTile(
+          leading: const Icon(Icons.error_outline),
+          title: const Text('O que vem'),
+          subtitle: Text(textoDaFalha(erro)),
+          trailing: TextButton(
+            key: const Key('o_que_vem_de_novo'),
+            // uma vez: so' le; o pedido mais novo e' o que entra
+            onPressed: _ler,
+            child: const Text('Tentar de novo'),
+          ),
+        ),
+      );
+    }
     final itens = _itens;
     if (itens == null || itens.isEmpty) return const SizedBox.shrink();
     final tema = Theme.of(context);

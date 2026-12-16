@@ -233,7 +233,11 @@ class Sessao extends ChangeNotifier {
     try {
       await _lerGuarda();
     } on Object catch (erro, pilha) {
+      // sem a guarda lida nao se sabe se e' a primeira vez: a tela mostra a falha e o "Tentar de novo"
       _relatar(erro, pilha, 'ao ler a guarda depois de fechar');
+      _falhaAoIniciar = erro;
+      notifyListeners();
+      return;
     }
     _fase = _guarda == null ? Fase.primeiraVez : Fase.bloqueada;
     notifyListeners();

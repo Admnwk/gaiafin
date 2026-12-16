@@ -62,11 +62,13 @@ class ItemDaAgenda {
 }
 
 /// Le, para o mes, as previstas (com as atrasadas, quando o mes e' o de hoje) e as faturas que vencem nele.
+/// Os lancamentos futuros vem do nucleo `porPagina` de cada vez, ate' o fim.
 Future<List<ItemDaAgenda>> lerAgenda(
   Sessao sessao,
   DateTime primeiroDia,
-  DateTime ultimoDia,
-) async {
+  DateTime ultimoDia, {
+  int porPagina = 200,
+}) async {
   final hoje = sessao.agora();
   final mesDeHoje = DateTime(hoje.year, hoje.month);
   // no mes de hoje, as atrasadas do mes anterior tambem aparecem: ainda podem ser confirmadas
@@ -83,20 +85,27 @@ Future<List<ItemDaAgenda>> lerAgenda(
   // o que ja' foi lancado com data depois de hoje; no cartao isso ja' esta' dentro da fatura
   final amanha = DateTime(hoje.year, hoje.month, hoje.day + 1);
   if (!ultimoDia.isBefore(amanha)) {
-    // limite 0 = a pagina maior que o nucleo entrega
-    final futuros = await sessao.nucleo.movimentos(
-      sessao.espaco,
-      FiltroDeMovimentos(
-        de: paraIso(primeiroDia.isAfter(amanha) ? primeiroDia : amanha),
-        ate: paraIso(ultimoDia),
-        limite: 0,
-      ),
-    );
-    for (final m in futuros) {
-      if (m.transferencia || sessao.conta(m.conta)?.dados.tipo == .cartao) {
-        continue;
+    // pagina a pagina ate' o fim: as do cartao (que a agenda pula) nao podem esconder as outras
+    Movimento? ultimo;
+    while (true) {
+      final pagina = await sessao.nucleo.movimentos(
+        sessao.espaco,
+        FiltroDeMovimentos(
+          de: paraIso(primeiroDia.isAfter(amanha) ? primeiroDia : amanha),
+          ate: paraIso(ultimoDia),
+          depoisDaData: ultimo?.data,
+          depoisDoId: ultimo?.id,
+          limite: porPagina,
+        ),
+      );
+      for (final m in pagina) {
+        if (m.transferencia || sessao.conta(m.conta)?.dados.tipo == .cartao) {
+          continue;
+        }
+        itens.add(ItemDaAgenda.lancamento(m));
       }
-      itens.add(ItemDaAgenda.lancamento(m));
+      if (pagina.length < porPagina) break;
+      ultimo = pagina.last;
     }
   }
   for (final conta in sessao.contasEmUso) {
@@ -341,7 +350,8 @@ class _EstadoDaAgenda extends State<TelaAgenda> {
               ],
             ),
           ),
-          if (_projecao.isNotEmpty)
+          // a projecao e' do mes lido: na troca de mes, a do anterior nao fica sob o titulo do novo
+          if (_mesLido == _mes && _projecao.isNotEmpty)
             Padding(
               padding: const .fromLTRB(20, 8, 20, 4),
               child: _SaldoPrevisto(dias: _projecao, oculto: oculto),

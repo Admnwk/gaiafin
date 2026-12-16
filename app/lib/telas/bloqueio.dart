@@ -72,8 +72,9 @@ class _EstadoDoBloqueio extends State<TelaBloqueio> with UmaDeCadaVez {
     final bool pode;
     try {
       pode = await _sessao.podeAbrirComBiometria();
-    } on Object {
-      // sem resposta do cofre, a biometria so' nao e' oferecida: o PIN continua valendo
+    } on Object catch (erro, pilha) {
+      // CALADO-OK: sem resposta do cofre a biometria nao e' oferecida e o PIN continua valendo; o erro e' relatado
+      relatarSeNaoFalha(erro, pilha);
       return;
     }
     if (!mounted || !pode) return;

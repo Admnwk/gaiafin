@@ -5,6 +5,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gaiafin/formatos.dart';
 import 'package:gaiafin/nucleo.dart';
+import 'package:gaiafin/telas/agenda.dart';
+import 'package:gaiafin/telas/contas.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'banca.dart';
@@ -368,4 +370,108 @@ void main() {
     expect(await banca.nucleo.contasFixas(banca.sessao.espaco), hasLength(1));
     expect(banca.preferencias.dispensadas, hasLength(1));
   });
+
+  testWidgets(
+    'agenda: o lancamento futuro fora do cartao aparece mesmo atras de varias paginas do cartao',
+    (tester) async {
+      final (banca, visa) = await comCartao(tester);
+      final carteira = banca.sessao.contas.firstWhere(
+        (c) => c.dados.nome == 'Carteira',
+      );
+      for (final dia in ['2026-12-28', '2026-12-29', '2026-12-30']) {
+        await banca.nucleo.salvarLancamento(
+          banca.sessao.espaco,
+          null,
+          DadosDoLancamento(
+            conta: visa.id,
+            valor: -1000,
+            data: dia,
+            descricao: 'Cartao $dia',
+          ),
+        );
+      }
+      await banca.nucleo.salvarLancamento(
+        banca.sessao.espaco,
+        null,
+        DadosDoLancamento(
+          conta: carteira.id,
+          valor: -5000,
+          data: '2026-12-15',
+          descricao: 'Feira',
+        ),
+      );
+      for (final porPagina in [1, 2, 3]) {
+        final itens = await lerAgenda(
+          banca.sessao,
+          DateTime(2026, 12),
+          DateTime(2026, 12, 31),
+          porPagina: porPagina,
+        );
+        expect(
+          itens.where((i) => i.lancamento?.descricao == 'Feira'),
+          hasLength(1),
+          reason: 'porPagina $porPagina',
+        );
+      }
+    },
+  );
+
+  testWidgets(
+    'agenda: o saldo previsto do mes anterior nao fica sob o mes novo que falhou',
+    (tester) async {
+      final banca = await montar(tester, comBanco: true);
+      await digitar(tester, pin);
+      await tocar(tester, find.text('Agenda').last);
+      expect(find.byKey(const Key('saldo_previsto')), findsOneWidget);
+      banca.nucleo.excecaoNaProjecao = const Falha(
+        codigo: 'banco.falha',
+        esperaS: 0,
+      );
+      await tocar(tester, find.byKey(const Key('mes_seguinte')));
+      expect(find.byKey(const Key('saldo_previsto')), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'conta de cartao: abre com a conta que paga arquivada, e mostra qual e',
+    (tester) async {
+      final (banca, visa) = await comCartao(tester);
+      final carteira = banca.sessao.contas.firstWhere(
+        (c) => c.dados.nome == 'Carteira',
+      );
+      await banca.nucleo.salvarConta(
+        banca.sessao.espaco,
+        carteira.id,
+        DadosDaConta(
+          nome: carteira.dados.nome,
+          tipo: carteira.dados.tipo,
+          saldoInicial: carteira.dados.saldoInicial,
+          arquivada: true,
+        ),
+      );
+      await banca.sessao.recarregar();
+      final atual = banca.sessao.contas.firstWhere((c) => c.id == visa.id);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: TelaConta(sessao: banca.sessao, conta: atual),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Carteira (arquivada)'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'inicio: o que vem que nao foi lido avisa, e nao some como se nada viesse',
+    (tester) async {
+      final banca = await montar(tester, comBanco: true);
+      banca.nucleo.falhaNasPrevistas = 'banco.falha';
+      await digitar(tester, pin);
+      expect(find.byKey(const Key('o_que_vem_falhou')), findsOneWidget);
+      banca.nucleo.falhaNasPrevistas = null;
+      await tocar(tester, find.byKey(const Key('o_que_vem_de_novo')));
+      expect(find.byKey(const Key('o_que_vem_falhou')), findsNothing);
+    },
+  );
 }

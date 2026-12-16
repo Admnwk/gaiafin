@@ -120,6 +120,7 @@ class NucleoDeMentira implements Nucleo {
   Object? excecaoAoCriar;
   Object? excecaoAoInterpretar;
   Object? excecaoNaSituacao;
+  Object? excecaoNaProjecao;
 
   /// O codigo da falha que as previstas lancam enquanto estiver preenchido.
   String? falhaNasPrevistas;
@@ -972,6 +973,7 @@ class NucleoDeMentira implements Nucleo {
     String hoje,
     String ate,
   ) async {
+    _lancar(() => excecaoNaProjecao, () => excecaoNaProjecao = null);
     if (ate.compareTo(hoje) < 0) return [];
     final contas = {for (final c in await this.contas(espaco)) c.id: c};
     bool caixa(String? id) =>
@@ -1083,8 +1085,18 @@ class CofreDeMentira implements CofreDoAparelho {
   @override
   Future<bool> disponivel() async => pronto;
 
+  /// Lancado (uma vez) pela proxima pergunta se ha' chave: um cofre que quebrou.
+  Object? excecaoNoTemChave;
+
   @override
-  Future<bool> temChave() async => chave != null;
+  Future<bool> temChave() async {
+    final excecao = excecaoNoTemChave;
+    if (excecao != null) {
+      excecaoNoTemChave = null;
+      throw excecao;
+    }
+    return chave != null;
+  }
 
   @override
   Future<void> guardar(Uint8List chave) async {

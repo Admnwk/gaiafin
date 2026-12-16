@@ -270,6 +270,37 @@ void main() {
       expect(find.text('Sem cadastro'), findsOneWidget);
     });
 
+    testWidgets(
+      "fechar e nao conseguir ler a guarda: diz, e nao vira primeira vez",
+      (tester) async {
+        final banca = await montar(tester, comBanco: true);
+        banca.nucleo.excecaoNaSituacao = StateError('ponte');
+        await banca.sessao.bloquear();
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isA<StateError>());
+        expect(banca.sessao.fase, isNot(Fase.primeiraVez));
+        expect(find.byKey(const Key('falha_ao_iniciar')), findsOneWidget);
+        await tocar(tester, find.byKey(const Key('iniciar_de_novo')));
+        expect(banca.sessao.fase, Fase.bloqueada);
+      },
+    );
+
+    testWidgets('cofre quebrado no bloqueio: relata, e o PIN abre', (
+      tester,
+    ) async {
+      final banca = await montar(tester, biometria: true);
+      await primeiraAbertura(tester);
+      await tocar(tester, find.text('Ligar a biometria'));
+      expect(banca.sessao.fase, Fase.aberta);
+      banca.cofre.excecaoNoTemChave = StateError('cofre');
+      await banca.sessao.bloquear();
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isA<StateError>());
+      expect(banca.sessao.fase, Fase.bloqueada);
+      await digitar(tester, pin);
+      expect(banca.sessao.fase, Fase.aberta);
+    });
+
     testWidgets('abrir com o PIN: o teclado volta', (tester) async {
       final banca = await montar(tester, comBanco: true);
       banca.nucleo.excecaoAoAbrir = StateError('ponte');

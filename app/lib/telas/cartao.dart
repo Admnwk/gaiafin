@@ -152,8 +152,12 @@ class _EstadoDoCartao extends State<TelaCartao> with UmaDeCadaVez {
                   // uma vez: SnackBarAction, um toque so' (material_ui snack_bar.dart:148)
                   await _sessao.nucleo.restaurarCompra(excluidas);
                   await _sessao.depoisDeGravar();
-                } on Object catch (erro) {
-                  if (mounted) mostrarFalha(context, erro);
+                } on Object catch (erro, pilha) {
+                  // o aviso vai pelo mensageiro guardado: quem saiu da tela do cartao tambem ve a falha
+                  relatarSeNaoFalha(erro, pilha);
+                  avisos
+                    ..hideCurrentSnackBar()
+                    ..showSnackBar(SnackBar(content: Text(textoDaFalha(erro))));
                 }
               },
             ),

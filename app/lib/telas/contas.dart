@@ -133,6 +133,20 @@ class _EstadoDaConta extends State<TelaConta> with UmaDeCadaVez {
   late String? _pagaCom = widget.conta?.dados.contaPagamento;
   String? _erro;
 
+  /// As contas que podem pagar a fatura, e a que ja' paga mesmo que tenha sido arquivada ou virado cartao: o
+  /// valor escolhido precisa estar na lista, e quem usa ve qual e' para poder trocar.
+  List<Conta> _quemPodePagar() {
+    final contas = [
+      for (final c in widget.sessao.contasEmUso)
+        if (c.dados.tipo != .cartao) c,
+    ];
+    final atual = widget.sessao.conta(_pagaCom);
+    if (atual != null && !contas.any((c) => c.id == atual.id)) {
+      contas.add(atual);
+    }
+    return contas;
+  }
+
   @override
   void dispose() {
     _nome.dispose();
@@ -249,18 +263,23 @@ class _EstadoDaConta extends State<TelaConta> with UmaDeCadaVez {
                 DropdownButtonFormField<String?>(
                   key: const Key('paga_com'),
                   isExpanded: true,
-                  initialValue: _pagaCom,
+                  // conta que ainda nao chegou do outro aparelho fica fora da lista; o salvar mantem a que esta' gravada
+                  initialValue: widget.sessao.conta(_pagaCom) == null
+                      ? null
+                      : _pagaCom,
                   decoration: const InputDecoration(
                     labelText: 'Conta que paga a fatura',
                   ),
                   items: [
                     const DropdownMenuItem(value: null, child: Text('Nenhuma')),
-                    for (final conta in widget.sessao.contasEmUso.where(
-                      (c) => c.dados.tipo != .cartao,
-                    ))
+                    for (final conta in _quemPodePagar())
                       DropdownMenuItem(
                         value: conta.id,
-                        child: Text(conta.dados.nome),
+                        child: Text(
+                          conta.dados.arquivada
+                              ? '${conta.dados.nome} (arquivada)'
+                              : conta.dados.nome,
+                        ),
                       ),
                   ],
                   onChanged: (id) => setState(() => _pagaCom = id),
