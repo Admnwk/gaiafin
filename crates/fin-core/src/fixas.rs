@@ -72,7 +72,8 @@ impl Banco {
     }
 
     /// As ocorrencias das contas fixas do espaco entre as duas datas (as duas entram) que ainda nao foram
-    /// confirmadas nem puladas, por data; `hoje` marca as atrasadas.
+    /// confirmadas nem puladas, por data; `hoje` marca as atrasadas. O que caiu antes de a conta fixa ser
+    /// cadastrada nao entra: quem cadastra o aluguel com inicio em 2020 nao passa a dever os anos que ja' pagou.
     ///
     /// # Errors
     /// [`Erro::Banco`] se a leitura falhar.
@@ -86,6 +87,7 @@ impl Banco {
         let mut previstas = Vec::new();
         for recorrencia in self.recorrencias(espaco)? {
             let resolvidas = self.competencias_resolvidas(recorrencia.id)?;
+            let de = de.max(dia_em_que_nasceu(&recorrencia));
             for ocorrencia in recorrencia.regra().ocorrencias(de, ate)? {
                 if resolvidas.contains(&ocorrencia.competencia.to_string()) {
                     continue;
@@ -263,4 +265,12 @@ fn sugerir(mensais: Vec<Lancamento>) -> Option<Sugestao> {
         dia: ultimo.data.dia(),
         meses: u8::try_from(mensais.len()).ok()?,
     })
+}
+
+/// O dia em que a conta fixa foi cadastrada, menos um: o instante da criacao nao tem fuso, e um dia de folga cobre
+/// qualquer fuso (na duvida, uma ocorrencia a mais aparece para confirmar ou pular, nunca uma a menos).
+fn dia_em_que_nasceu(recorrencia: &Recorrencia) -> Data {
+    const MS_POR_DIA: i64 = 86_400_000;
+    Data::de_dias_corridos(recorrencia.criado_em.ms().div_euclid(MS_POR_DIA) - 1)
+        .unwrap_or(recorrencia.inicio) // CALADO-OK: relogio do aparelho fora de 1900-2999 ao cadastrar: a fixa vale desde o inicio, como antes
 }

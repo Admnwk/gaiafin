@@ -62,7 +62,7 @@ fn o_futuro_soma_agendados_fixas_e_faturas_no_vencimento() {
         5000,
         "2026-12-18",
     );
-    // aluguel: a de dezembro esta' atrasada e conta hoje; a de janeiro, no dia 5
+    // aluguel: as de novembro e dezembro estao atrasadas e contam hoje; a de janeiro, no dia 5
     fixa(&mut b.banco, casa, corrente.id, -50_000, 5, "2026-11-05");
     // assinatura no cartao: a de 15/12 entra na fatura de janeiro; a de 15/01 vence em fevereiro, fora do periodo
     fixa(&mut b.banco, casa, visa.id, -3990, 15, "2026-12-15");
@@ -92,14 +92,14 @@ fn o_futuro_soma_agendados_fixas_e_faturas_no_vencimento() {
             })
             .expect("dia")
     };
-    // 1.000,00 - 10,00 de hoje; menos o aluguel atrasado
-    assert_eq!(no("2026-12-14"), (0, -50_000, 49_000));
-    assert_eq!(no("2026-12-15"), (0, 0, 49_000));
-    assert_eq!(no("2026-12-18"), (0, 0, 49_000));
-    assert_eq!(no("2026-12-20"), (0, -20_000, 29_000));
-    assert_eq!(no("2027-01-04"), (0, -5000, 24_000));
+    // 1.000,00 - 10,00 de hoje; menos os dois alugueis atrasados (o de novembro tambem: ninguem pagou)
+    assert_eq!(no("2026-12-14"), (0, -100_000, -1000));
+    assert_eq!(no("2026-12-15"), (0, 0, -1000));
+    assert_eq!(no("2026-12-18"), (0, 0, -1000));
+    assert_eq!(no("2026-12-20"), (0, -20_000, -21_000));
+    assert_eq!(no("2027-01-04"), (0, -5000, -26_000));
     // aluguel de janeiro e o resto da fatura: 100,00 - 50,00 pagos + 39,90 da assinatura
-    assert_eq!(no("2027-01-05"), (0, -50_000 - 8990, 24_000 - 58_990));
+    assert_eq!(no("2027-01-05"), (0, -50_000 - 8990, -26_000 - 58_990));
     // o saldo de cada dia e' o do anterior mais o que entrou e saiu
     for par in projecao.windows(2) {
         assert_eq!(

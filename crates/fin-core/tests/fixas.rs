@@ -868,3 +868,42 @@ fn a_fixa_com_fim_volta_do_banco_com_o_fim() {
     assert_eq!(lida.fim, Some(dia("2027-03-10")));
     assert_eq!(lida, curso);
 }
+
+#[test]
+fn atrasada_de_meses_atras_continua_prevista() {
+    let k = casa();
+    // aluguel desde 05/11 sem nenhuma confirmacao: em 14/02 sao quatro meses devidos, nao so' o de janeiro
+    let datas: Vec<String> = previstas(&k.b.banco, k.casa, "1900-01-01", "2027-02-14", "2027-02-14")
+        .into_iter()
+        .filter(|(_, s, a)| s == "Aluguel" && *a)
+        .map(|(d, _, _)| d)
+        .collect();
+    assert_eq!(
+        datas,
+        ["2026-11-05", "2026-12-05", "2027-01-05", "2027-02-05"]
+    );
+}
+
+#[test]
+fn o_que_caiu_antes_do_cadastro_nao_e_devido() {
+    fn dez_de_dezembro() -> i64 {
+        // 2026-12-10 15:00 UTC
+        1_796_914_800_000
+    }
+    let mut b = bancada();
+    b.banco = b.banco.com_relogio(dez_de_dezembro);
+    let casa = espaco(&mut b.banco, "Casa").id;
+    let corrente = conta(&mut b.banco, casa, "Corrente");
+    fixa(
+        &mut b.banco,
+        casa,
+        corrente.id,
+        "Aluguel",
+        -150_000,
+        (Frequencia::Mensal, Some(9), "2020-01-09"),
+    );
+    // cadastrado em 10/12 com inicio em 2020: so' a partir da vespera do cadastro (folga do fuso)
+    let p = previstas(&b.banco, casa, "1900-01-01", "2027-01-31", "2026-12-14");
+    let datas: Vec<&str> = p.iter().map(|(d, _, _)| d.as_str()).collect();
+    assert_eq!(datas, ["2026-12-09", "2027-01-09"]);
+}

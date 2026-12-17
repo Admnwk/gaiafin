@@ -80,7 +80,8 @@ impl Banco {
         }
         // o que as contas fixas previstas poem nas faturas, por cartao e fatura (positivo = a pagar)
         let mut nas_faturas: BTreeMap<(Id, Mes), i64> = BTreeMap::new();
-        let desde = hoje.mes_inteiro().primeiro_dia();
+        // todas as atrasadas, nao so' as deste mes: a conta esquecida ha' tres meses ainda vai sair do caixa
+        let desde = Data::nova(Data::ANO_MINIMO, 1, 1)?;
         for prevista in self.previstas(espaco, desde, ate, hoje)? {
             let fixa = &prevista.recorrencia;
             match contas.get(&fixa.conta) {
