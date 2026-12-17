@@ -1,0 +1,53 @@
+{
+  "contas": [
+    {
+      "banco": "0777",
+      "conta": "111-1",
+      "tipo": "corrente",
+      "saldo": null,
+      "linhas": [
+        {
+          "data": "2026-12-08",
+          "valor": -1000,
+          "descricao": "CAFE",
+          "fitid": "C1",
+          "numero": null
+        },
+        {
+          "data": "2026-12-08",
+          "valor": -1000,
+          "descricao": "CAFE",
+          "fitid": "C1",
+          "numero": null
+        }
+      ]
+    },
+    {
+      "banco": null,
+      "conta": "CARTAO-9876",
+      "tipo": "cartao",
+      "saldo": {
+        "valor": -120050,
+        "data": "2026-12-10"
+      },
+      "linhas": [
+        {
+          "data": "2026-12-09",
+          "valor": -8990,
+          "descricao": "LOJA ONLINE",
+          "fitid": "K1",
+          "numero": null
+        },
+        {
+          "data": "2026-12-10",
+          "valor": 50000,
+          "descricao": "PAGAMENTO FATURA",
+          "fitid": "K2",
+          "numero": null
+        }
+      ]
+    }
+  ],
+  "nao_lidas": [],
+  "avisos": []
+}

@@ -5,3 +5,6 @@
 *.ttf binary
 *.bat text eol=crlf
 *.cmd text eol=crlf
+# amostras de extrato: os bytes sao o teste (CRLF, BOM, cp1252)
+crates/fin-importa/tests/amostras/*.ofx binary
+crates/fin-importa/tests/amostras/*.csv binary

@@ -434,6 +434,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "fin-importa"
+version = "0.0.1"
+dependencies = [
+ "fin-tipos",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "fin-tipos"
 version = "0.0.1"
 dependencies = [

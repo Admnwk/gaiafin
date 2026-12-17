@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/fin-tipos", "crates/fin-core", "crates/fin-ffi"]
+members = ["crates/fin-tipos", "crates/fin-core", "crates/fin-importa", "crates/fin-ffi"]
 
 [workspace.package]
 version = "0.0.1"

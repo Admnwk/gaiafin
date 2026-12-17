@@ -1,0 +1,55 @@
+{
+  "contas": [
+    {
+      "banco": "0888",
+      "conta": "98765",
+      "tipo": "poupanca",
+      "saldo": null,
+      "linhas": [
+        {
+          "data": "2026-12-02",
+          "valor": -4590,
+          "descricao": "MERCADO BOM PREÇO",
+          "fitid": "B1",
+          "numero": null
+        },
+        {
+          "data": "2026-12-03",
+          "valor": 1050,
+          "descricao": "RENDIMENTO POUPANÇA",
+          "fitid": "B2",
+          "numero": null
+        },
+        {
+          "data": "2026-12-06",
+          "valor": 750,
+          "descricao": "PIX RECEBIDO - JOSE & MARIA",
+          "fitid": "B6",
+          "numero": null
+        },
+        {
+          "data": "2026-12-07",
+          "valor": -100,
+          "descricao": "OTHER",
+          "fitid": "B7",
+          "numero": null
+        }
+      ]
+    }
+  ],
+  "nao_lidas": [
+    {
+      "onde": 3,
+      "motivo": "valor"
+    },
+    {
+      "onde": 4,
+      "motivo": "valor_zero"
+    },
+    {
+      "onde": 5,
+      "motivo": "data"
+    }
+  ],
+  "avisos": []
+}
