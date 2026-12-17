@@ -23,6 +23,9 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Testes
+        env:
+          # bancos novos abertos juntos no primeiro instante do programa (tests/abrir_junto.rs): 32 de uma vez
+          GAIAFIN_ABRIR_JUNTO: "32"
         run: cargo test --workspace
       - name: Documentacao (aviso vira erro)
         env:
