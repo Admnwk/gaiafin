@@ -9,10 +9,11 @@ use fin_tipos::texto::{
     descricao, dobrar, nome, simbolo, DESCRICAO_MAXIMA, NOME_MAXIMO, SIMBOLO_MAXIMO,
 };
 use fin_tipos::{
-    Campos, CamposCategoria, CamposConta, CamposEspaco, CamposLancamento, CamposPulo,
-    CamposRecorrencia, CamposTransferencia, Categoria, Ciclo, Competencia, Conta, Data, Dinheiro,
-    Espaco, Frequencia, Id, Instante, Invalido, Lancamento, Mes, Mudanca, Natureza, Operacao, Pulo,
-    Recorrencia, Registro, Regra, Relogio, TipoConta, TipoEspaco, Transferencia,
+    Campos, CamposCategoria, CamposConta, CamposEspaco, CamposLancamento, CamposObjetivo,
+    CamposPulo, CamposRecorrencia, CamposTeto, CamposTransferencia, Categoria, Ciclo, Competencia,
+    Conta, Data, Dinheiro, Espaco, Frequencia, Id, Instante, Invalido, Lancamento, Mes, Mudanca,
+    Natureza, Objetivo, Operacao, Pulo, Recorrencia, Registro, Regra, Relogio, Teto, TipoConta,
+    TipoEspaco, Transferencia,
 };
 
 fn id(n: u8) -> Id {
@@ -1733,4 +1734,280 @@ fn marca_e_mudanca_da_conta_fixa_e_do_pulo() {
         serde_json::from_value::<Mudanca>(json).expect("volta"),
         Mudanca::Pulo(pulo)
     );
+}
+
+// ---------------------------------------------------------------- teto e meta
+
+fn mes(texto: &str) -> Mes {
+    Mes::de_iso(texto).expect("mes")
+}
+
+#[test]
+fn teto_cria_altera_tira_e_marca() {
+    let campos = CamposTeto {
+        categoria: Some(Some(id(3))),
+        valor: Some(Some(c(50_000))),
+        desde: Some(mes("2026-12")),
+        ..Default::default()
+    };
+    let teto = campos.sobre(None, id(7), id(1), ANTES).expect("criar");
+    assert_eq!(
+        teto,
+        Teto {
+            id: id(7),
+            espaco: id(1),
+            categoria: Some(id(3)),
+            valor: Some(c(50_000)),
+            desde: mes("2026-12"),
+            criado_em: ANTES,
+            alterado_em: ANTES,
+            excluido: false,
+        }
+    );
+    assert_eq!(
+        (teto.id(), teto.espaco(), teto.excluido(), teto.conferir()),
+        (id(7), id(1), false, Ok(()))
+    );
+    assert_eq!(campos.clone().normalizar(), Ok(campos.clone()));
+    // sem `desde` nao cria; sem categoria e sem valor e' o global sem teto
+    assert_eq!(
+        CamposTeto {
+            desde: None,
+            ..campos.clone()
+        }
+        .sobre(None, id(7), id(1), ANTES),
+        Err(Invalido::Incompleto)
+    );
+    let so_desde = CamposTeto {
+        desde: Some(mes("2027-01")),
+        ..Default::default()
+    }
+    .sobre(None, id(8), id(1), ANTES)
+    .expect("so' desde");
+    assert_eq!((so_desde.categoria, so_desde.valor), (None, None));
+    assert_eq!(so_desde.conferir(), Ok(()));
+
+    // alterar so' o valor mantem o resto; tirar o valor deixa sem teto
+    let mais = CamposTeto {
+        valor: Some(Some(c(60_000))),
+        ..Default::default()
+    }
+    .sobre(Some(&teto), id(9), id(9), DEPOIS)
+    .expect("alterar");
+    assert_eq!(
+        mais,
+        Teto {
+            valor: Some(c(60_000)),
+            alterado_em: DEPOIS,
+            ..teto.clone()
+        }
+    );
+    let tirado = CamposTeto {
+        valor: Some(None),
+        ..Default::default()
+    }
+    .sobre(Some(&teto), id(9), id(9), DEPOIS)
+    .expect("tirar");
+    assert_eq!(tirado.valor, None);
+
+    // valor zero, negativo ou fora do limite e' recusado
+    for ruim in [0, -1] {
+        assert_eq!(
+            Teto {
+                valor: Some(c(ruim)),
+                ..teto.clone()
+            }
+            .conferir(),
+            Err(Invalido::Teto),
+            "{ruim}"
+        );
+    }
+    assert_eq!(
+        Teto {
+            valor: Some(c(1)),
+            ..teto.clone()
+        }
+        .conferir(),
+        Ok(())
+    );
+    assert_eq!(
+        Teto {
+            valor: Some(c(i64::MAX)),
+            ..teto.clone()
+        }
+        .conferir(),
+        Err(Invalido::ForaDoLimite)
+    );
+
+    let excluido = CamposTeto::so_a_marca(true)
+        .sobre(Some(&teto), id(9), id(9), DEPOIS)
+        .expect("excluir");
+    assert!(excluido.excluido());
+    assert_eq!(
+        CamposTeto::so_a_marca(true),
+        CamposTeto {
+            excluido: Some(true),
+            ..Default::default()
+        }
+    );
+    assert_eq!(CamposTeto::so_a_marca(false).marca(), Some(false));
+    assert_eq!(CamposTeto::so_a_marca(true).marca(), Some(true));
+    assert_eq!(campos.marca(), None);
+    let json = serde_json::to_value(campos.clone().mudanca()).expect("json");
+    assert_eq!(json["entidade"], "teto");
+    assert_eq!(json["campos"]["desde"], "2026-12");
+    assert_eq!(json["campos"]["valor"], 50_000);
+    let de_volta: Mudanca = serde_json::from_value(json).expect("ler");
+    assert_eq!(de_volta, Mudanca::Teto(campos));
+    // `null` tira o valor e a categoria; ausente nao mexe
+    let tirar: CamposTeto =
+        serde_json::from_str(r#"{"valor": null, "categoria": null}"#).expect("ler");
+    assert_eq!((tirar.valor, tirar.categoria), (Some(None), Some(None)));
+    assert_eq!(
+        serde_json::from_str::<CamposTeto>("{}").expect("ler"),
+        CamposTeto::default()
+    );
+}
+
+fn campos_da_meta() -> CamposObjetivo {
+    CamposObjetivo {
+        nome: Some("  Viagem  ".to_string()),
+        alvo: Some(c(600_000)),
+        inicio: Some(mes("2026-07")),
+        prazo: Some(mes("2027-06")),
+        conta: Some(id(4)),
+        cor: Some(Some("azul".to_string())),
+        icone: Some(None),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn meta_cria_confere_altera_e_marca() {
+    let campos = campos_da_meta().normalizar().expect("normalizar");
+    assert_eq!(campos.nome.as_deref(), Some("Viagem"));
+    let meta = campos.sobre(None, id(7), id(1), ANTES).expect("criar");
+    assert_eq!(
+        meta,
+        Objetivo {
+            id: id(7),
+            espaco: id(1),
+            nome: "Viagem".to_string(),
+            alvo: c(600_000),
+            inicio: mes("2026-07"),
+            prazo: mes("2027-06"),
+            conta: id(4),
+            cor: Some("azul".to_string()),
+            icone: None,
+            criado_em: ANTES,
+            alterado_em: ANTES,
+            excluido: false,
+        }
+    );
+    assert_eq!(
+        (meta.id(), meta.espaco(), meta.excluido(), meta.conferir()),
+        (id(7), id(1), false, Ok(()))
+    );
+    for incompleto in [
+        CamposObjetivo {
+            nome: None,
+            ..campos.clone()
+        },
+        CamposObjetivo {
+            alvo: None,
+            ..campos.clone()
+        },
+        CamposObjetivo {
+            inicio: None,
+            ..campos.clone()
+        },
+        CamposObjetivo {
+            prazo: None,
+            ..campos.clone()
+        },
+        CamposObjetivo {
+            conta: None,
+            ..campos.clone()
+        },
+    ] {
+        assert_eq!(
+            incompleto.sobre(None, id(7), id(1), ANTES),
+            Err(Invalido::Incompleto)
+        );
+    }
+    // nome vazio, simbolo invalido
+    assert_eq!(
+        CamposObjetivo {
+            nome: Some("   ".to_string()),
+            ..campos.clone()
+        }
+        .normalizar(),
+        Err(Invalido::Texto)
+    );
+    assert!(CamposObjetivo {
+        icone: Some(Some("com espaco".to_string())),
+        ..campos.clone()
+    }
+    .normalizar()
+    .is_err());
+
+    // alvo zero ou negativo, prazo antes do inicio: recusados; prazo no mesmo mes do inicio vale
+    for (alvo, inicio, prazo, esperado) in [
+        (0, "2026-07", "2027-06", Err(Invalido::Meta)),
+        (-1, "2026-07", "2027-06", Err(Invalido::Meta)),
+        (1, "2026-07", "2026-06", Err(Invalido::Meta)),
+        (1, "2026-07", "2026-07", Ok(())),
+        (1, "2026-07", "2026-08", Ok(())),
+        (i64::MAX, "2026-07", "2026-08", Err(Invalido::ForaDoLimite)),
+    ] {
+        let m = Objetivo {
+            alvo: c(alvo),
+            inicio: mes(inicio),
+            prazo: mes(prazo),
+            ..meta.clone()
+        };
+        assert_eq!(m.conferir(), esperado, "{alvo} {inicio} {prazo}");
+    }
+
+    let outra_conta = CamposObjetivo {
+        conta: Some(id(5)),
+        cor: Some(None),
+        ..Default::default()
+    }
+    .sobre(Some(&meta), id(9), id(9), DEPOIS)
+    .expect("alterar");
+    assert_eq!(
+        outra_conta,
+        Objetivo {
+            conta: id(5),
+            cor: None,
+            alterado_em: DEPOIS,
+            ..meta.clone()
+        }
+    );
+    let excluida = CamposObjetivo::so_a_marca(true)
+        .sobre(Some(&meta), id(9), id(9), DEPOIS)
+        .expect("excluir");
+    assert!(excluida.excluido());
+    assert_eq!(
+        CamposObjetivo::so_a_marca(false),
+        CamposObjetivo {
+            excluido: Some(false),
+            ..Default::default()
+        }
+    );
+    assert_eq!(CamposObjetivo::so_a_marca(true).marca(), Some(true));
+    assert_eq!(CamposObjetivo::so_a_marca(false).marca(), Some(false));
+    assert_eq!(campos.marca(), None);
+    let json = serde_json::to_value(campos.clone().mudanca()).expect("json");
+    assert_eq!(json["entidade"], "objetivo");
+    assert_eq!(json["campos"]["prazo"], "2027-06");
+    let de_volta: Mudanca = serde_json::from_value(json).expect("ler");
+    assert_eq!(de_volta, Mudanca::Objetivo(campos));
+}
+
+#[test]
+fn codigos_do_teto_e_da_meta() {
+    assert_eq!(Invalido::Teto.codigo(), "teto.valor");
+    assert_eq!(Invalido::Meta.codigo(), "meta.campos");
 }

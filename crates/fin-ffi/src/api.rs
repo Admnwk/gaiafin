@@ -431,6 +431,10 @@ pub enum TipoDeRegistro {
     ContaFixa,
     /// Um pulo de conta fixa.
     Pulo,
+    /// Um teto do plano do mes.
+    Teto,
+    /// Uma meta.
+    Meta,
 }
 
 /// Liga cada opcao da ponte a opcao do nucleo com o mesmo nome, nos dois sentidos.
@@ -977,6 +981,10 @@ pub fn excluir(tipo: TipoDeRegistro, id: String) -> Result<(), Falha> {
             TipoDeRegistro::Pulo => {
                 banco.excluir::<tipos::Pulo>(id)?;
             }
+            TipoDeRegistro::Teto => {
+                banco.excluir::<tipos::Teto>(id)?;
+            }
+            TipoDeRegistro::Meta => drop(banco.excluir::<tipos::Objetivo>(id)?),
         }
         Ok(())
     })
@@ -998,6 +1006,10 @@ pub fn restaurar(tipo: TipoDeRegistro, id: String) -> Result<(), Falha> {
             TipoDeRegistro::Pulo => {
                 banco.restaurar::<tipos::Pulo>(id)?;
             }
+            TipoDeRegistro::Teto => {
+                banco.restaurar::<tipos::Teto>(id)?;
+            }
+            TipoDeRegistro::Meta => drop(banco.restaurar::<tipos::Objetivo>(id)?),
         }
         Ok(())
     })
@@ -1660,4 +1672,344 @@ pub fn autoteste(pasta: String) -> Result<Autoteste, Falha> {
         arquivo_ilegivel: r.arquivo_ilegivel,
         outra_chave_recusada: r.outra_chave_recusada,
     })
+}
+
+// ---------------------------------------------------------------- plano do mes e metas
+
+fn mes_de(texto: &str) -> Result<tipos::Mes, Erro> {
+    Ok(tipos::Mes::de_iso(texto)?)
+}
+
+/// Um teto do plano do mes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Teto {
+    /// O identificador.
+    pub id: String,
+    /// A categoria (mae); vazio e' o teto do mes inteiro.
+    pub categoria: Option<String>,
+    /// O valor em centavos; vazio tira o teto a partir de `desde`.
+    pub valor: Option<i64>,
+    /// O primeiro mes em que vale, `AAAA-MM`.
+    pub desde: String,
+}
+
+impl From<tipos::Teto> for Teto {
+    fn from(t: tipos::Teto) -> Self {
+        Self {
+            id: t.id.to_string(),
+            categoria: t.categoria.map(|c| c.to_string()),
+            valor: t.valor.map(Dinheiro::centavos),
+            desde: t.desde.to_string(),
+        }
+    }
+}
+
+/// Os tetos vivos do espaco, do mais antigo para o mais novo.
+///
+/// # Errors
+/// `sessao.fechada` sem sessao aberta; ou a [`Falha`] com o codigo do erro do nucleo.
+pub fn tetos(espaco: String) -> Result<Vec<Teto>, Falha> {
+    com_banco(|banco| {
+        Ok(banco
+            .tetos(id_de(&espaco)?)?
+            .into_iter()
+            .map(Teto::from)
+            .collect())
+    })
+}
+
+/// Poe o teto da categoria (vazia = do mes inteiro) a partir do mes `desde`; valor vazio tira. Os meses de antes
+/// continuam com o teto que tinham. No mesmo mes, troca o valor do teto que ja' havia.
+///
+/// # Errors
+/// `teto.valor` com valor que nao e' positivo; `categoria.nivel` em categoria filha; `categoria.natureza` em
+/// categoria de receita; ou a [`Falha`] com o codigo do erro do nucleo.
+pub fn definir_teto(
+    espaco: String,
+    categoria: Option<String>,
+    valor: Option<i64>,
+    desde: String,
+) -> Result<Teto, Falha> {
+    com_banco(|banco| {
+        let espaco = id_de(&espaco)?;
+        let categoria = id_opcional(categoria.as_ref())?;
+        let valor = valor.map(Dinheiro::de_centavos);
+        let desde = mes_de(&desde)?;
+        let no_mesmo_mes = banco
+            .tetos(espaco)?
+            .into_iter()
+            .filter(|t| t.categoria == categoria && t.desde == desde)
+            .max_by_key(|t| (t.alterado_em, t.id));
+        let gravado: tipos::Teto = match no_mesmo_mes {
+            Some(atual) if atual.valor == valor => atual,
+            Some(atual) => banco.alterar(
+                atual.id,
+                tipos::CamposTeto {
+                    valor: Some(valor),
+                    ..Default::default()
+                },
+            )?,
+            None => banco.criar(
+                espaco,
+                tipos::CamposTeto {
+                    categoria: Some(categoria),
+                    valor: Some(valor),
+                    desde: Some(desde),
+                    excluido: None,
+                },
+            )?,
+        };
+        Ok(gravado.into())
+    })
+}
+
+/// O que quem usa preenche numa meta.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DadosDaMeta {
+    /// O nome.
+    pub nome: String,
+    /// Quanto se quer juntar, em centavos.
+    pub alvo: i64,
+    /// O mes em que comeca, `AAAA-MM`.
+    pub inicio: String,
+    /// O ultimo mes, `AAAA-MM`.
+    pub prazo: String,
+    /// A conta em que o dinheiro da meta fica.
+    pub conta: String,
+    /// O simbolo da cor.
+    pub cor: Option<String>,
+    /// O simbolo do icone.
+    pub icone: Option<String>,
+}
+
+/// Uma meta.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Meta {
+    /// O identificador.
+    pub id: String,
+    /// O que quem usa preencheu.
+    pub dados: DadosDaMeta,
+}
+
+impl From<tipos::Objetivo> for Meta {
+    fn from(o: tipos::Objetivo) -> Self {
+        Self {
+            id: o.id.to_string(),
+            dados: DadosDaMeta {
+                nome: o.nome,
+                alvo: o.alvo.centavos(),
+                inicio: o.inicio.to_string(),
+                prazo: o.prazo.to_string(),
+                conta: o.conta.to_string(),
+                cor: o.cor,
+                icone: o.icone,
+            },
+        }
+    }
+}
+
+/// As metas vivas do espaco, pelo prazo.
+///
+/// # Errors
+/// `sessao.fechada` sem sessao aberta; ou a [`Falha`] com o codigo do erro do nucleo.
+pub fn metas(espaco: String) -> Result<Vec<Meta>, Falha> {
+    com_banco(|banco| {
+        Ok(banco
+            .metas(id_de(&espaco)?)?
+            .into_iter()
+            .map(Meta::from)
+            .collect())
+    })
+}
+
+/// Grava a meta: sem identificador cria uma no espaco; com identificador altera so' o que mudou.
+///
+/// # Errors
+/// `meta.campos` com alvo que nao e' positivo ou prazo antes do inicio; `registro.em_uso` se a conta ja' for de
+/// outra meta; `registro.referencia` se a conta for cartao; ou a [`Falha`] com o codigo do erro do nucleo.
+pub fn salvar_meta(espaco: String, id: Option<String>, dados: DadosDaMeta) -> Result<Meta, Falha> {
+    com_banco(|banco| {
+        let alvo = Dinheiro::de_centavos(dados.alvo);
+        let inicio = mes_de(&dados.inicio)?;
+        let prazo = mes_de(&dados.prazo)?;
+        let conta = id_de(&dados.conta)?;
+        let gravada: tipos::Objetivo = if let Some(id) = id {
+            let id = id_de(&id)?;
+            let atual: tipos::Objetivo = banco.obter(id)?;
+            let campos = tipos::CamposObjetivo {
+                nome: mudou(dados.nome, &atual.nome),
+                alvo: mudou(alvo, &atual.alvo),
+                inicio: mudou(inicio, &atual.inicio),
+                prazo: mudou(prazo, &atual.prazo),
+                conta: mudou(conta, &atual.conta),
+                cor: mudou(dados.cor, &atual.cor),
+                icone: mudou(dados.icone, &atual.icone),
+                excluido: None,
+            };
+            if campos == tipos::CamposObjetivo::default() {
+                atual
+            } else {
+                banco.alterar(id, campos)?
+            }
+        } else {
+            let campos = tipos::CamposObjetivo {
+                nome: Some(dados.nome),
+                alvo: Some(alvo),
+                inicio: Some(inicio),
+                prazo: Some(prazo),
+                conta: Some(conta),
+                cor: Some(dados.cor),
+                icone: Some(dados.icone),
+                excluido: None,
+            };
+            banco.criar(id_de(&espaco)?, campos)?
+        };
+        Ok(gravada.into())
+    })
+}
+
+/// De onde vem a base do mes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Origem {
+    /// O teto do mes.
+    Teto,
+    /// Sem teto: a renda prevista.
+    Renda,
+}
+
+mesma_opcao!(Origem, tipos::Origem, [Teto, Renda]);
+
+/// Uma categoria contra o teto dela.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SituacaoDaCategoria {
+    /// Sem teto.
+    SemTeto,
+    /// Abaixo de 80%.
+    Folga,
+    /// De 80% ate' abaixo do teto.
+    Perto,
+    /// No teto ou acima.
+    Estourou,
+}
+
+mesma_opcao!(
+    SituacaoDaCategoria,
+    tipos::SituacaoDaCategoria,
+    [SemTeto, Folga, Perto, Estourou]
+);
+
+/// Uma meta contra o prazo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SituacaoDaMeta {
+    /// Chegou ao alvo.
+    Concluida,
+    /// Alem do esperado.
+    Adiantada,
+    /// No esperado.
+    EmDia,
+    /// Abaixo do esperado ou com o prazo vencido.
+    Atrasada,
+}
+
+mesma_opcao!(
+    SituacaoDaMeta,
+    tipos::SituacaoDaMeta,
+    [Concluida, Adiantada, EmDia, Atrasada]
+);
+
+/// Uma categoria no plano, em centavos.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CategoriaNoPlano {
+    /// A categoria; vazio e' o que nao tem categoria.
+    pub categoria: Option<String>,
+    /// O teto, se houver.
+    pub teto: Option<i64>,
+    /// O lancado mais o previsto no mes.
+    pub gasto: i64,
+    /// Contra o teto.
+    pub situacao: SituacaoDaCategoria,
+}
+
+/// Uma meta no plano, em centavos.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MetaNoPlano {
+    /// A meta.
+    pub meta: String,
+    /// O saldo da conta dela hoje.
+    pub guardado: i64,
+    /// O aporte do mes para chegar no prazo.
+    pub sugerido: i64,
+    /// O que entrou na conta dela neste mes.
+    pub feito: i64,
+    /// O que ainda falta aportar neste mes.
+    pub falta: i64,
+    /// Contra o prazo.
+    pub situacao: SituacaoDaMeta,
+}
+
+/// O plano do mes, em centavos.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlanoDoMes {
+    /// A base do mes; vazio sem teto e sem renda.
+    pub base: Option<i64>,
+    /// De onde veio a base.
+    pub origem: Option<Origem>,
+    /// O que entrou e o que vai entrar no mes.
+    pub renda_prevista: i64,
+    /// A base menos o gasto, o previsto e o que falta aportar; negativo e' "acima do plano".
+    pub sobra: Option<i64>,
+    /// Os dias que faltam no mes, contando hoje.
+    pub dias: u8,
+    /// Quanto da' para gastar por dia; vazio se nao sobra.
+    pub por_dia: Option<i64>,
+    /// O teto passa da renda prevista.
+    pub teto_acima_da_renda: bool,
+    /// As categorias com gasto ou teto no mes.
+    pub categorias: Vec<CategoriaNoPlano>,
+    /// As metas vivas.
+    pub metas: Vec<MetaNoPlano>,
+}
+
+impl From<tipos::PlanoDoMes> for PlanoDoMes {
+    fn from(p: tipos::PlanoDoMes) -> Self {
+        Self {
+            base: p.base.map(Dinheiro::centavos),
+            origem: p.origem.map(Origem::from),
+            renda_prevista: p.renda_prevista.centavos(),
+            sobra: p.sobra.map(Dinheiro::centavos),
+            dias: p.dias,
+            por_dia: p.por_dia.map(Dinheiro::centavos),
+            teto_acima_da_renda: p.teto_acima_da_renda,
+            categorias: p
+                .categorias
+                .into_iter()
+                .map(|c| CategoriaNoPlano {
+                    categoria: c.categoria.map(|id| id.to_string()),
+                    teto: c.teto.map(Dinheiro::centavos),
+                    gasto: c.gasto.centavos(),
+                    situacao: c.situacao.into(),
+                })
+                .collect(),
+            metas: p
+                .metas
+                .into_iter()
+                .map(|m| MetaNoPlano {
+                    meta: m.meta.to_string(),
+                    guardado: m.guardado.centavos(),
+                    sugerido: m.sugerido.centavos(),
+                    feito: m.feito.centavos(),
+                    falta: m.falta.centavos(),
+                    situacao: m.situacao.into(),
+                })
+                .collect(),
+        }
+    }
+}
+
+/// O plano do mes de `hoje` (`AAAA-MM-DD`): quanto ainda da' para gastar, as categorias e as metas.
+///
+/// # Errors
+/// `sessao.fechada` sem sessao aberta; ou a [`Falha`] com o codigo do erro do nucleo.
+pub fn plano(espaco: String, hoje: String) -> Result<PlanoDoMes, Falha> {
+    com_banco(|banco| Ok(banco.plano(id_de(&espaco)?, data_de(&hoje)?)?.into()))
 }

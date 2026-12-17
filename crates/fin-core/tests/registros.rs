@@ -944,6 +944,8 @@ fn cada_erro_tem_o_seu_codigo() {
         (Erro::Invalido(Invalido::Texto), "texto.invalido"),
         (Erro::Invalido(Invalido::Incompleto), "registro.incompleto"),
         (Erro::Invalido(Invalido::ValorZero), "lancamento.valor_zero"),
+        (Erro::Invalido(Invalido::Teto), "teto.valor"),
+        (Erro::Invalido(Invalido::Meta), "meta.campos"),
         (
             Erro::Invalido(Invalido::ValorNaoPositivo),
             "transferencia.valor",

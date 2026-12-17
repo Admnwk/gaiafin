@@ -17,6 +17,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 /// O que o nucleo grava, abre ou cria.
 const escritasDoNucleo = {
+  'definirTeto',
+  'salvarMeta',
   'criarGuarda',
   'abrirComSegredo',
   'recuperarComFrase',
@@ -60,6 +62,9 @@ const leiturasDoNucleo = {
   'previstas',
   'sugestoesDeFixas',
   'projecao',
+  'plano',
+  'tetos',
+  'metas',
   'autoteste',
 };
 

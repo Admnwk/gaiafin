@@ -8,8 +8,8 @@
 //! ordem; por isso o registro de operacoes basta para refazer o banco em outro aparelho.
 
 use crate::{
-    CamposCategoria, CamposConta, CamposEspaco, CamposLancamento, CamposPulo, CamposRecorrencia,
-    CamposTransferencia, Id, Relogio,
+    CamposCategoria, CamposConta, CamposEspaco, CamposLancamento, CamposObjetivo, CamposPulo,
+    CamposRecorrencia, CamposTeto, CamposTransferencia, Id, Relogio,
 };
 use serde::{Deserialize, Serialize};
 
@@ -31,6 +31,10 @@ pub enum Mudanca {
     Recorrencia(CamposRecorrencia),
     /// Mudanca de um pulo de conta fixa.
     Pulo(CamposPulo),
+    /// Mudanca de um teto do plano do mes.
+    Teto(CamposTeto),
+    /// Mudanca de uma meta.
+    Objetivo(CamposObjetivo),
 }
 
 /// Uma operacao gravada.

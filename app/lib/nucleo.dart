@@ -13,11 +13,13 @@ export 'ponte/api.dart'
         Autoteste,
         Cartao,
         Categoria,
+        CategoriaNoPlano,
         Conta,
         ContaFixa,
         DadosDaCategoria,
         DadosDaConta,
         DadosDaContaFixa,
+        DadosDaMeta,
         DadosDaTransferencia,
         DadosDoLancamento,
         DiaProjetado,
@@ -27,16 +29,23 @@ export 'ponte/api.dart'
         FiltroDeMovimentos,
         Frequencia,
         Habitos,
+        Meta,
+        MetaNoPlano,
         Movimento,
         NaturezaDaCategoria,
+        Origem,
+        PlanoDoMes,
         Posicao,
         Prevista,
         Rascunho,
         SaldoDaConta,
         SentidoDoMovimento,
+        SituacaoDaCategoria,
         SituacaoDaFatura,
         SituacaoDaGuarda,
+        SituacaoDaMeta,
         SugestaoDeFixa,
+        Teto,
         TipoDeConta,
         TipoDeEspaco,
         TipoDeRegistro,
@@ -124,6 +133,17 @@ abstract class Nucleo {
   Future<String> pular(String fixa, String competencia);
   Future<List<SugestaoDeFixa>> sugestoesDeFixas(String espaco, String hoje);
   Future<List<DiaProjetado>> projecao(String espaco, String hoje, String ate);
+
+  Future<PlanoDoMes> plano(String espaco, String hoje);
+  Future<List<Teto>> tetos(String espaco);
+  Future<Teto> definirTeto(
+    String espaco,
+    String? categoria,
+    int? valor,
+    String desde,
+  );
+  Future<List<Meta>> metas(String espaco);
+  Future<Meta> salvarMeta(String espaco, String? id, DadosDaMeta dados);
 
   Future<Autoteste> autoteste();
 }
@@ -316,6 +336,33 @@ class NucleoDaPonte implements Nucleo {
   @override
   Future<List<DiaProjetado>> projecao(String espaco, String hoje, String ate) =>
       ponte.projecao(espaco: espaco, hoje: hoje, ate: ate);
+
+  @override
+  Future<PlanoDoMes> plano(String espaco, String hoje) =>
+      ponte.plano(espaco: espaco, hoje: hoje);
+
+  @override
+  Future<List<Teto>> tetos(String espaco) => ponte.tetos(espaco: espaco);
+
+  @override
+  Future<Teto> definirTeto(
+    String espaco,
+    String? categoria,
+    int? valor,
+    String desde,
+  ) => ponte.definirTeto(
+    espaco: espaco,
+    categoria: categoria,
+    valor: valor,
+    desde: desde,
+  );
+
+  @override
+  Future<List<Meta>> metas(String espaco) => ponte.metas(espaco: espaco);
+
+  @override
+  Future<Meta> salvarMeta(String espaco, String? id, DadosDaMeta dados) =>
+      ponte.salvarMeta(espaco: espaco, id: id, dados: dados);
 
   @override
   Future<Autoteste> autoteste() => ponte.autoteste(pasta: pastaTemporaria);
