@@ -422,7 +422,7 @@ class _Resumo extends StatelessWidget {
     final suave = tema.textTheme.bodySmall?.copyWith(
       color: tema.colorScheme.onSurfaceVariant,
     );
-    Widget parte(String nome, int centavos, Color cor, IconData icone) =>
+    Widget parte(String nome, int? centavos, Color cor, IconData icone) =>
         Expanded(
           child: Row(
             children: [
@@ -475,7 +475,7 @@ class _Resumo extends StatelessWidget {
               fit: .scaleDown,
               alignment: .centerLeft,
               child: Valor(
-                sessao.posicao?.total ?? 0,
+                sessao.posicao?.total,
                 key: const Key('saldo'),
                 oculto: oculto,
                 estilo: tema.textTheme.displaySmall,
@@ -488,14 +488,14 @@ class _Resumo extends StatelessWidget {
               children: [
                 parte(
                   'Entrou',
-                  totais?.entradas ?? 0,
+                  totais?.entradas,
                   aparencia.entrada,
                   Icons.south_west,
                 ),
                 const SizedBox(width: 12),
                 parte(
                   'Saiu',
-                  (totais?.saidas ?? 0).abs(),
+                  totais?.saidas.abs(),
                   aparencia.saida,
                   Icons.north_east,
                 ),

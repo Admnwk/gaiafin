@@ -54,7 +54,8 @@ const Map<String, String> _erros = {
   'cartao.campos': 'Limite e conta que paga só existem em cartão.',
   'cartao.fatura':
       'Informe o dia do fechamento e o do vencimento deste cartão.',
-  'lancamento.parcela': 'Escolha de 2 a 120 parcelas.',
+  'lancamento.parcela':
+      'Escolha de 2 a 120 parcelas, cada uma de pelo menos R\$ 0,01.',
   'lancamento.competencia': 'Esse lançamento não pertence a essa conta fixa.',
   'recorrencia.regra':
       'Confira a repetição: a cada 1 a 12, e o fim depois do início.',

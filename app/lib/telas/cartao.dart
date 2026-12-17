@@ -691,6 +691,17 @@ class _EstadoDePagar extends State<_Pagar> with UmaDeCadaVez {
             rotulo: 'Valor',
             aoMudar: (centavos) => setState(() => _valor = centavos),
           ),
+          // pagar a mais e' permitido (o banco aceita), mas um zero a mais no valor tambem cai aqui: fica dito
+          if (_valor > widget.fatura.restante)
+            Padding(
+              key: const Key('pagamento_a_mais'),
+              padding: const .only(top: 8),
+              child: Text(
+                '${dinheiro(_valor - widget.fatura.restante)} a mais que o que '
+                'falta: fica de crédito para as próximas faturas.',
+                style: TextStyle(color: tema.colorScheme.tertiary),
+              ),
+            ),
           if (_erro != null)
             Padding(
               padding: const .only(top: 8),

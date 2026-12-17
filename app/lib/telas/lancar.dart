@@ -265,11 +265,11 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
 
   Future<void> _escolherData() async {
     final hoje = _sessao.agora();
-    final escolhido = await showDatePicker(
-      context: context,
-      initialDate: deIso(_data),
-      firstDate: DateTime(hoje.year - 10),
-      lastDate: DateTime(hoje.year + 2, 12, 31),
+    final escolhido = await escolherData(
+      context,
+      inicial: deIso(_data),
+      primeiro: DateTime(hoje.year - 10),
+      ultimo: DateTime(hoje.year + 2, 12, 31),
     );
     if (escolhido != null) setState(() => _data = paraIso(escolhido));
   }

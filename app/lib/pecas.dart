@@ -185,7 +185,8 @@ class Valor extends StatelessWidget {
     this.comMais = false,
   });
 
-  final int centavos;
+  /// `null` enquanto o saldo nao foi lido (ou a leitura falhou): aparece `R$ --`, nunca um zero que nao existe.
+  final int? centavos;
   final TextStyle? estilo;
   final bool oculto;
 
@@ -196,11 +197,19 @@ class Valor extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final aparencia = Aparencia.de(context);
-    final cor = !comCor || centavos == 0
+    final centavos = this.centavos;
+    final cor = !comCor || centavos == null || centavos == 0
         ? null
         : (centavos > 0 ? aparencia.entrada : aparencia.saida);
     return Text(
-      oculto ? valorOculto : dinheiro(centavos, comMais: comMais),
+      oculto
+          ? valorOculto
+          : centavos == null
+          ? 'R\$ --'
+          : dinheiro(centavos, comMais: comMais),
+      semanticsLabel: centavos == null && !oculto
+          ? 'valor ainda não lido'
+          : null,
       maxLines: 1,
       softWrap: false,
       style: (estilo ?? DefaultTextStyle.of(context).style).copyWith(
@@ -279,7 +288,7 @@ class _EstadoDoCampoDeValor extends State<CampoDeValor> {
       controller: _texto,
       keyboardType: TextInputType.number,
       textAlign: .end,
-      inputFormatters: [_SoCentavos()],
+      inputFormatters: [SoCentavos()],
       style: const TextStyle(fontFeatures: algarismosDeTabela),
       decoration: InputDecoration(labelText: widget.rotulo, prefixText: 'R\$ '),
       onChanged: (texto) => widget.aoMudar(centavosDoTexto(texto)),
@@ -292,7 +301,10 @@ const int digitosDoValor = 12;
 
 /// Os centavos escritos num texto, olhando so' os digitos: `1.234,56` e `123456` dao 123456.
 int centavosDoTexto(String texto) {
-  final digitos = texto.replaceAll(RegExp('[^0-9]'), '');
+  // os zeros da esquerda nao contam no limite: `0,00` + `1234567890` sao dez digitos, nao treze
+  final digitos = texto
+      .replaceAll(RegExp('[^0-9]'), '')
+      .replaceFirst(RegExp('^0+'), '');
   if (digitos.isEmpty) return 0;
   final cabem = digitos.length > digitosDoValor
       ? digitos.substring(0, digitosDoValor)
@@ -300,18 +312,115 @@ int centavosDoTexto(String texto) {
   return int.parse(cabem);
 }
 
-class _SoCentavos extends TextInputFormatter {
+/// Os centavos de um valor colado, lido como no Brasil: `1234,5`, `1.234,56`, `R$ 84,90`, `84.90`. A virgula
+/// separa os centavos (um ou dois digitos) e o ponto, os milhares (grupos de tres); sem virgula, um ponto seguido
+/// de um ou dois digitos separa os centavos. O sinal e' ignorado (o campo guarda o valor sem sinal). `null` se o
+/// texto nao for um valor ou passar de [digitosDoValor] digitos.
+int? centavosColados(String colado) {
+  var texto = colado.trim();
+  if (texto.startsWith('-') || texto.startsWith('+')) {
+    texto = texto.substring(1).trimLeft();
+  }
+  if (texto.startsWith('R\$')) texto = texto.substring(2).trimLeft();
+  if (texto.startsWith('-') || texto.startsWith('+')) {
+    texto = texto.substring(1).trimLeft();
+  }
+  String inteiro;
+  String? decimal;
+  final virgula = texto.indexOf(',');
+  final ponto = texto.lastIndexOf('.');
+  if (virgula >= 0) {
+    inteiro = texto.substring(0, virgula);
+    decimal = texto.substring(virgula + 1);
+  } else if (ponto >= 0 &&
+      !texto.substring(0, ponto).contains('.') &&
+      texto.length - ponto - 1 <= 2) {
+    inteiro = texto.substring(0, ponto);
+    decimal = texto.substring(ponto + 1);
+  } else {
+    inteiro = texto;
+  }
+  final soDigitos = RegExp(r'^[0-9]+$');
+  if (inteiro.contains('.')) {
+    final grupos = inteiro.split('.');
+    if (grupos.first.isEmpty || grupos.first.length > 3) return null;
+    if (grupos.skip(1).any((g) => g.length != 3)) return null;
+    inteiro = grupos.join();
+  }
+  if (!soDigitos.hasMatch(inteiro)) return null;
+  final centavos = switch (decimal) {
+    null => '00',
+    final d when d.length == 1 && soDigitos.hasMatch(d) => '${d}0',
+    final d when d.length == 2 && soDigitos.hasMatch(d) => d,
+    _ => null,
+  };
+  if (centavos == null) return null;
+  final digitos = '$inteiro$centavos'.replaceFirst(RegExp('^0+(?=.)'), '');
+  if (digitos.length > digitosDoValor) return null;
+  return int.parse(digitos);
+}
+
+/// O campo de valor enche da direita para a esquerda, digito a digito (`1`, `12`, `1,23`). O texto que entra com
+/// virgula, ponto ou simbolo (colado) e' lido como um valor escrito (`1234,5` da' 1.234,50); o que nao for valor,
+/// ou nao couber, e' recusado sem mudar o campo, em vez de virar outro numero.
+class SoCentavos extends TextInputFormatter {
   @override
   TextEditingValue formatEditUpdate(
     TextEditingValue antigo,
     TextEditingValue novo,
   ) {
-    final texto = numero(centavosDoTexto(novo.text));
+    final int centavos;
+    final colado = _inserido(antigo, novo);
+    // so' digitos: a mascara (digitar, ou o teclado que troca o texto inteiro); com virgula, ponto ou `R$`: um
+    // valor escrito, lido como tal (`1234,5` nao vira 123,45)
+    if (colado.contains(RegExp('[^0-9]'))) {
+      final lido = centavosColados(colado);
+      if (lido == null) return antigo;
+      centavos = lido;
+    } else {
+      final digitos = novo.text.replaceAll(RegExp('[^0-9]'), '');
+      final semZeros = digitos.replaceFirst(RegExp('^0+'), '');
+      if (semZeros.length > digitosDoValor) return antigo;
+      centavos = centavosDoTexto(novo.text);
+    }
+    final texto = numero(centavos);
     return TextEditingValue(
       text: texto,
       selection: TextSelection.collapsed(offset: texto.length),
     );
   }
+}
+
+/// O trecho que entrou no campo nesta edicao: o que foi escrito ou colado no lugar da selecao antiga. Sem selecao
+/// conhecida, o miolo que difere entre o texto antigo e o novo.
+String _inserido(TextEditingValue antigo, TextEditingValue novo) {
+  final selecao = antigo.selection;
+  final fim = novo.selection.baseOffset;
+  if (selecao.isValid && novo.selection.isCollapsed) {
+    final inicio = selecao.start;
+    final removido = selecao.end - selecao.start;
+    if (fim >= inicio &&
+        fim <= novo.text.length &&
+        novo.text.length - (fim - inicio) == antigo.text.length - removido &&
+        novo.text.startsWith(antigo.text.substring(0, inicio)) &&
+        novo.text.endsWith(antigo.text.substring(selecao.end))) {
+      return novo.text.substring(inicio, fim);
+    }
+  }
+  var prefixo = 0;
+  while (prefixo < antigo.text.length &&
+      prefixo < novo.text.length &&
+      antigo.text[prefixo] == novo.text[prefixo]) {
+    prefixo++;
+  }
+  var sufixo = 0;
+  while (sufixo < antigo.text.length - prefixo &&
+      sufixo < novo.text.length - prefixo &&
+      antigo.text[antigo.text.length - 1 - sufixo] ==
+          novo.text[novo.text.length - 1 - sufixo]) {
+    sufixo++;
+  }
+  return novo.text.substring(prefixo, novo.text.length - sufixo);
 }
 
 /// Mostra o erro numa faixa no pe' da tela, com o texto que o codigo dele tem.
@@ -374,4 +483,21 @@ class Pagina extends StatelessWidget {
       ),
     );
   }
+}
+
+/// O calendario para escolher uma data. A janela `primeiro`..`ultimo` e' alargada ate' a data de partida: uma
+/// parcela de daqui a quatro anos ou uma conta fixa antiga abrem no dia delas, sem o calendario recusar a abrir.
+Future<DateTime?> escolherData(
+  BuildContext context, {
+  required DateTime inicial,
+  required DateTime primeiro,
+  required DateTime ultimo,
+}) {
+  final dia = DateUtils.dateOnly(inicial);
+  return showDatePicker(
+    context: context,
+    initialDate: dia,
+    firstDate: dia.isBefore(primeiro) ? dia : primeiro,
+    lastDate: dia.isAfter(ultimo) ? dia : ultimo,
+  );
 }

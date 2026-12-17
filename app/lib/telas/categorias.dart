@@ -40,24 +40,22 @@ class _EstadoDasCategorias extends State<TelaCategorias> {
   Widget build(BuildContext context) {
     final tema = Theme.of(context);
     final todas = widget.sessao.categorias;
-    final emUso = categoriasEmOrdem(
-      todas.where((c) => !c.dados.arquivada).toList(),
-      _natureza,
-    );
+    final naoArquivadas = todas.where((c) => !c.dados.arquivada).toList();
+    final emUso = categoriasEmOrdem(naoArquivadas, _natureza);
     final arquivadas = todas
         .where((c) => c.dados.arquivada && c.dados.natureza == _natureza)
         .toList();
     Widget linha(Categoria categoria) => ListTile(
       key: Key('categoria_${categoria.dados.nome}'),
       contentPadding: .only(
-        left: categoria.dados.pai == null ? 20 : 52,
+        left: eParte(categoria, naoArquivadas) ? 52 : 20,
         right: 20,
       ),
-      dense: categoria.dados.pai != null,
+      dense: eParte(categoria, naoArquivadas),
       leading: Marca(
         cor: categoria.dados.cor,
         icone: categoria.dados.icone,
-        tamanho: categoria.dados.pai == null ? 40 : 30,
+        tamanho: eParte(categoria, naoArquivadas) ? 30 : 40,
       ),
       title: Text(categoria.dados.nome),
       onTap: () => _abrir(categoria),
@@ -139,7 +137,11 @@ class TelaCategoria extends StatefulWidget {
 
 class _EstadoDaCategoria extends State<TelaCategoria> with UmaDeCadaVez {
   late final _nome = TextEditingController(text: widget.categoria?.dados.nome);
-  late String? _pai = widget.categoria?.dados.pai;
+  // a mae que nao existe mais (excluida) conta como nenhuma: e' assim que a lista ja' mostra esta categoria
+  late String? _pai =
+      widget.sessao.categorias.any((c) => c.id == widget.categoria?.dados.pai)
+      ? widget.categoria?.dados.pai
+      : null;
   late bool _arquivada = widget.categoria?.dados.arquivada ?? false;
   late String? _cor = widget.categoria?.dados.cor ?? 'verde';
   late String? _icone = widget.categoria?.dados.icone ?? 'ponto';
@@ -188,6 +190,10 @@ class _EstadoDaCategoria extends State<TelaCategoria> with UmaDeCadaVez {
     final todas = widget.sessao.categoriasEmUso;
     // uma categoria com partes nao pode virar parte de outra: so' ha' dois niveis
     final temPartes = id != null && todas.any((c) => c.dados.pai == id);
+    // a mae marcada que saiu das escolhas (arquivada); procurada sem supor que ainda esteja na sessao
+    final maeArquivada = _pai == null || todas.any((m) => m.id == _pai)
+        ? null
+        : widget.sessao.categorias.where((c) => c.id == _pai).firstOrNull;
     final maes = todas
         .where(
           (c) =>
@@ -229,7 +235,7 @@ class _EstadoDaCategoria extends State<TelaCategoria> with UmaDeCadaVez {
                   counterText: '',
                 ),
               ),
-              if (!temPartes && maes.isNotEmpty) ...[
+              if (!temPartes && (maes.isNotEmpty || maeArquivada != null)) ...[
                 const SizedBox(height: 16),
                 Text('Faz parte de', style: tema.textTheme.titleSmall),
                 const SizedBox(height: 8),
@@ -242,6 +248,14 @@ class _EstadoDaCategoria extends State<TelaCategoria> with UmaDeCadaVez {
                       selected: _pai == null,
                       onSelected: (_) => setState(() => _pai = null),
                     ),
+                    // a mae arquivada continua marcada ate' quem usa escolher outra
+                    if (maeArquivada != null)
+                      ChoiceChip(
+                        showCheckmark: false,
+                        label: Text('${maeArquivada.dados.nome} (arquivada)'),
+                        selected: true,
+                        onSelected: (_) {},
+                      ),
                     for (final mae in maes)
                       ChoiceChip(
                         key: Key('mae_${mae.dados.nome}'),

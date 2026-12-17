@@ -398,11 +398,11 @@ class _EstadoDaFixa extends State<TelaFixa> with UmaDeCadaVez {
 
   Future<String?> _escolherDia(String? atual) async {
     final hoje = _sessao.agora();
-    final escolhido = await showDatePicker(
-      context: context,
-      initialDate: atual == null ? hoje : deIso(atual),
-      firstDate: DateTime(hoje.year - 10),
-      lastDate: DateTime(hoje.year + 30, 12, 31),
+    final escolhido = await escolherData(
+      context,
+      inicial: atual == null ? hoje : deIso(atual),
+      primeiro: DateTime(hoje.year - 10),
+      ultimo: DateTime(hoje.year + 30, 12, 31),
     );
     return escolhido == null ? atual : paraIso(escolhido);
   }

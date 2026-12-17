@@ -5,6 +5,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gaiafin/formatos.dart';
 import 'package:gaiafin/nucleo.dart';
+import 'package:gaiafin/pecas.dart';
 import 'package:gaiafin/telas/agenda.dart';
 import 'package:gaiafin/telas/contas.dart';
 import 'package:material_ui/material_ui.dart';
@@ -128,6 +129,18 @@ void main() {
       // pagar a de janeiro pela Carteira: o pagamento e' transferencia para o cartao
       await tocar(tester, find.byKey(const Key('fatura_2027-01')));
       await tocar(tester, find.byKey(const Key('pagar_fatura')));
+      // um zero a mais no valor: o pagamento a mais fica dito antes de lancar
+      final valor = find.descendant(
+        of: find.byType(CampoDeValor),
+        matching: find.byType(TextField),
+      );
+      expect(find.byKey(const Key('pagamento_a_mais')), findsNothing);
+      await tester.enterText(valor, '1000000');
+      await tester.pumpAndSettle();
+      expect(find.textContaining('${dinheiro(990000)} a mais'), findsOneWidget);
+      await tester.enterText(valor, '10000');
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('pagamento_a_mais')), findsNothing);
       await tocar(tester, find.byKey(const Key('confirmar_pagamento')));
       expect(find.text('Pagamento lançado.'), findsOneWidget);
       final pagamento = banca.nucleo.lancados.singleWhere(

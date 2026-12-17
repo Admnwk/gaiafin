@@ -853,11 +853,11 @@ class _EstadoDeConfirmar extends State<_Confirmar> with UmaDeCadaVez {
             leading: const Icon(Icons.event_outlined),
             title: Text(diaDaLista(_data, hoje)),
             onTap: () async {
-              final escolhido = await showDatePicker(
-                context: context,
-                initialDate: deIso(_data),
-                firstDate: DateTime(hoje.year - 2),
-                lastDate: DateTime(hoje.year + 2, 12, 31),
+              final escolhido = await escolherData(
+                context,
+                inicial: deIso(_data),
+                primeiro: DateTime(hoje.year - 2),
+                ultimo: DateTime(hoje.year + 2, 12, 31),
               );
               if (escolhido != null) {
                 setState(() => _data = paraIso(escolhido));

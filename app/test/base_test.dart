@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:gaiafin/formatos.dart';
 import 'package:gaiafin/nucleo.dart';
 import 'package:gaiafin/pecas.dart';
+import 'package:gaiafin/telas/escolhas.dart';
 import 'package:gaiafin/tema.dart';
 import 'package:gaiafin/textos.dart';
 import 'package:material_ui/material_ui.dart';
@@ -55,6 +56,72 @@ void main() {
       expect(centavosDoTexto('1.234,56'), 123456);
       expect(centavosDoTexto('R\$ 0,07'), 7);
       expect(centavosDoTexto('9' * 20), 999999999999);
+    });
+
+    test('o valor colado e lido como escrito, ou recusado', () {
+      expect(centavosColados('1234,5'), 123450);
+      expect(centavosColados('1.234,56'), 123456);
+      expect(centavosColados('R\$ 84,90'), 8490);
+      expect(centavosColados('-R\$ 7,5'), 750);
+      expect(centavosColados('84.90'), 8490);
+      expect(centavosColados('1.234'), 123400);
+      expect(centavosColados('84'), 8400);
+      expect(centavosColados('9.999.999.999,99'), 999999999999);
+      expect(centavosColados('10.000.000.000,00'), isNull);
+      expect(centavosColados('1,234'), isNull);
+      expect(centavosColados('12.34.56'), isNull);
+      expect(centavosColados('pizza'), isNull);
+      expect(centavosColados(''), isNull);
+    });
+
+    test('o campo de valor: digitar enche pela direita, colar le o valor', () {
+      final campo = SoCentavos();
+      TextEditingValue no(String texto, {int? base, int? fim}) =>
+          TextEditingValue(
+            text: texto,
+            selection: TextSelection(
+              baseOffset: base ?? texto.length,
+              extentOffset: fim ?? base ?? texto.length,
+            ),
+          );
+      // digitar: '1,23' + '4' = 12,34
+      expect(campo.formatEditUpdate(no('1,23'), no('1,234')).text, '12,34');
+      // colar sobre o campo inteiro selecionado
+      expect(
+        campo.formatEditUpdate(no('0,00', base: 0, fim: 4), no('1234,5')).text,
+        '1.234,50',
+      );
+      // colar no fim do campo vazio
+      expect(
+        campo.formatEditUpdate(no('0,00'), no('0,001234,5')).text,
+        '1.234,50',
+      );
+      // colar o que nao e' valor, ou nao cabe: o campo fica como estava
+      expect(campo.formatEditUpdate(no('5,00'), no('5,00abc')).text, '5,00');
+      expect(
+        campo.formatEditUpdate(no('5,00'), no('5,00${'9' * 13}')).text,
+        '5,00',
+      );
+      // o teclado (ou o teste) que troca o texto inteiro: so' digitos seguem a mascara; com virgula, o valor
+      expect(campo.formatEditUpdate(no('0,00'), no('500000')).text, '5.000,00');
+      expect(
+        campo.formatEditUpdate(no('0,00'), no('1.234,56')).text,
+        '1.234,56',
+      );
+      expect(
+        campo.formatEditUpdate(no('12,34', base: 0, fim: 5), no('1234,5')).text,
+        '1.234,50',
+      );
+      // so' digitos colados no fim do campo vazio: os zeros de `0,00` nao tomam o lugar dos ultimos digitos
+      expect(
+        campo.formatEditUpdate(no('0,00'), no('0,001234567890')).text,
+        '12.345.678,90',
+      );
+      // apagar
+      expect(campo.formatEditUpdate(no('12,34'), no('12,3')).text, '1,23');
+      // digitar o 13o digito: recusado, nao corta
+      const cheio = '9.999.999.999,99';
+      expect(campo.formatEditUpdate(no(cheio), no('${cheio}1')).text, cheio);
     });
   });
 
@@ -206,5 +273,72 @@ void main() {
       expect(nomeDaNatureza(.despesa), 'Despesa');
       expect(nomeDaNatureza(.receita), 'Receita');
     });
+  });
+
+  testWidgets('o calendario abre numa data fora da janela, sem quebrar', (
+    tester,
+  ) async {
+    DateTime? escolhida;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () async => escolhida = await escolherData(
+              context,
+              inicial: DateTime(2031, 3, 14),
+              primeiro: DateTime(2016),
+              ultimo: DateTime(2028, 12, 31),
+            ),
+            child: const Text('abrir'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('abrir'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.byType(DatePickerDialog), findsOneWidget);
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    expect(escolhida, DateTime(2031, 3, 14));
+  });
+
+  test('parte de mae arquivada continua na lista, como mae', () {
+    Categoria cat(String id, String nome, {String? pai}) => Categoria(
+      id: id,
+      espaco: 'e',
+      dados: DadosDaCategoria(
+        nome: nome,
+        natureza: .despesa,
+        pai: pai,
+        arquivada: false,
+      ),
+    );
+    final casa = cat('1', 'Casa');
+    final luz = cat('2', 'Luz', pai: '1');
+    final feira = cat('3', 'Feira', pai: '9'); // a mae '9' foi arquivada
+    final mercado = cat('4', 'Mercado');
+    final emUso = [casa, luz, feira, mercado];
+    expect(categoriasEmOrdem(emUso, .despesa).map((c) => c.dados.nome), [
+      'Casa',
+      'Luz',
+      'Feira',
+      'Mercado',
+    ]);
+    expect(eParte(luz, emUso), isTrue);
+    expect(eParte(feira, emUso), isFalse);
+  });
+
+  testWidgets('saldo ainda nao lido aparece como R\$ --, nao como zero', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: temaDe(Brightness.light),
+        home: const Column(children: [Valor(null), Valor(0)]),
+      ),
+    );
+    expect(find.text('R\$ --'), findsOneWidget);
+    expect(find.text(dinheiro(0)), findsOneWidget);
   });
 }
