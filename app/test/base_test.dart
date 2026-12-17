@@ -92,8 +92,10 @@ void main() {
         '1.234,50',
       );
       // colar no fim do campo vazio
-      expect(campo.formatEditUpdate(no('0,00'), no('0,001234,5')).text,
-          '1.234,50');
+      expect(
+        campo.formatEditUpdate(no('0,00'), no('0,001234,5')).text,
+        '1.234,50',
+      );
       // colar o que nao e' valor, ou nao cabe: o campo fica como estava
       expect(campo.formatEditUpdate(no('5,00'), no('5,00abc')).text, '5,00');
       expect(
@@ -102,7 +104,10 @@ void main() {
       );
       // o teclado (ou o teste) que troca o texto inteiro: so' digitos seguem a mascara; com virgula, o valor
       expect(campo.formatEditUpdate(no('0,00'), no('500000')).text, '5.000,00');
-      expect(campo.formatEditUpdate(no('0,00'), no('1.234,56')).text, '1.234,56');
+      expect(
+        campo.formatEditUpdate(no('0,00'), no('1.234,56')).text,
+        '1.234,56',
+      );
       expect(
         campo.formatEditUpdate(no('12,34', base: 0, fim: 5), no('1234,5')).text,
         '1.234,50',
@@ -309,11 +314,26 @@ void main() {
     final feira = cat('3', 'Feira', pai: '9'); // a mae '9' foi arquivada
     final mercado = cat('4', 'Mercado');
     final emUso = [casa, luz, feira, mercado];
-    expect(
-      categoriasEmOrdem(emUso, .despesa).map((c) => c.dados.nome),
-      ['Casa', 'Luz', 'Feira', 'Mercado'],
-    );
+    expect(categoriasEmOrdem(emUso, .despesa).map((c) => c.dados.nome), [
+      'Casa',
+      'Luz',
+      'Feira',
+      'Mercado',
+    ]);
     expect(eParte(luz, emUso), isTrue);
     expect(eParte(feira, emUso), isFalse);
+  });
+
+  testWidgets('saldo ainda nao lido aparece como R\$ --, nao como zero', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: temaDe(Brightness.light),
+        home: const Column(children: [Valor(null), Valor(0)]),
+      ),
+    );
+    expect(find.text('R\$ --'), findsOneWidget);
+    expect(find.text(dinheiro(0)), findsOneWidget);
   });
 }

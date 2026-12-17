@@ -51,7 +51,9 @@ class TelaContas extends StatelessWidget {
       title: Text(conta.dados.nome),
       subtitle: Text(subtituloDaConta(conta.dados)),
       trailing: Valor(
-        saldos[conta.id] ?? conta.dados.saldoInicial,
+        sessao.posicao == null
+            ? null
+            : saldos[conta.id] ?? conta.dados.saldoInicial,
         oculto: oculto,
         estilo: tema.textTheme.titleMedium,
       ),
@@ -84,7 +86,7 @@ class TelaContas extends StatelessWidget {
             contentPadding: const .symmetric(horizontal: 20),
             title: const Text('Total'),
             trailing: Valor(
-              sessao.posicao?.total ?? 0,
+              sessao.posicao?.total,
               oculto: oculto,
               estilo: tema.textTheme.titleLarge,
             ),

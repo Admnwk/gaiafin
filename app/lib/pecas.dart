@@ -185,7 +185,8 @@ class Valor extends StatelessWidget {
     this.comMais = false,
   });
 
-  final int centavos;
+  /// `null` enquanto o saldo nao foi lido (ou a leitura falhou): aparece `R$ --`, nunca um zero que nao existe.
+  final int? centavos;
   final TextStyle? estilo;
   final bool oculto;
 
@@ -196,11 +197,19 @@ class Valor extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final aparencia = Aparencia.de(context);
-    final cor = !comCor || centavos == 0
+    final centavos = this.centavos;
+    final cor = !comCor || centavos == null || centavos == 0
         ? null
         : (centavos > 0 ? aparencia.entrada : aparencia.saida);
     return Text(
-      oculto ? valorOculto : dinheiro(centavos, comMais: comMais),
+      oculto
+          ? valorOculto
+          : centavos == null
+          ? 'R\$ --'
+          : dinheiro(centavos, comMais: comMais),
+      semanticsLabel: centavos == null && !oculto
+          ? 'valor ainda não lido'
+          : null,
       maxLines: 1,
       softWrap: false,
       style: (estilo ?? DefaultTextStyle.of(context).style).copyWith(

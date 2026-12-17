@@ -475,7 +475,7 @@ class _Resumo extends StatelessWidget {
               fit: .scaleDown,
               alignment: .centerLeft,
               child: Valor(
-                sessao.posicao?.total ?? 0,
+                sessao.posicao?.total,
                 key: const Key('saldo'),
                 oculto: oculto,
                 estilo: tema.textTheme.displaySmall,
