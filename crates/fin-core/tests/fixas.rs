@@ -966,3 +966,22 @@ fn semanal_com_mais_de_mil_semanas_nao_perde_as_ultimas() {
     // a ultima segunda-feira de 2046
     assert_eq!(p.last().map(|(d, _, _)| d.as_str()), Some("2046-12-31"));
 }
+
+#[test]
+fn lote_cheio_que_acaba_no_ultimo_dia_aceito_nao_falha() {
+    let mut b = bancada();
+    let casa = espaco(&mut b.banco, "Casa").id;
+    let corrente = conta(&mut b.banco, casa, "Corrente");
+    // a milesima ocorrencia cai em 31/12/2999, o ultimo dia que a data aceita
+    fixa(
+        &mut b.banco,
+        casa,
+        corrente.id,
+        "Diarista",
+        -15_000,
+        (Frequencia::Semanal, None, "2980-11-07"),
+    );
+    let p = previstas(&b.banco, casa, "1900-01-01", "2999-12-31", "2026-01-02");
+    assert_eq!(p.len(), fin_core::tipos::Regra::OCORRENCIAS_MAXIMAS);
+    assert_eq!(p.last().map(|(d, _, _)| d.as_str()), Some("2999-12-31"));
+}

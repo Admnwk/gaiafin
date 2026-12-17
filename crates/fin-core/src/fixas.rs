@@ -100,7 +100,9 @@ impl Banco {
             loop {
                 let lote = regra.ocorrencias(desde, ate)?;
                 let seguinte = match lote.last() {
-                    Some(ultima) if lote.len() >= Regra::OCORRENCIAS_MAXIMAS => {
+                    Some(ultima)
+                        if lote.len() >= Regra::OCORRENCIAS_MAXIMAS && ultima.data < ate =>
+                    {
                         Some(ultima.data.somar_dias(1)?)
                     }
                     _ => None,
