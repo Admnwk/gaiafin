@@ -54,8 +54,10 @@ pub fn ler_ofx(bytes: &[u8]) -> Result<Leitura, ErroDeLeitura> {
     let mut ordem = 0u32;
     let mut sem_fechamento = 0u32;
     let mut cortadas = 0u32;
+    let mut saldos_ilegiveis = 0u32;
     for (inicio, fim, cartao) in contas(&doc) {
-        let mut conta = cabeca_da_conta(&doc, inicio, fim, cartao);
+        let (mut conta, ilegivel) = cabeca_da_conta(&doc, inicio, fim, cartao);
+        saldos_ilegiveis += u32::from(ilegivel);
         for (de, ate, fechada) in transacoes(&doc, inicio, fim) {
             ordem += 1;
             sem_fechamento += u32::from(!fechada);
@@ -75,6 +77,9 @@ pub fn ler_ofx(bytes: &[u8]) -> Result<Leitura, ErroDeLeitura> {
     }
     if sem_fechamento > 0 {
         leitura.avisos.push(Aviso::SemFechamento(sem_fechamento));
+    }
+    if saldos_ilegiveis > 0 {
+        leitura.avisos.push(Aviso::SaldoIlegivel(saldos_ilegiveis));
     }
     leitura.avisos.extend(aviso_de_corte(cortadas));
     Ok(leitura)
@@ -149,7 +154,13 @@ fn contas(doc: &Doc<'_>) -> Vec<(usize, usize, bool)> {
     faixas
 }
 
-fn cabeca_da_conta(doc: &Doc<'_>, inicio: usize, fim: usize, cartao: bool) -> ContaDoArquivo {
+/// A conta sem as linhas, e se ela traz o saldo que nao deu para ler.
+fn cabeca_da_conta(
+    doc: &Doc<'_>,
+    inicio: usize,
+    fim: usize,
+    cartao: bool,
+) -> (ContaDoArquivo, bool) {
     let (tag, tipo_padrao) = if cartao {
         ("CCACCTFROM", TipoNoArquivo::Cartao)
     } else {
@@ -175,19 +186,22 @@ fn cabeca_da_conta(doc: &Doc<'_>, inicio: usize, fim: usize, cartao: bool) -> Co
         }
         None => (None, None, tipo_padrao),
     };
-    let saldo = doc.bloco("LEDGERBAL", inicio, fim).and_then(|(de, ate)| {
+    let bloco_do_saldo = doc.bloco("LEDGERBAL", inicio, fim);
+    let saldo = bloco_do_saldo.and_then(|(de, ate)| {
         Some(Saldo {
             valor: de_ofx(&doc.folha("BALAMT", de, ate)?)?,
             data: data_ofx(&doc.folha("DTASOF", de, ate)?)?,
         })
     });
-    ContaDoArquivo {
+    let saldo_ilegivel = bloco_do_saldo.is_some() && saldo.is_none();
+    let conta = ContaDoArquivo {
         banco,
         conta,
         tipo,
         saldo,
         linhas: Vec::new(),
-    }
+    };
+    (conta, saldo_ilegivel)
 }
 
 /// As faixas das transacoes da conta: (inicio, fim, fechada). A transacao acaba no seu `</STMTTRN>`; sem ele,
@@ -408,6 +422,23 @@ mod testes {
         assert_eq!(leitura.contas[0].linhas[0].descricao, "");
         assert_eq!(leitura.contas[1].tipo, TipoNoArquivo::Desconhecida);
         assert_eq!(leitura.contas[1].conta.as_deref(), Some("8"));
+    }
+
+    #[test]
+    fn saldo_ilegivel_avisa() {
+        // achado da revisao: saldo ilegivel sumia calado (`saldo: None` igual a arquivo sem saldo)
+        for saldo in [
+            "<BALAMT>10.505<DTASOF>20261215",
+            "<BALAMT>10.50<DTASOF>20261332",
+            "<DTASOF>20261215",
+        ] {
+            let ofx = format!("<OFX><STMTRS><LEDGERBAL>{saldo}</LEDGERBAL></STMTRS></OFX>");
+            let leitura = ler_ofx(ofx.as_bytes()).expect("le");
+            assert_eq!(leitura.contas[0].saldo, None, "{saldo}");
+            assert_eq!(leitura.avisos, vec![Aviso::SaldoIlegivel(1)], "{saldo}");
+        }
+        let sem = ler_ofx(b"<OFX><STMTRS></STMTRS></OFX>").expect("le");
+        assert!(sem.avisos.is_empty());
     }
 
     #[test]

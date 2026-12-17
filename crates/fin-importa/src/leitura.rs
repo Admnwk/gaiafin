@@ -110,6 +110,8 @@ pub enum Aviso {
     SemFechamento(u32),
     /// Quantas descricoes passavam do tamanho maximo e foram cortadas.
     DescricaoCortada(u32),
+    /// Quantas contas trazem o saldo (`LEDGERBAL`) com valor ou data que nao deu para ler: o saldo fica de fora.
+    SaldoIlegivel(u32),
 }
 
 /// O que um leitor devolve.

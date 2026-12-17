@@ -291,7 +291,14 @@ fn decimal(dados: &[Registro], livres: &[usize]) -> Decimal {
     let (mut virgula, mut ponto) = (0usize, 0usize);
     for registro in dados {
         for &c in livres {
-            let numero = so_o_numero(&registro.campos[c]);
+            // so' vota a celula que inteira e' um valor: numero no meio de texto (`juros 1.5`) nao conta
+            let celula = registro.campos[c].trim();
+            if de_planilha(celula, Decimal::Virgula).is_none()
+                && de_planilha(celula, Decimal::Ponto).is_none()
+            {
+                continue;
+            }
+            let numero = so_o_numero(celula);
             let Some(pos) = numero.rfind([',', '.']) else {
                 continue;
             };
@@ -325,7 +332,7 @@ fn e_numero(nome: &str) -> bool {
 }
 
 /// A coluna do valor: pelo nome (debito e credito, ou valor); sem nome que diga, a primeira coluna livre em
-/// que a maioria das celulas preenchidas e' valor e alguma tem centavos.
+/// que a maioria das celulas preenchidas e' valor e alguma tem separador (numero de documento nao tem).
 fn coluna_de_valor(
     dados: &[Registro],
     nomes: &[String],
@@ -351,10 +358,6 @@ fn coluna_de_valor(
     if let Some(c) = achar(&["valor", "quantia", "montante", "importancia"]) {
         return Some(ColunaDeValor::Uma(numero(c)?));
     }
-    let separador = match decimal {
-        Decimal::Virgula => ',',
-        Decimal::Ponto => '.',
-    };
     livres
         .iter()
         .copied()
@@ -368,7 +371,7 @@ fn coluna_de_valor(
                 .iter()
                 .filter(|t| de_planilha(t, decimal).is_some())
                 .count();
-            valores * 2 > cheias.len() && cheias.iter().any(|t| t.contains(separador))
+            valores * 2 > cheias.len() && cheias.iter().any(|t| t.contains([',', '.']))
         })
         .and_then(numero)
         .map(ColunaDeValor::Uma)
@@ -481,6 +484,21 @@ mod testes {
         assert_eq!(s.molde.cabecalho, Some(0));
         assert_eq!(s.molde.valor, ColunaDeValor::Uma(2));
         assert_eq!(s.molde.colunas_descricao, vec![1]);
+    }
+
+    #[test]
+    fn numero_na_descricao_nao_vota_no_decimal() {
+        // achado da revisao: `juros 1.5` na descricao votava ponto e `1.500` virava R$ 1,50
+        let texto = "01/12/2026;juros 1.5;1.500\n02/12/2026;loja;2.000\n";
+        let s = adivinhar_molde(texto.as_bytes()).expect("molde");
+        assert_eq!(s.molde.decimal, Decimal::Virgula);
+        let leitura = crate::ler_csv(texto.as_bytes(), &s.molde).expect("le");
+        let valores: Vec<i64> = leitura.contas[0]
+            .linhas
+            .iter()
+            .map(|l| l.valor.centavos())
+            .collect();
+        assert_eq!(valores, vec![150_000, 200_000]);
     }
 
     #[test]
