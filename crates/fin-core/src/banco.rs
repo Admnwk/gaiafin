@@ -122,6 +122,20 @@ fn ligar_wal(con: &Connection) -> Result<(), Erro> {
     Ok(resultado?)
 }
 
+/// Prepara a cifra uma vez no processo, antes da primeira abertura, com as outras esperando.
+///
+/// O SQLite marca que esta' pronto e so' depois prepara a cifra, fora da trava dele: outra abertura que chega nesse
+/// meio tempo encontra a cifra por preparar e a chave e' recusada com um erro sem motivo (`SQLITE_ERROR`). Acontece
+/// com varias aberturas no primeiro instante do programa (no aplicativo, biometria e PIN juntos; nos testes, a todo
+/// momento com muitas linhas). A primeira conexao em memoria faz a preparacao inteira, e quem chega espera nela.
+fn preparar_a_cifra() {
+    static PREPARO: std::sync::Once = std::sync::Once::new();
+    PREPARO.call_once(|| {
+        // CALADO-OK: se a preparacao falhar, a abertura logo depois falha com o passo no erro (`abrir/chave`)
+        let _ = Connection::open_in_memory();
+    });
+}
+
 /// Os milissegundos desde 1970 pelo relogio do aparelho; zero se ele estiver antes disso.
 pub(crate) fn agora_ms() -> i64 {
     SystemTime::now()
@@ -157,6 +171,7 @@ impl Banco {
         if em_claro(caminho)? {
             return Err(Erro::NaoCifrado);
         }
+        preparar_a_cifra();
         let mut con = Connection::open(caminho).map_err(|e| no_passo("abrir/arquivo", e))?;
         // A cifra escreve na saida de erro a cada chave recusada; quem responde por isso e' o erro tipado.
         con.pragma_update_and_check(None, "cipher_log_level", "NONE", |_| Ok(()))
