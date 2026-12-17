@@ -261,6 +261,7 @@ fn juntar(nome: Option<String>, memo: Option<String>, tipo: Option<String>) -> S
             }
         }
         (Some(um), None) | (None, Some(um)) => um,
+        // CALADO-OK: transacao sem NAME, MEMO e TRNTYPE entra com a descricao vazia, visivel na caixa a confirmar
         (None, None) => tipo.unwrap_or_default(),
     }
 }

@@ -78,7 +78,7 @@ fn sem_milhar(inteiro: &str, milhar: char) -> Option<String> {
         return Some(inteiro.to_string());
     }
     let mut grupos = inteiro.split(milhar);
-    let primeiro = grupos.next().unwrap_or_default();
+    let primeiro = grupos.next()?;
     if !(1..=3).contains(&primeiro.len()) {
         return None;
     }
