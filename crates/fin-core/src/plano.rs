@@ -88,7 +88,8 @@ impl Banco {
             let (categoria, natureza) = mae(l.categoria);
             let renda = match natureza {
                 Some(n) => n == Natureza::Receita,
-                None => l.valor > Dinheiro::ZERO,
+                // valor zero nao existe (`registros.rs` recusa): so' o sinal decide
+                None => l.valor.centavos().is_positive(),
             };
             if renda {
                 entradas_lancadas = soma(entradas_lancadas, l.valor.centavos())?;
@@ -108,7 +109,7 @@ impl Banco {
             let (categoria, natureza) = mae(p.recorrencia.categoria);
             let renda = match natureza {
                 Some(n) => n == Natureza::Receita,
-                None => valor > 0,
+                None => valor.is_positive(),
             };
             if renda {
                 if !p.atrasada {
