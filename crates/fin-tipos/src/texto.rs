@@ -60,14 +60,21 @@ pub fn simbolo(texto: &str) -> Result<String, Invalido> {
 }
 
 /// O texto dobrado: em minusculas e sem os acentos do portugues (e os vizinhos do alfabeto latino). Dois textos
-/// que dobram no mesmo sao o mesmo para quem busca: `Açúcar` e `acucar`.
+/// que dobram no mesmo sao o mesmo para quem busca: `Açúcar` e `acucar`. O acento escrito separado da letra (a
+/// forma decomposta, que alguns teclados e textos colados usam) tambem sai.
 #[must_use]
 pub fn dobrar(texto: &str) -> String {
     texto
         .chars()
         .flat_map(char::to_lowercase)
+        .filter(|letra| !marca_de_acento(*letra))
         .map(sem_acento)
         .collect()
+}
+
+/// A marca de acento que se junta a letra anterior (bloco Unicode das marcas diacriticas combinantes).
+const fn marca_de_acento(letra: char) -> bool {
+    matches!(letra, '\u{300}'..='\u{36F}')
 }
 
 /// A letra minuscula sem o acento; o que nao for letra acentuada volta como veio.
