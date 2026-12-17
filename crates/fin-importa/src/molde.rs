@@ -332,7 +332,8 @@ fn e_numero(nome: &str) -> bool {
 }
 
 /// A coluna do valor: pelo nome (debito e credito, ou valor); sem nome que diga, a primeira coluna livre em
-/// que a maioria das celulas preenchidas e' valor e alguma tem separador (numero de documento nao tem).
+/// que a maioria das celulas preenchidas e' valor e alguma tem centavos; sem nenhuma assim, alguma com separador
+/// (numero de documento nao tem nenhum).
 fn coluna_de_valor(
     dados: &[Registro],
     nomes: &[String],
@@ -358,10 +359,13 @@ fn coluna_de_valor(
     if let Some(c) = achar(&["valor", "quantia", "montante", "importancia"]) {
         return Some(ColunaDeValor::Uma(numero(c)?));
     }
-    livres
-        .iter()
-        .copied()
-        .find(|&c| {
+    let separador = match decimal {
+        Decimal::Virgula => ',',
+        Decimal::Ponto => '.',
+    };
+    // a coluna em que a maioria das celulas cheias e' valor e o `filtro` vale para alguma
+    let achar_por = |filtro: &dyn Fn(&str) -> bool| {
+        livres.iter().copied().find(|&c| {
             let cheias: Vec<&str> = dados
                 .iter()
                 .map(|r| r.campos[c].trim())
@@ -371,13 +375,26 @@ fn coluna_de_valor(
                 .iter()
                 .filter(|t| de_planilha(t, decimal).is_some())
                 .count();
-            valores * 2 > cheias.len() && cheias.iter().any(|t| t.contains([',', '.']))
+            valores * 2 > cheias.len() && cheias.iter().any(|t| filtro(t))
         })
+    };
+    // 1o a coluna com centavos no separador do molde (`10,00`); so' sem ela, qualquer separador (`1.500`, milhar)
+    achar_por(&|t| tem_centavos(t, separador))
+        .or_else(|| achar_por(&|t| t.contains([',', '.'])))
         .and_then(numero)
         .map(ColunaDeValor::Uma)
 }
 
-/// A coluna da descricao: pelo nome; sem nome que diga, a coluna livre com o texto mais longo em media.
+/// O numero termina com o separador decimal seguido de 1 ou 2 digitos.
+fn tem_centavos(celula: &str, separador: char) -> bool {
+    let numero = so_o_numero(celula);
+    numero.rfind(separador).is_some_and(|pos| {
+        let depois = &numero[pos + 1..];
+        (1..=2).contains(&depois.len()) && depois.bytes().all(|b| b.is_ascii_digit())
+    })
+}
+
+/// A coluna da descricao: pelo nome; sem nome que diga, a coluna livre com mais texto; sem texto, a primeira livre.
 fn coluna_de_descricao(
     dados: &[Registro],
     nomes: &[String],
@@ -406,6 +423,8 @@ fn coluna_de_descricao(
         return Some(c);
     }
     let texto = |t: &str| !t.is_empty() && de_planilha(t, decimal).is_none() && !alguma_data(t);
+    // nenhuma coluna com texto: a primeira livre (quem usa confere o mapeamento antes de ler)
+    let primeira = candidatas.first().copied();
     candidatas
         .into_iter()
         .map(|c| {
@@ -420,6 +439,7 @@ fn coluna_de_descricao(
         .filter(|&(total, _)| total > 0)
         .max_by_key(|&(total, c)| (total, std::cmp::Reverse(c)))
         .map(|(_, c)| c)
+        .or(primeira)
 }
 
 #[cfg(test)]
@@ -499,6 +519,30 @@ mod testes {
             .map(|l| l.valor.centavos())
             .collect();
         assert_eq!(valores, vec![150_000, 200_000]);
+    }
+
+    #[test]
+    fn centavos_ganham_do_milhar_sem_nome() {
+        // achado da revisao: `1.500` (milhar) a esquerda tomava o lugar da coluna de centavos
+        for meio in [["1.500", "2.000"], ["1001", "v2.1"]] {
+            let texto = format!(
+                "01/12/2026;{};10,00\n02/12/2026;{};20,50\n",
+                meio[0], meio[1]
+            );
+            let s = adivinhar_molde(texto.as_bytes()).expect("molde");
+            assert_eq!(s.molde.valor, ColunaDeValor::Uma(2), "{meio:?}");
+            let leitura = crate::ler_csv(texto.as_bytes(), &s.molde).expect("le");
+            let valores: Vec<i64> = leitura.contas[0]
+                .linhas
+                .iter()
+                .map(|l| l.valor.centavos())
+                .collect();
+            assert_eq!(valores, vec![1000, 2050], "{meio:?}");
+        }
+        assert!(tem_centavos("-1.234,5 D", ','));
+        assert!(!tem_centavos("1.500", ','));
+        assert!(!tem_centavos("1,234", ','));
+        assert!(!tem_centavos("10,00", '.'));
     }
 
     #[test]
