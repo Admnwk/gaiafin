@@ -340,7 +340,8 @@ fn a_meta_guarda_na_conta_dela_e_o_aporte_que_falta_sai_do_posso_gastar() {
         corrente.id,
         reserva.id,
         30_000,
-        "2026-12-05",
+        // dia 1: ja' e' aporte do mes, nao saldo de antes dele
+        "2026-12-01",
     );
     // o aporte de dia 20 ainda nao aconteceu hoje
     transferencia(
