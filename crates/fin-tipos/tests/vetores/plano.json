@@ -1,0 +1,214 @@
+[
+  {
+    "nome": "teto no meio do mes, categoria perto do teto",
+    "hoje": "2026-12-17",
+    "teto": 300000,
+    "entradas_lancadas": 500000,
+    "entradas_previstas": 0,
+    "categorias": [
+      { "categoria": "mercado", "teto": 80000, "lancado": 60000, "previsto": 0 },
+      { "categoria": "moradia", "teto": null, "lancado": 150000, "previsto": 0 },
+      { "categoria": "lazer", "teto": 20000, "lancado": 16000, "previsto": 0 }
+    ],
+    "metas": [],
+    "espera": {
+      "base": 300000, "origem": "teto", "sobra": 74000, "dias": 15, "por_dia": 4933, "teto_acima_da_renda": false,
+      "categorias": [
+        { "categoria": "mercado", "gasto": 60000, "situacao": "folga" },
+        { "categoria": "moradia", "gasto": 150000, "situacao": "sem_teto" },
+        { "categoria": "lazer", "gasto": 16000, "situacao": "perto" }
+      ],
+      "metas": []
+    }
+  },
+  {
+    "nome": "sem teto vale a renda prevista, e a conta fixa que vai vencer ja pesa",
+    "hoje": "2026-12-01",
+    "teto": null,
+    "entradas_lancadas": 0,
+    "entradas_previstas": 450000,
+    "categorias": [
+      { "categoria": "aluguel", "teto": null, "lancado": 0, "previsto": 150000 },
+      { "categoria": "mercado", "teto": null, "lancado": 3000, "previsto": 0 }
+    ],
+    "metas": [],
+    "espera": {
+      "base": 450000, "origem": "renda", "sobra": 297000, "dias": 31, "por_dia": 9580, "teto_acima_da_renda": false,
+      "categorias": [
+        { "categoria": "aluguel", "gasto": 150000, "situacao": "sem_teto" },
+        { "categoria": "mercado", "gasto": 3000, "situacao": "sem_teto" }
+      ],
+      "metas": []
+    }
+  },
+  {
+    "nome": "acima do plano no ultimo dia: sem valor por dia",
+    "hoje": "2026-12-31",
+    "teto": 100000,
+    "entradas_lancadas": 0,
+    "entradas_previstas": 0,
+    "categorias": [
+      { "categoria": "mercado", "teto": null, "lancado": 120000, "previsto": 0 }
+    ],
+    "metas": [],
+    "espera": {
+      "base": 100000, "origem": "teto", "sobra": -20000, "dias": 1, "por_dia": null, "teto_acima_da_renda": false,
+      "categorias": [
+        { "categoria": "mercado", "gasto": 120000, "situacao": "sem_teto" }
+      ],
+      "metas": []
+    }
+  },
+  {
+    "nome": "teto acima da renda prevista avisa e nao corta",
+    "hoje": "2026-12-17",
+    "teto": 500000,
+    "entradas_lancadas": 300000,
+    "entradas_previstas": 0,
+    "categorias": [],
+    "metas": [],
+    "espera": {
+      "base": 500000, "origem": "teto", "sobra": 500000, "dias": 15, "por_dia": 33333, "teto_acima_da_renda": true,
+      "categorias": [],
+      "metas": []
+    }
+  },
+  {
+    "nome": "sem teto e sem renda o numero nao aparece",
+    "hoje": "2026-12-10",
+    "teto": null,
+    "entradas_lancadas": 0,
+    "entradas_previstas": 0,
+    "categorias": [
+      { "categoria": "mercado", "teto": 30000, "lancado": 5000, "previsto": 0 }
+    ],
+    "metas": [],
+    "espera": {
+      "base": null, "origem": null, "sobra": null, "dias": 22, "por_dia": null, "teto_acima_da_renda": false,
+      "categorias": [
+        { "categoria": "mercado", "gasto": 5000, "situacao": "folga" }
+      ],
+      "metas": []
+    }
+  },
+  {
+    "nome": "29 de fevereiro de ano bissexto, um centavo de folga",
+    "hoje": "2028-02-29",
+    "teto": 10000,
+    "entradas_lancadas": 0,
+    "entradas_previstas": 0,
+    "categorias": [
+      { "categoria": "mercado", "teto": 10000, "lancado": 9999, "previsto": 0 }
+    ],
+    "metas": [],
+    "espera": {
+      "base": 10000, "origem": "teto", "sobra": 1, "dias": 1, "por_dia": 1, "teto_acima_da_renda": false,
+      "categorias": [
+        { "categoria": "mercado", "gasto": 9999, "situacao": "perto" }
+      ],
+      "metas": []
+    }
+  },
+  {
+    "nome": "categoria exatamente no teto estourou; fevereiro de 28 dias",
+    "hoje": "2027-02-01",
+    "teto": null,
+    "entradas_lancadas": 280000,
+    "entradas_previstas": 0,
+    "categorias": [
+      { "categoria": "lazer", "teto": 50000, "lancado": 30000, "previsto": 20000 },
+      { "categoria": "mercado", "teto": 100000, "lancado": 79999, "previsto": 0 }
+    ],
+    "metas": [],
+    "espera": {
+      "base": 280000, "origem": "renda", "sobra": 150001, "dias": 28, "por_dia": 5357, "teto_acima_da_renda": false,
+      "categorias": [
+        { "categoria": "lazer", "gasto": 50000, "situacao": "estourou" },
+        { "categoria": "mercado", "gasto": 79999, "situacao": "folga" }
+      ],
+      "metas": []
+    }
+  },
+  {
+    "nome": "meta em dia: o que falta aportar no mes sai do posso gastar",
+    "hoje": "2026-12-17",
+    "teto": 300000,
+    "entradas_lancadas": 0,
+    "entradas_previstas": 0,
+    "categorias": [],
+    "metas": [
+      { "meta": "viagem", "alvo": 600000, "inicio": "2026-07", "prazo": "2027-06", "saldo_anterior": 250000, "saldo_hoje": 280000 }
+    ],
+    "espera": {
+      "base": 300000, "origem": "teto", "sobra": 280000, "dias": 15, "por_dia": 18666, "teto_acima_da_renda": false,
+      "categorias": [],
+      "metas": [
+        { "meta": "viagem", "sugerido": 50000, "feito": 30000, "falta": 20000, "situacao": "em_dia" }
+      ]
+    }
+  },
+  {
+    "nome": "meta atrasada e meta adiantada no mesmo mes",
+    "hoje": "2026-12-17",
+    "teto": 200000,
+    "entradas_lancadas": 0,
+    "entradas_previstas": 0,
+    "categorias": [],
+    "metas": [
+      { "meta": "carro", "alvo": 1200000, "inicio": "2026-01", "prazo": "2026-12", "saldo_anterior": 900000, "saldo_hoje": 900000 },
+      { "meta": "curso", "alvo": 100000, "inicio": "2026-12", "prazo": "2027-03", "saldo_anterior": 0, "saldo_hoje": 60000 }
+    ],
+    "espera": {
+      "base": 200000, "origem": "teto", "sobra": -100000, "dias": 15, "por_dia": null, "teto_acima_da_renda": false,
+      "categorias": [],
+      "metas": [
+        { "meta": "carro", "sugerido": 300000, "feito": 0, "falta": 300000, "situacao": "atrasada" },
+        { "meta": "curso", "sugerido": 25000, "feito": 60000, "falta": 0, "situacao": "adiantada" }
+      ]
+    }
+  },
+  {
+    "nome": "meta com o prazo vencido pede o que falta inteiro; meta que chegou ao alvo nao pede nada",
+    "hoje": "2027-01-05",
+    "teto": 400000,
+    "entradas_lancadas": 0,
+    "entradas_previstas": 0,
+    "categorias": [
+      { "categoria": "mercado", "teto": 300000, "lancado": 100000, "previsto": 0 }
+    ],
+    "metas": [
+      { "meta": "notebook", "alvo": 500000, "inicio": "2026-06", "prazo": "2026-12", "saldo_anterior": 450000, "saldo_hoje": 450000 },
+      { "meta": "reserva", "alvo": 300000, "inicio": "2026-01", "prazo": "2027-12", "saldo_anterior": 290000, "saldo_hoje": 310000 }
+    ],
+    "espera": {
+      "base": 400000, "origem": "teto", "sobra": 250000, "dias": 27, "por_dia": 9259, "teto_acima_da_renda": false,
+      "categorias": [
+        { "categoria": "mercado", "gasto": 100000, "situacao": "folga" }
+      ],
+      "metas": [
+        { "meta": "notebook", "sugerido": 50000, "feito": 0, "falta": 50000, "situacao": "atrasada" },
+        { "meta": "reserva", "sugerido": 0, "feito": 20000, "falta": 0, "situacao": "concluida" }
+      ]
+    }
+  },
+  {
+    "nome": "aporte que nao divide exato arredonda para cima; retirada da conta da meta nao conta como aporte",
+    "hoje": "2026-12-01",
+    "teto": null,
+    "entradas_lancadas": 0,
+    "entradas_previstas": 100000,
+    "categorias": [],
+    "metas": [
+      { "meta": "presente", "alvo": 100000, "inicio": "2026-12", "prazo": "2027-02", "saldo_anterior": 0, "saldo_hoje": 0 },
+      { "meta": "ferias", "alvo": 90000, "inicio": "2026-10", "prazo": "2027-03", "saldo_anterior": 30000, "saldo_hoje": 20000 }
+    ],
+    "espera": {
+      "base": 100000, "origem": "renda", "sobra": 51666, "dias": 31, "por_dia": 1666, "teto_acima_da_renda": false,
+      "categorias": [],
+      "metas": [
+        { "meta": "presente", "sugerido": 33334, "feito": 0, "falta": 33334, "situacao": "em_dia" },
+        { "meta": "ferias", "sugerido": 15000, "feito": 0, "falta": 15000, "situacao": "atrasada" }
+      ]
+    }
+  }
+]

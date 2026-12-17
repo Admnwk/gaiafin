@@ -15,6 +15,7 @@ mod id;
 mod invalido;
 mod mes;
 mod operacao;
+mod plano;
 mod recorrencia;
 mod registros;
 mod relogio;
@@ -27,6 +28,10 @@ pub use id::Id;
 pub use invalido::Invalido;
 pub use mes::Mes;
 pub use operacao::{Mudanca, Operacao};
+pub use plano::{
+    CategoriaNoPlano, EntradaDoPlano, GastoDaCategoria, MetaDoPlano, MetaNoPlano, Origem,
+    PlanoDoMes, SituacaoDaCategoria, SituacaoDaMeta,
+};
 pub use recorrencia::{Competencia, Frequencia, Ocorrencia, Regra};
 pub use registros::{
     Campos, CamposCategoria, CamposConta, CamposEspaco, CamposLancamento, CamposPulo,
