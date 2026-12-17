@@ -171,7 +171,7 @@ class _EstadoDoCartao extends State<TelaCartao> with UmaDeCadaVez {
     final tema = Theme.of(context);
     final cartao = _cartao;
     final oculto = _sessao.preferencias.ocultarValores;
-    final hoje = _sessao.agora();
+    final hoje = _sessao.dia;
     Widget corpo;
     if (cartao == null) {
       corpo = Center(

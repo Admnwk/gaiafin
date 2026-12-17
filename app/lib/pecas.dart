@@ -140,7 +140,7 @@ class _Tecla extends StatelessWidget {
 
 /// As bolinhas do PIN: uma por digito esperado, cheia quando o digito foi dado.
 class PontosDoPin extends StatelessWidget {
-  const PontosDoPin({super.key, required this.digitados, this.total = 6});
+  const PontosDoPin({super.key, required this.digitados, required this.total});
 
   final int digitados;
   final int total;

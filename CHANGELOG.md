@@ -18,7 +18,7 @@ O formato segue a ideia de um registro por versão, do mais novo para o mais ant
 - Saldo da conta, até um dia ou no total, e entradas e saídas do período.
 - Ponte (`fin-ffi`) entre o aplicativo e o núcleo.
 - Aplicativo (`app`) para Android e Windows com a tela de autoteste do núcleo.
-- Guarda da chave do banco: PIN de 6 a 12 dígitos ou senha de 8 caracteres ou mais; PIN fraco (dígito repetido ou
+- Guarda da chave do banco: PIN de 8 a 12 dígitos ou senha de 8 caracteres ou mais; PIN fraco (dígito repetido ou
   escada) é recusado. A chave fica embrulhada duas vezes, pelo segredo e por uma frase de recuperação de 24
   palavras em português. Depois do quinto erro a tentativa espera 30 segundos, e a espera dobra a cada erro, até
   uma hora. A frase sorteada deixa de fora 12 palavras da lista que constrangem quem a lê em voz alta.
@@ -34,3 +34,7 @@ O formato segue a ideia de um registro por versão, do mais novo para o mais ant
 - No Android o backup do sistema fica desligado para o aplicativo e, fora da versão de depuração, a tela não
   aparece em captura nem na lista de aplicativos recentes.
 - Teste de higiene do repositório e CI.
+- PIN novo de 8 a 12 dígitos (o de 6 já criado continua abrindo); o aplicativo fecha depois de cinco minutos
+  aberto sem toque e quando a hora do aparelho é recuada fora da tela; a meia-noite com o aplicativo aberto troca o
+  dia das telas; sair da frase nova sem anotar pede confirmação; a frase da recuperação pode ficar escondida.
+- Registro recebido com o relógio mais de um dia adiante é recusado.

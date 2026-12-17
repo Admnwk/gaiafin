@@ -264,7 +264,7 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
   }
 
   Future<void> _escolherData() async {
-    final hoje = _sessao.agora();
+    final hoje = _sessao.dia;
     final escolhido = await escolherData(
       context,
       inicial: deIso(_data),
@@ -372,7 +372,7 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
     final noBolso =
         defaultTargetPlatform == TargetPlatform.android ||
         defaultTargetPlatform == TargetPlatform.iOS;
-    final ontem = paraIso(_sessao.agora().subtract(const Duration(days: 1)));
+    final ontem = paraIso(_sessao.dia.subtract(const Duration(days: 1)));
     final corDoValor = switch (_tipo) {
       _Tipo.despesa => aparencia.saida,
       _Tipo.receita => aparencia.entrada,
@@ -584,7 +584,7 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
                         label: Text(
                           _data == _sessao.hoje || _data == ontem
                               ? 'Outro dia'
-                              : diaCurto(_data, _sessao.agora()),
+                              : diaCurto(_data, _sessao.dia),
                         ),
                         selected: _data != _sessao.hoje && _data != ontem,
                         onSelected: (_) => _escolherData(),

@@ -16,7 +16,7 @@ import 'nucleo_hostil.dart';
 
 export 'nucleo_de_mentira.dart';
 
-const String pin = '135790';
+const String pin = '13579024';
 
 /// O aplicativo montado sobre o nucleo de mentira, com o relogio na mao do teste.
 class Banca {

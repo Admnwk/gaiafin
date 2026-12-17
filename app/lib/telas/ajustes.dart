@@ -379,6 +379,45 @@ class _EstadoDeNovaFrase extends State<TelaNovaFrase> {
   Widget build(BuildContext context) {
     final sessao = widget.sessao;
     final frase = _frase;
+    // a antiga ja' deixou de valer: sair sem anotar a nova perde as duas, e so' com o aviso aceito
+    return PopScope(
+      canPop: frase == null,
+      onPopInvokedWithResult: (saiu, _) async {
+        if (saiu) return;
+        if (await _sairSemAnotar(context) && context.mounted) {
+          Navigator.pop(context);
+        }
+      },
+      child: _tela(context, sessao, frase),
+    );
+  }
+
+  Future<bool> _sairSemAnotar(BuildContext context) async {
+    final sair = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Sair sem anotar?'),
+        content: const Text(
+          'A frase antiga já não vale. Saindo agora, esta também se perde, e só uma frase nova volta a proteger os seus dados.',
+        ),
+        actions: [
+          TextButton(
+            key: const Key('sair_sem_anotar'),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Sair'),
+          ),
+          FilledButton(
+            key: const Key('continuar_anotando'),
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Continuar anotando'),
+          ),
+        ],
+      ),
+    );
+    return sair ?? false;
+  }
+
+  Widget _tela(BuildContext context, Sessao sessao, String? frase) {
     return Scaffold(
       appBar: AppBar(title: const Text('Frase de recuperação nova')),
       body: SafeArea(

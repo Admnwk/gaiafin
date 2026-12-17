@@ -168,13 +168,19 @@ class NucleoDeMentira implements Nucleo {
     _lancar(() => excecaoNaSituacao, () => excecaoNaSituacao = null);
     return segredo == null
         ? null
-        : SituacaoDaGuarda(tipo: tipo, erros: erros, esperaS: esperaS);
+        : SituacaoDaGuarda(
+            tipo: tipo,
+            erros: erros,
+            esperaS: esperaS,
+            // como o nucleo: os digitos do PIN anotados na guarda; zero se for senha
+            digitos: tipo == TipoDeSegredo.pin ? segredo!.length : 0,
+          );
   }
 
   @override
   bool segredoAceito(String segredo, TipoDeSegredo tipo) {
     if (tipo == TipoDeSegredo.senha) return segredo.length >= 8;
-    if (!RegExp(r'^[0-9]{6,12}$').hasMatch(segredo)) return false;
+    if (!RegExp(r'^[0-9]{8,12}$').hasMatch(segredo)) return false;
     final d = segredo.codeUnits;
     bool passo(int p) {
       for (var i = 1; i < d.length; i++) {

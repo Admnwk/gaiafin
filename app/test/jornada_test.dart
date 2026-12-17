@@ -22,7 +22,7 @@ void main() {
     await tocar(tester, find.text('Começar'));
     expect(find.text('Crie um PIN'), findsOneWidget);
 
-    await digitar(tester, '111111');
+    await digitar(tester, '11111111');
     expect(
       find.text('Esse PIN é fácil de adivinhar. Evite repetidos e sequências.'),
       findsOneWidget,
@@ -31,7 +31,7 @@ void main() {
 
     await digitar(tester, pin);
     expect(find.text('Repita o PIN'), findsOneWidget);
-    await digitar(tester, '135791');
+    await digitar(tester, '13579025');
     expect(
       find.text('Os dois não são iguais. Comece de novo.'),
       findsOneWidget,
@@ -275,16 +275,16 @@ void main() {
     final banca = await montar(tester, comBanco: true);
     expect(find.text('Digite o seu PIN'), findsOneWidget);
 
-    await digitar(tester, '246813');
+    await digitar(tester, '24681357');
     expect(find.text('Não é esse. Tente de novo.'), findsOneWidget);
-    await digitar(tester, '246813');
-    await digitar(tester, '246813');
+    await digitar(tester, '24681357');
+    await digitar(tester, '24681357');
     expect(
       find.text('Não é esse. Tente de novo.\nMais 2 e será preciso esperar.'),
       findsOneWidget,
     );
-    await digitar(tester, '246813');
-    await digitar(tester, '246813');
+    await digitar(tester, '24681357');
+    await digitar(tester, '24681357');
     expect(banca.nucleo.erros, 5);
     expect(
       find.text('Muitas tentativas. Tente de novo em 30 s.'),
@@ -347,8 +347,8 @@ void main() {
     await escrever(tester, const Key('frase'), errada);
     expect(find.text('24 de 24 palavras'), findsOneWidget);
     await tocar(tester, find.text('Continuar'));
-    await digitar(tester, '246813');
-    await digitar(tester, '246813');
+    await digitar(tester, '24681357');
+    await digitar(tester, '24681357');
     expect(
       find.text('Essa não é a frase de recuperação deste aparelho.'),
       findsOneWidget,
@@ -363,10 +363,10 @@ void main() {
       '  ${fraseDeMentira.toUpperCase().replaceAll(' ', '  ')} ',
     );
     await tocar(tester, find.text('Continuar'));
-    await digitar(tester, '246813');
-    await digitar(tester, '246813');
+    await digitar(tester, '24681357');
+    await digitar(tester, '24681357');
     expect(banca.sessao.fase, Fase.aberta);
-    expect(banca.nucleo.segredo, '246813');
+    expect(banca.nucleo.segredo, '24681357');
   });
 
   testWidgets('frase incompleta nao segue, e a palavra se completa', (
@@ -612,19 +612,19 @@ void main() {
     await digitar(tester, pin);
     await tocar(tester, find.text('Ajustes'));
     await tocar(tester, find.byKey(const Key('trocar_segredo')));
-    await tester.enterText(find.byKey(const Key('segredo_atual')), '246813');
+    await tester.enterText(find.byKey(const Key('segredo_atual')), '24681357');
     await tocar(tester, find.byKey(const Key('confirmar_segredo')));
-    await digitar(tester, '975310');
-    await digitar(tester, '975310');
+    await digitar(tester, '97531086');
+    await digitar(tester, '97531086');
     // o atual estava errado: nada mudou e a tela volta a pedir
     expect(banca.nucleo.segredo, pin);
     expect(find.byKey(const Key('segredo_atual')), findsOneWidget);
 
     await tester.enterText(find.byKey(const Key('segredo_atual')), pin);
     await tocar(tester, find.byKey(const Key('confirmar_segredo')));
-    await digitar(tester, '975310');
-    await digitar(tester, '975310');
-    expect(banca.nucleo.segredo, '975310');
+    await digitar(tester, '97531086');
+    await digitar(tester, '97531086');
+    expect(banca.nucleo.segredo, '97531086');
     expect(find.text('PIN trocado.'), findsOneWidget);
   });
 
@@ -659,7 +659,7 @@ void main() {
     await digitar(tester, pin);
     await tocar(tester, find.text('Ajustes'));
     await tocar(tester, find.byKey(const Key('nova_frase')));
-    await tester.enterText(find.byKey(const Key('segredo_atual')), '246813');
+    await tester.enterText(find.byKey(const Key('segredo_atual')), '24681357');
     await tocar(tester, find.byKey(const Key('confirmar_segredo')));
     expect(find.text('Não é esse. Tente de novo.'), findsOneWidget);
     expect(banca.nucleo.frase, fraseDeMentira);

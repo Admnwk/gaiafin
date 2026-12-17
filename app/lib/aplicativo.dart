@@ -4,6 +4,7 @@
 
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'sessao.dart';
@@ -15,6 +16,12 @@ import 'textos.dart';
 
 /// Quanto tempo fora da tela faz o aplicativo fechar o banco sozinho.
 const Duration tempoParaBloquear = Duration(seconds: 60);
+
+/// Quanto tempo aberto na tela sem um toque nem uma tecla faz o aplicativo fechar o banco sozinho.
+const Duration tempoOcioso = Duration(minutes: 5);
+
+/// De quanto em quanto tempo a ociosidade e' contada: o bloqueio vem entre [tempoOcioso] e ele mais este passo.
+const Duration passoOcioso = Duration(seconds: 15);
 
 /// O aplicativo: o tema que quem usa escolheu e a tela da fase em que a sessao esta'.
 class Aplicativo extends StatefulWidget {
@@ -32,47 +39,132 @@ class _EstadoDoAplicativo extends State<Aplicativo>
   late Fase _fase = widget.sessao.fase;
   DateTime? _saiuDaTela;
 
+  /// O tempo fora da tela pelo relogio que nao volta: o do aparelho pode ser recuado por quem pega o celular.
+  final _foraDaTela = Stopwatch();
+
+  /// Na tela ou fora dela: fora, a ociosidade nao conta (quem conta e' o [tempoParaBloquear]).
+  bool _naTela = true;
+
+  /// Conta o tempo sem toque com o banco aberto; [_parado] volta a zero a cada toque ou tecla.
+  Timer? _ocioso;
+  Duration _parado = Duration.zero;
+
+  /// Acorda na meia-noite para a sessao trocar o dia das telas.
+  Timer? _virada;
+
   Sessao get _sessao => widget.sessao;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    HardwareKeyboard.instance.addHandler(_aoTeclar);
     _sessao.addListener(_aoMudarASessao);
+    _acertarOsRelogios();
   }
 
   @override
   void dispose() {
+    _ocioso?.cancel();
+    _virada?.cancel();
     _sessao.removeListener(_aoMudarASessao);
+    HardwareKeyboard.instance.removeHandler(_aoTeclar);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
   /// Mudou a fase: as telas abertas por cima (um formulario, a tela de lancar) pertencem a' fase antiga e saem.
   void _aoMudarASessao() {
+    _acertarOsRelogios();
     if (_sessao.fase == _fase) return;
     _fase = _sessao.fase;
     _navegador.currentState?.popUntil((rota) => rota.isFirst);
+  }
+
+  /// Com os dados de quem usa abertos e na tela, conta a ociosidade e espera a meia-noite; fora disso, nada conta.
+  void _acertarOsRelogios() {
+    final aberta = _sessao.fase == .aberta && _naTela;
+    if (aberta && !_sessao.demonstracao) {
+      _ocioso ??= Timer.periodic(passoOcioso, (_) => _contarOcioso());
+    } else {
+      _ocioso?.cancel();
+      _ocioso = null;
+      _parado = Duration.zero;
+    }
+    if (aberta) {
+      if (_virada == null) _esperarAVirada();
+    } else {
+      _virada?.cancel();
+      _virada = null;
+    }
+  }
+
+  void _contarOcioso() {
+    _parado += passoOcioso;
+    if (_parado < tempoOcioso) return;
+    _parado = Duration.zero;
+    unawaited(_sessao.bloquear());
+  }
+
+  void _mexeu() => _parado = Duration.zero;
+
+  bool _aoTeclar(KeyEvent _) {
+    _mexeu();
+    // so' ouve: a tecla segue para quem a usa
+    return false;
+  }
+
+  void _esperarAVirada() {
+    final agora = _sessao.agora();
+    final amanha = DateTime(agora.year, agora.month, agora.day + 1);
+    // um segundo depois da meia-noite: o relogio do aparelho e o do timer nao andam exatamente juntos
+    final falta = amanha.difference(agora) + const Duration(seconds: 1);
+    _virada = Timer(falta.isNegative ? Duration.zero : falta, () {
+      _virada = null;
+      unawaited(_sessao.conferirODia());
+      _acertarOsRelogios();
+    });
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState estado) {
     switch (estado) {
       case .hidden || .paused:
-        _saiuDaTela ??= _sessao.agora();
+        if (_saiuDaTela == null) {
+          _saiuDaTela = _sessao.agora();
+          _foraDaTela
+            ..reset()
+            ..start();
+        }
+        _naTela = false;
+        _acertarOsRelogios();
       case .resumed:
         final saiu = _saiuDaTela;
         _saiuDaTela = null;
+        _foraDaTela.stop();
+        _naTela = true;
         if (saiu != null &&
             _sessao.fase == .aberta &&
             !_sessao.demonstracao &&
-            _sessao.agora().difference(saiu) >= tempoParaBloquear) {
+            _passouDoTempo(_sessao.agora().difference(saiu))) {
           unawaited(_sessao.bloquear());
+        } else {
+          // voltou de outro dia: as telas recontam "hoje"
+          unawaited(_sessao.conferirODia());
         }
+        _acertarOsRelogios();
       case .inactive || .detached:
         break;
     }
   }
+
+  /// Fora da tela tempo demais, por qualquer dos dois relogios. O do aparelho para tras (diferenca negativa) foi
+  /// recuado por alguem: bloqueia. O que nao volta nao conta o repouso do aparelho em todo sistema, por isso
+  /// nao basta sozinho.
+  bool _passouDoTempo(Duration peloAparelho) =>
+      peloAparelho.isNegative ||
+      peloAparelho >= tempoParaBloquear ||
+      _foraDaTela.elapsed >= tempoParaBloquear;
 
   @override
   Widget build(BuildContext context) {
@@ -89,6 +181,13 @@ class _EstadoDoAplicativo extends State<Aplicativo>
           theme: temaDe(.light),
           darkTheme: temaDe(.dark),
           themeMode: _sessao.preferencias.modo,
+          // todo toque, em qualquer tela ou dialogo, zera a ociosidade; o toque segue para quem esta' embaixo
+          builder: (context, filho) => Listener(
+            behavior: HitTestBehavior.translucent,
+            onPointerDown: (_) => _mexeu(),
+            onPointerSignal: (_) => _mexeu(),
+            child: filho,
+          ),
           home: ListenableBuilder(
             listenable: _sessao,
             builder: (context, _) => switch (_sessao.fase) {

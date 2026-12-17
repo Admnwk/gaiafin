@@ -72,7 +72,7 @@ Future<List<ItemDaAgenda>> lerAgenda(
   DateTime ultimoDia, {
   int porPagina = 200,
 }) async {
-  final hoje = sessao.agora();
+  final hoje = sessao.dia;
   final mesDeHoje = DateTime(hoje.year, hoje.month);
   // no mes de hoje, todas as atrasadas aparecem, de qualquer mes: ficam ate' serem lancadas ou puladas
   // (o nucleo ja' nao devolve o que caiu antes do cadastro nem antes da ultima resolvida)
@@ -235,7 +235,7 @@ class _EstadoDaAgenda extends State<TelaAgenda> {
   Sessao get _sessao => widget.sessao;
 
   DateTime get _mesDeHoje {
-    final hoje = _sessao.agora();
+    final hoje = _sessao.dia;
     return DateTime(hoje.year, hoje.month);
   }
 
@@ -268,7 +268,7 @@ class _EstadoDaAgenda extends State<TelaAgenda> {
     final ultimoDia = DateTime(mes.year, mes.month + 1, 0);
     try {
       final itens = await lerAgenda(_sessao, mes, ultimoDia);
-      final hoje = _sessao.agora();
+      final hoje = _sessao.dia;
       final projecao =
           ultimoDia.isBefore(DateTime(hoje.year, hoje.month, hoje.day))
           ? const <DiaProjetado>[]
@@ -316,7 +316,7 @@ class _EstadoDaAgenda extends State<TelaAgenda> {
     final tema = Theme.of(context);
     final itens = _mesLido == _mes ? _itens : null;
     final oculto = _sessao.preferencias.ocultarValores;
-    final hoje = _sessao.agora();
+    final hoje = _sessao.dia;
     final doDia = _dia == null
         ? itens
         : itens?.where((i) => deIso(i.data) == _dia).toList();
@@ -458,7 +458,7 @@ class LinhaDaAgenda extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tema = Theme.of(context);
-    final hoje = sessao.agora();
+    final hoje = sessao.dia;
     final prevista = item.prevista;
     final lancamento = item.lancamento;
     final atrasada =
@@ -833,7 +833,7 @@ class _EstadoDeConfirmar extends State<_Confirmar> with UmaDeCadaVez {
   @override
   Widget build(BuildContext context) {
     final tema = Theme.of(context);
-    final hoje = widget.sessao.agora();
+    final hoje = widget.sessao.dia;
     final fixa = widget.prevista.fixa.dados;
     return Padding(
       padding: .fromLTRB(
@@ -1022,7 +1022,7 @@ class _EstadoDeResolver extends State<_ResolverAtrasadas> with UmaDeCadaVez {
   @override
   Widget build(BuildContext context) {
     final tema = Theme.of(context);
-    final hoje = widget.sessao.agora();
+    final hoje = widget.sessao.dia;
     final oculto = widget.sessao.preferencias.ocultarValores;
     final nenhuma = !_restantes.any(_marcadas.contains);
     return Padding(
