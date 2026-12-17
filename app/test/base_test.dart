@@ -70,6 +70,9 @@ void main() {
       expect(centavosColados('1,234'), isNull);
       expect(centavosColados('12.34.56'), isNull);
       expect(centavosColados('pizza'), isNull);
+      expect(centavosColados('0.500'), isNull);
+      expect(centavosColados('0.005'), isNull);
+      expect(centavosColados('0.50'), 50);
       expect(centavosColados(''), isNull);
     });
 

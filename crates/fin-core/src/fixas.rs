@@ -13,6 +13,7 @@ use crate::Erro;
 use fin_tipos::texto::dobrar;
 use fin_tipos::{
     CamposLancamento, CamposPulo, Competencia, Data, Dinheiro, Id, Lancamento, Pulo, Recorrencia,
+    Regra,
 };
 use std::collections::{BTreeMap, HashSet};
 
@@ -92,16 +93,33 @@ impl Banco {
             let de = de
                 .max(dia_em_que_nasceu(&recorrencia))
                 .max(depois_da_ultima_resolvida(&recorrencia, &resolvidas, hoje)?);
-            for ocorrencia in recorrencia.regra().ocorrencias(de, ate)? {
-                if resolvidas.contains(&ocorrencia.competencia.to_string()) {
-                    continue;
+            let regra = recorrencia.regra();
+            // `ocorrencias` para em `Regra::OCORRENCIAS_MAXIMAS`, da mais antiga para a frente: lote cheio, o proximo
+            // comeca no dia seguinte ao ultimo, ate' `ate` (a semanal de 20 anos sem resposta nao esconde o presente)
+            let mut desde = de;
+            loop {
+                let lote = regra.ocorrencias(desde, ate)?;
+                let seguinte = match lote.last() {
+                    Some(ultima) if lote.len() >= Regra::OCORRENCIAS_MAXIMAS => {
+                        Some(ultima.data.somar_dias(1)?)
+                    }
+                    _ => None,
+                };
+                for ocorrencia in lote {
+                    if resolvidas.contains(&ocorrencia.competencia.to_string()) {
+                        continue;
+                    }
+                    previstas.push(Prevista {
+                        recorrencia: recorrencia.clone(),
+                        competencia: ocorrencia.competencia,
+                        data: ocorrencia.data,
+                        atrasada: ocorrencia.data < hoje,
+                    });
                 }
-                previstas.push(Prevista {
-                    recorrencia: recorrencia.clone(),
-                    competencia: ocorrencia.competencia,
-                    data: ocorrencia.data,
-                    atrasada: ocorrencia.data < hoje,
-                });
+                match seguinte {
+                    Some(dia) => desde = dia,
+                    None => break,
+                }
             }
         }
         previstas.sort_by_key(|p| (p.data, p.recorrencia.id));

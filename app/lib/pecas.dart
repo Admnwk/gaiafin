@@ -331,7 +331,13 @@ int? centavosColados(String colado) {
   final soDigitos = RegExp(r'^[0-9]+$');
   if (inteiro.contains('.')) {
     final grupos = inteiro.split('.');
-    if (grupos.first.isEmpty || grupos.first.length > 3) return null;
+    // `0.500` nao e' milhar (ninguem escreve zero na frente): e' o 0,500 de fora, e lido como 500,00 seria mil vezes
+    // o valor
+    if (grupos.first.isEmpty ||
+        grupos.first.length > 3 ||
+        grupos.first.startsWith('0')) {
+      return null;
+    }
     if (grupos.skip(1).any((g) => g.length != 3)) return null;
     inteiro = grupos.join();
   }

@@ -945,3 +945,24 @@ fn a_resolvida_adiantada_nao_encerra_as_atrasadas() {
         ["2026-11-05", "2026-12-05"]
     );
 }
+
+#[test]
+fn semanal_com_mais_de_mil_semanas_nao_perde_as_ultimas() {
+    let mut b = bancada();
+    let casa = espaco(&mut b.banco, "Casa").id;
+    let corrente = conta(&mut b.banco, casa, "Corrente");
+    // cadastrada no relogio de teste (01/01/2026); 21 anos de segundas-feiras = mais de mil ocorrencias
+    fixa(
+        &mut b.banco,
+        casa,
+        corrente.id,
+        "Diarista",
+        -15_000,
+        (Frequencia::Semanal, None, "2026-01-05"),
+    );
+    let p = previstas(&b.banco, casa, "1900-01-01", "2046-12-31", "2026-01-02");
+    assert!(p.len() > fin_core::tipos::Regra::OCORRENCIAS_MAXIMAS);
+    assert_eq!(p.first().map(|(d, _, _)| d.as_str()), Some("2026-01-05"));
+    // a ultima segunda-feira de 2046
+    assert_eq!(p.last().map(|(d, _, _)| d.as_str()), Some("2046-12-31"));
+}
