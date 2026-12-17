@@ -56,6 +56,53 @@ void main() {
       expect(centavosDoTexto('R\$ 0,07'), 7);
       expect(centavosDoTexto('9' * 20), 999999999999);
     });
+
+    test('o valor colado e lido como escrito, ou recusado', () {
+      expect(centavosColados('1234,5'), 123450);
+      expect(centavosColados('1.234,56'), 123456);
+      expect(centavosColados('R\$ 84,90'), 8490);
+      expect(centavosColados('-R\$ 7,5'), 750);
+      expect(centavosColados('84.90'), 8490);
+      expect(centavosColados('1.234'), 123400);
+      expect(centavosColados('84'), 8400);
+      expect(centavosColados('9.999.999.999,99'), 999999999999);
+      expect(centavosColados('10.000.000.000,00'), isNull);
+      expect(centavosColados('1,234'), isNull);
+      expect(centavosColados('12.34.56'), isNull);
+      expect(centavosColados('pizza'), isNull);
+      expect(centavosColados(''), isNull);
+    });
+
+    test('o campo de valor: digitar enche pela direita, colar le o valor', () {
+      final campo = SoCentavos();
+      TextEditingValue no(String texto, {int? base, int? fim}) =>
+          TextEditingValue(
+            text: texto,
+            selection: TextSelection(
+              baseOffset: base ?? texto.length,
+              extentOffset: fim ?? base ?? texto.length,
+            ),
+          );
+      // digitar: '1,23' + '4' = 12,34
+      expect(campo.formatEditUpdate(no('1,23'), no('1,234')).text, '12,34');
+      // colar sobre o campo inteiro selecionado
+      expect(
+        campo.formatEditUpdate(no('0,00', base: 0, fim: 4), no('1234,5')).text,
+        '1.234,50',
+      );
+      // colar no fim do campo vazio
+      expect(campo.formatEditUpdate(no('0,00'), no('0,001234,5')).text,
+          '1.234,50');
+      // colar o que nao e' valor, ou nao cabe: o campo fica como estava
+      expect(campo.formatEditUpdate(no('5,00'), no('5,00abc')).text, '5,00');
+      expect(
+        campo.formatEditUpdate(no('5,00'), no('5,00${'9' * 13}')).text,
+        '5,00',
+      );
+      // digitar o 13o digito: recusado, nao corta
+      const cheio = '9.999.999.999,99';
+      expect(campo.formatEditUpdate(no(cheio), no('${cheio}1')).text, cheio);
+    });
   });
 
   group('tema', () {
