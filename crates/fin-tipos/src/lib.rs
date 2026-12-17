@@ -34,8 +34,9 @@ pub use plano::{
 };
 pub use recorrencia::{Competencia, Frequencia, Ocorrencia, Regra};
 pub use registros::{
-    Campos, CamposCategoria, CamposConta, CamposEspaco, CamposLancamento, CamposPulo,
-    CamposRecorrencia, CamposTransferencia, Categoria, Conta, Espaco, Lancamento, Natureza, Pulo,
-    Recorrencia, Registro, TipoConta, TipoEspaco, Transferencia,
+    Campos, CamposCategoria, CamposConta, CamposEspaco, CamposLancamento, CamposObjetivo,
+    CamposPulo, CamposRecorrencia, CamposTeto, CamposTransferencia, Categoria, Conta, Espaco,
+    Lancamento, Natureza, Objetivo, Pulo, Recorrencia, Registro, Teto, TipoConta, TipoEspaco,
+    Transferencia,
 };
 pub use relogio::{Instante, Relogio};

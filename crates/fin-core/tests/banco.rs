@@ -203,8 +203,8 @@ fn banco_da_versao_anterior_e_atualizado_sem_perder_nada() {
     }
     let chave = Chave::de_bytes([9u8; 32]);
     let mut banco = Banco::abrir(&caminho, &chave).expect("atualizar");
-    assert_eq!(ESQUEMA, 4);
-    assert_eq!(banco.esquema(), Ok(4));
+    assert_eq!(ESQUEMA, 5);
+    assert_eq!(banco.esquema(), Ok(5));
     assert_eq!(banco.ler_meta("saudacao"), Ok(Some("bom dia".to_string())));
     let aparelho = banco.aparelho().expect("aparelho");
     let casa = banco.criar_espaco(espaco_de_teste()).expect("criar");
@@ -212,7 +212,7 @@ fn banco_da_versao_anterior_e_atualizado_sem_perder_nada() {
 
     // abrir de novo nao refaz nada: o aparelho e os dados sao os mesmos
     let banco = Banco::abrir(&caminho, &chave).expect("reabrir");
-    assert_eq!(banco.esquema(), Ok(4));
+    assert_eq!(banco.esquema(), Ok(5));
     assert_eq!(banco.aparelho(), Ok(aparelho));
     assert_eq!(banco.espacos(), Ok(vec![casa]));
     assert_eq!(banco.ler_meta("saudacao"), Ok(Some("bom dia".to_string())));
@@ -486,8 +486,10 @@ fn as_tabelas_tambem_recusam_valor_e_data_que_o_programa_recusa() {
     assert_eq!(pular(1), Ok(1));
 }
 
-/// Leva um banco do desenho atual ao da versao 3: tira o que a versao 4 pos.
-const DESFAZ_A_VERSAO_4: &str = "DROP INDEX lancamento_competencia;
+/// Leva um banco do desenho atual ao da versao 3: tira o que as versoes 5 e 4 puseram.
+const DESFAZ_A_VERSAO_4: &str = "DROP TABLE objetivo;
+     DROP TABLE teto;
+     DROP INDEX lancamento_competencia;
      DROP INDEX lancamento_fatura;
      DROP INDEX lancamento_grupo;
      DROP TABLE pulo;
@@ -503,6 +505,37 @@ const DESFAZ_A_VERSAO_4: &str = "DROP INDEX lancamento_competencia;
      ALTER TABLE conta DROP COLUMN limite;
      ALTER TABLE conta DROP COLUMN conta_pagamento_id;
      PRAGMA user_version = 3;";
+
+#[test]
+fn banco_da_versao_4_ganha_teto_e_meta_sem_perder_o_que_tinha() {
+    let pasta = pasta();
+    let caminho = pasta.path().join("banco.db");
+    let chave = [6u8; 32];
+    let casa = {
+        let mut banco = Banco::abrir(&caminho, &Chave::de_bytes(chave)).expect("criar");
+        banco.criar_espaco(espaco_de_teste()).expect("espaco")
+    };
+    {
+        let con = abrir_cru(&caminho, chave);
+        con.execute_batch("DROP TABLE objetivo; DROP TABLE teto; PRAGMA user_version = 4;")
+            .expect("voltar para a versao 4");
+    }
+    let mut banco = Banco::abrir(&caminho, &Chave::de_bytes(chave)).expect("atualizar");
+    assert_eq!(banco.esquema(), Ok(5));
+    assert_eq!(banco.espacos(), Ok(vec![casa.clone()]));
+    let teto: fin_core::tipos::Teto = banco
+        .criar(
+            casa.id,
+            fin_core::tipos::CamposTeto {
+                valor: Some(Some(fin_core::tipos::Dinheiro::de_centavos(100))),
+                desde: Some(fin_core::tipos::Mes::de_iso("2026-12").expect("mes")),
+                ..Default::default()
+            },
+        )
+        .expect("teto na tabela nova");
+    assert_eq!(banco.tetos(casa.id), Ok(vec![teto]));
+    assert_eq!(banco.metas(casa.id), Ok(vec![]));
+}
 
 #[test]
 fn banco_da_versao_3_ganha_cartao_e_fixas_sem_perder_o_que_tinha() {
@@ -550,7 +583,7 @@ fn banco_da_versao_3_ganha_cartao_e_fixas_sem_perder_o_que_tinha() {
     }
 
     let mut banco = Banco::abrir(&caminho, &Chave::de_bytes(chave)).expect("atualizar");
-    assert_eq!(banco.esquema(), Ok(4));
+    assert_eq!(banco.esquema(), Ok(5));
     assert_eq!(banco.contas(casa.id), Ok(vec![cartao.clone()]));
     assert_eq!(
         banco.obter::<fin_core::tipos::Lancamento>(compra.id),

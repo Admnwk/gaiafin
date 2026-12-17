@@ -13,8 +13,8 @@ use crate::banco::Banco;
 use crate::tabelas::{existe, ler, Tabela};
 use crate::Erro;
 use fin_tipos::{
-    Campos, Categoria, Conta, Espaco, Id, Lancamento, Mudanca, Operacao, Pulo, Recorrencia,
-    Relogio, Transferencia,
+    Campos, Categoria, Conta, Espaco, Id, Lancamento, Mudanca, Objetivo, Operacao, Pulo,
+    Recorrencia, Relogio, Teto, Transferencia,
 };
 use rusqlite::{Connection, TransactionBehavior};
 
@@ -74,6 +74,8 @@ fn aplicar(con: &Connection, operacao: &Operacao) -> Result<(), Erro> {
         Mudanca::Transferencia(campos) => aplicar_em::<Transferencia>(con, operacao, campos),
         Mudanca::Recorrencia(campos) => aplicar_em::<Recorrencia>(con, operacao, campos),
         Mudanca::Pulo(campos) => aplicar_em::<Pulo>(con, operacao, campos),
+        Mudanca::Teto(campos) => aplicar_em::<Teto>(con, operacao, campos),
+        Mudanca::Objetivo(campos) => aplicar_em::<Objetivo>(con, operacao, campos),
     }
 }
 

@@ -1162,3 +1162,246 @@ impl Campos for CamposPulo {
         Mudanca::Pulo(self)
     }
 }
+
+// ---------------------------------------------------------------- teto
+
+/// Um teto do plano do mes: o global (sem categoria) ou o de uma categoria, valendo do mes `desde` em diante ate'
+/// outro teto da mesma categoria com `desde` mais novo. Mudar o teto e' criar outro a partir do mes da mudanca: os
+/// meses de antes continuam com o teto que tinham.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Teto {
+    /// O identificador.
+    pub id: Id,
+    /// O espaco a que pertence.
+    pub espaco: Id,
+    /// A categoria (mae); `None` e' o teto do mes inteiro.
+    pub categoria: Option<Id>,
+    /// O valor, positivo; `None` tira o teto a partir de `desde`.
+    pub valor: Option<Dinheiro>,
+    /// O primeiro mes em que vale.
+    pub desde: Mes,
+    /// Quando foi criado.
+    pub criado_em: Instante,
+    /// Quando mudou pela ultima vez.
+    pub alterado_em: Instante,
+    /// Esta' marcado como excluido.
+    pub excluido: bool,
+}
+
+/// Os campos de uma mudanca de [`Teto`]. Para criar: `desde`; sem `categoria` e' o global, sem `valor` tira o teto.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CamposTeto {
+    /// A categoria: `Some(None)` e' o global.
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "presente")]
+    pub categoria: Option<Option<Id>>,
+    /// O valor: `Some(None)` tira o teto.
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "presente")]
+    pub valor: Option<Option<Dinheiro>>,
+    /// O primeiro mes em que vale.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub desde: Option<Mes>,
+    /// A marca de exclusao.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub excluido: Option<bool>,
+}
+
+impl Registro for Teto {
+    type Campos = CamposTeto;
+
+    fn id(&self) -> Id {
+        self.id
+    }
+
+    fn espaco(&self) -> Id {
+        self.espaco
+    }
+
+    fn excluido(&self) -> bool {
+        self.excluido
+    }
+
+    fn conferir(&self) -> Result<(), Invalido> {
+        match self.valor {
+            Some(valor) if valor <= Dinheiro::ZERO => Err(Invalido::Teto),
+            Some(valor) => dentro_do_limite(valor),
+            None => Ok(()),
+        }
+    }
+}
+
+impl Campos for CamposTeto {
+    type Registro = Teto;
+
+    fn normalizar(self) -> Result<Self, Invalido> {
+        Ok(self)
+    }
+
+    fn sobre(
+        &self,
+        atual: Option<&Teto>,
+        id: Id,
+        espaco: Id,
+        quando: Instante,
+    ) -> Result<Teto, Invalido> {
+        Ok(Teto {
+            id: atual.map_or(id, |a| a.id),
+            espaco: atual.map_or(espaco, |a| a.espaco),
+            categoria: manter_opcional(&self.categoria, atual.map(|a| &a.categoria)),
+            valor: manter_opcional(&self.valor, atual.map(|a| &a.valor)),
+            desde: manter(self.desde, atual.map(|a| a.desde))?,
+            criado_em: atual.map_or(quando, |a| a.criado_em),
+            alterado_em: quando,
+            excluido: self.excluido.or(atual.map(|a| a.excluido)).unwrap_or(false), // CALADO-OK: registro sem a marca nasce nao excluido
+        })
+    }
+
+    fn marca(&self) -> Option<bool> {
+        self.excluido
+    }
+
+    fn so_a_marca(excluido: bool) -> Self {
+        Self {
+            excluido: Some(excluido),
+            ..Self::default()
+        }
+    }
+
+    fn mudanca(self) -> Mudanca {
+        Mudanca::Teto(self)
+    }
+}
+
+// ---------------------------------------------------------------- objetivo (meta)
+
+/// Uma meta com prazo ("viagem em junho"). O dinheiro dela fica numa conta: o guardado e' o saldo da conta, e
+/// aportar e' transferir para ela. (A tabela `meta` do banco e' a configuracao dele; por isso o nome.)
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Objetivo {
+    /// O identificador.
+    pub id: Id,
+    /// O espaco a que pertence.
+    pub espaco: Id,
+    /// O nome que quem usa deu.
+    pub nome: String,
+    /// Quanto se quer juntar, positivo.
+    pub alvo: Dinheiro,
+    /// O mes em que comeca.
+    pub inicio: Mes,
+    /// O ultimo mes para chegar ao alvo; nao antes do inicio.
+    pub prazo: Mes,
+    /// A conta em que o dinheiro da meta fica.
+    pub conta: Id,
+    /// O simbolo da cor que o aplicativo mostra.
+    pub cor: Option<String>,
+    /// O simbolo do icone que o aplicativo mostra.
+    pub icone: Option<String>,
+    /// Quando foi criada.
+    pub criado_em: Instante,
+    /// Quando mudou pela ultima vez.
+    pub alterado_em: Instante,
+    /// Esta' marcada como excluida.
+    pub excluido: bool,
+}
+
+/// Os campos de uma mudanca de [`Objetivo`]. Para criar: `nome`, `alvo`, `inicio`, `prazo` e `conta`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CamposObjetivo {
+    /// O nome.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub nome: Option<String>,
+    /// Quanto se quer juntar.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub alvo: Option<Dinheiro>,
+    /// O mes em que comeca.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub inicio: Option<Mes>,
+    /// O ultimo mes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prazo: Option<Mes>,
+    /// A conta da meta.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub conta: Option<Id>,
+    /// A cor: `Some(None)` tira.
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "presente")]
+    pub cor: Option<Option<String>>,
+    /// O icone: `Some(None)` tira.
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "presente")]
+    pub icone: Option<Option<String>>,
+    /// A marca de exclusao.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub excluido: Option<bool>,
+}
+
+impl Registro for Objetivo {
+    type Campos = CamposObjetivo;
+
+    fn id(&self) -> Id {
+        self.id
+    }
+
+    fn espaco(&self) -> Id {
+        self.espaco
+    }
+
+    fn excluido(&self) -> bool {
+        self.excluido
+    }
+
+    fn conferir(&self) -> Result<(), Invalido> {
+        if self.alvo <= Dinheiro::ZERO || self.prazo < self.inicio {
+            return Err(Invalido::Meta);
+        }
+        dentro_do_limite(self.alvo)
+    }
+}
+
+impl Campos for CamposObjetivo {
+    type Registro = Objetivo;
+
+    fn normalizar(mut self) -> Result<Self, Invalido> {
+        self.nome = nome_opcional(self.nome)?;
+        self.cor = simbolo_opcional(self.cor)?;
+        self.icone = simbolo_opcional(self.icone)?;
+        Ok(self)
+    }
+
+    fn sobre(
+        &self,
+        atual: Option<&Objetivo>,
+        id: Id,
+        espaco: Id,
+        quando: Instante,
+    ) -> Result<Objetivo, Invalido> {
+        Ok(Objetivo {
+            id: atual.map_or(id, |a| a.id),
+            espaco: atual.map_or(espaco, |a| a.espaco),
+            nome: manter(self.nome.clone(), atual.map(|a| a.nome.clone()))?,
+            alvo: manter(self.alvo, atual.map(|a| a.alvo))?,
+            inicio: manter(self.inicio, atual.map(|a| a.inicio))?,
+            prazo: manter(self.prazo, atual.map(|a| a.prazo))?,
+            conta: manter(self.conta, atual.map(|a| a.conta))?,
+            cor: manter_opcional(&self.cor, atual.map(|a| &a.cor)),
+            icone: manter_opcional(&self.icone, atual.map(|a| &a.icone)),
+            criado_em: atual.map_or(quando, |a| a.criado_em),
+            alterado_em: quando,
+            excluido: self.excluido.or(atual.map(|a| a.excluido)).unwrap_or(false), // CALADO-OK: registro sem a marca nasce nao excluido
+        })
+    }
+
+    fn marca(&self) -> Option<bool> {
+        self.excluido
+    }
+
+    fn so_a_marca(excluido: bool) -> Self {
+        Self {
+            excluido: Some(excluido),
+            ..Self::default()
+        }
+    }
+
+    fn mudanca(self) -> Mudanca {
+        Mudanca::Objetivo(self)
+    }
+}

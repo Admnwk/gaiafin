@@ -7,8 +7,8 @@
 use crate::Erro;
 use fin_tipos::{
     CamposLancamento, Categoria, Competencia, Conta, Data, Dinheiro, Espaco, Frequencia, Id,
-    Instante, Invalido, Lancamento, Mes, Natureza, Pulo, Recorrencia, Registro, TipoConta,
-    TipoEspaco, Transferencia,
+    Instante, Invalido, Lancamento, Mes, Natureza, Objetivo, Pulo, Recorrencia, Registro, Teto,
+    TipoConta, TipoEspaco, Transferencia,
 };
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Params, Row};
@@ -291,7 +291,9 @@ impl Tabela for Conta {
              UNION ALL
              SELECT 1 FROM recorrencia WHERE conta_id = ?1 AND excluido = 0
              UNION ALL
-             SELECT 1 FROM conta WHERE conta_pagamento_id = ?1 AND excluido = 0",
+             SELECT 1 FROM conta WHERE conta_pagamento_id = ?1 AND excluido = 0
+             UNION ALL
+             SELECT 1 FROM objetivo WHERE conta_id = ?1 AND excluido = 0",
             [self.id.to_string()],
         )
     }
@@ -738,6 +740,150 @@ impl Tabela for Pulo {
         )?;
         if ja_resolvida {
             Err(Erro::JaResolvida)
+        } else {
+            Ok(())
+        }
+    }
+}
+
+fn mes(l: &Row<'_>, coluna: usize) -> rusqlite::Result<Mes> {
+    let texto: String = l.get(coluna)?;
+    convertido(coluna, Mes::de_iso(&texto))
+}
+
+// ---------------------------------------------------------------- teto
+
+impl Tabela for Teto {
+    const SELECAO: &'static str = "SELECT id, espaco_id, categoria_id, valor, desde, criado_em, \
+         alterado_em, excluido FROM teto";
+
+    fn da_linha(l: &Row<'_>) -> rusqlite::Result<Self> {
+        let valor: Option<i64> = l.get(3)?;
+        Ok(Self {
+            id: id(l, 0)?,
+            espaco: id(l, 1)?,
+            categoria: id_opcional(l, 2)?,
+            valor: valor.map(Dinheiro::de_centavos),
+            desde: mes(l, 4)?,
+            criado_em: instante(l, 5)?,
+            alterado_em: instante(l, 6)?,
+            excluido: l.get(7)?,
+        })
+    }
+
+    fn gravar(&self, con: &Connection) -> rusqlite::Result<usize> {
+        con.execute(
+            "INSERT INTO teto
+                (id, espaco_id, categoria_id, valor, desde, criado_em, alterado_em, excluido)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+             ON CONFLICT (id) DO UPDATE SET
+                categoria_id = excluded.categoria_id, valor = excluded.valor, desde = excluded.desde,
+                alterado_em = excluded.alterado_em, excluido = excluded.excluido",
+            (
+                self.id.to_string(),
+                self.espaco.to_string(),
+                self.categoria.map(|c| c.to_string()),
+                self.valor.map(Dinheiro::centavos),
+                self.desde.to_string(),
+                self.criado_em.ms(),
+                self.alterado_em.ms(),
+                self.excluido,
+            ),
+        )
+    }
+
+    fn em_uso(&self, _con: &Connection) -> Result<bool, Erro> {
+        Ok(false)
+    }
+
+    /// A categoria, se houver, e' uma mae de despesa viva no espaco: a filha soma na mae, e receita nao tem teto.
+    fn validar(&self, con: &Connection) -> Result<(), Erro> {
+        espaco_vivo(con, self.espaco)?;
+        if let Some(categoria) = self.categoria {
+            let categoria: Categoria = vivo_no_espaco(con, categoria, self.espaco)?;
+            if categoria.pai.is_some() {
+                return Err(Erro::CategoriaNivel);
+            }
+            if categoria.natureza != Natureza::Despesa {
+                return Err(Erro::CategoriaNatureza);
+            }
+        }
+        Ok(())
+    }
+}
+
+// ---------------------------------------------------------------- meta
+
+impl Tabela for Objetivo {
+    const SELECAO: &'static str =
+        "SELECT id, espaco_id, nome, alvo, inicio, prazo, conta_id, cor, \
+         icone, criado_em, alterado_em, excluido FROM objetivo";
+
+    fn da_linha(l: &Row<'_>) -> rusqlite::Result<Self> {
+        Ok(Self {
+            id: id(l, 0)?,
+            espaco: id(l, 1)?,
+            nome: l.get(2)?,
+            alvo: dinheiro(l, 3)?,
+            inicio: mes(l, 4)?,
+            prazo: mes(l, 5)?,
+            conta: id(l, 6)?,
+            cor: l.get(7)?,
+            icone: l.get(8)?,
+            criado_em: instante(l, 9)?,
+            alterado_em: instante(l, 10)?,
+            excluido: l.get(11)?,
+        })
+    }
+
+    fn gravar(&self, con: &Connection) -> rusqlite::Result<usize> {
+        con.execute(
+            "INSERT INTO objetivo
+                (id, espaco_id, nome, alvo, inicio, prazo, conta_id, cor, icone, criado_em, alterado_em,
+                 excluido)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+             ON CONFLICT (id) DO UPDATE SET
+                nome = excluded.nome, alvo = excluded.alvo, inicio = excluded.inicio,
+                prazo = excluded.prazo, conta_id = excluded.conta_id, cor = excluded.cor,
+                icone = excluded.icone, alterado_em = excluded.alterado_em, excluido = excluded.excluido",
+            (
+                self.id.to_string(),
+                self.espaco.to_string(),
+                &self.nome,
+                self.alvo.centavos(),
+                self.inicio.to_string(),
+                self.prazo.to_string(),
+                self.conta.to_string(),
+                &self.cor,
+                &self.icone,
+                self.criado_em.ms(),
+                self.alterado_em.ms(),
+                self.excluido,
+            ),
+        )
+    }
+
+    fn em_uso(&self, _con: &Connection) -> Result<bool, Erro> {
+        Ok(false)
+    }
+
+    /// A conta e' viva no espaco, nao e' cartao (o saldo dele e' divida) e nao e' de outra meta viva.
+    fn validar(&self, con: &Connection) -> Result<(), Erro> {
+        espaco_vivo(con, self.espaco)?;
+        let conta: Conta = vivo_no_espaco(con, self.conta, self.espaco)?;
+        if conta.tipo == TipoConta::Cartao {
+            return Err(Erro::Referencia);
+        }
+        if self.excluido {
+            return Ok(());
+        }
+        let de_outra = existe(
+            con,
+            "SELECT 1 FROM objetivo WHERE conta_id = ?1 AND excluido = 0 AND id <> ?2",
+            (self.conta.to_string(), self.id.to_string()),
+        )?;
+        if de_outra {
+            Err(Erro::EmUso)
         } else {
             Ok(())
         }

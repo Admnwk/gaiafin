@@ -23,6 +23,7 @@ pub mod guarda;
 mod migracoes;
 mod movimentos;
 mod operacoes;
+mod plano;
 mod rascunho;
 mod registros;
 mod tabelas;

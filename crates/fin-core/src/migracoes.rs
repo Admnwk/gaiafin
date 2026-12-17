@@ -12,12 +12,18 @@ use fin_tipos::Relogio;
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 
 /// A versao do desenho das tabelas que este programa conhece.
-pub const ESQUEMA: u32 = 4;
+pub const ESQUEMA: u32 = 5;
 
 type Passo = fn(&Transaction<'_>) -> Result<(), Erro>;
 
 /// Um passo por versao, na ordem; o tamanho da lista e' a propria versao.
-const PASSOS: [Passo; ESQUEMA as usize] = [configuracao, registros, aparencia, cartao_e_fixas];
+const PASSOS: [Passo; ESQUEMA as usize] = [
+    configuracao,
+    registros,
+    aparencia,
+    cartao_e_fixas,
+    plano_e_metas,
+];
 
 /// Leva o arquivo ate' o desenho de tabelas deste programa.
 ///
@@ -238,6 +244,52 @@ fn cartao_e_fixas(tx: &Transaction<'_>) -> Result<(), Erro> {
         ) STRICT, WITHOUT ROWID;
         CREATE UNIQUE INDEX pulo_competencia ON pulo (recorrencia_id, competencia)
             WHERE excluido = 0;",
+    )?;
+    Ok(())
+}
+
+/// Versao 5: o plano do mes e as metas.
+///
+/// O `teto` vale do mes `desde` em diante, ate' outro da mesma categoria com `desde` mais novo; sem categoria e' o do
+/// mes inteiro, e valor nulo tira o teto. O `objetivo` e' a meta com prazo; o dinheiro dela fica numa conta, e uma
+/// conta serve a uma meta viva so'.
+fn plano_e_metas(tx: &Transaction<'_>) -> Result<(), Erro> {
+    tx.execute_batch(
+        "CREATE TABLE teto (
+            id TEXT NOT NULL PRIMARY KEY,
+            espaco_id TEXT NOT NULL REFERENCES espaco (id),
+            categoria_id TEXT REFERENCES categoria (id),
+            valor INTEGER CHECK (valor IS NULL OR valor > 0),
+            desde TEXT NOT NULL CHECK (
+                desde GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]' AND date(desde || '-01') IS desde || '-01'
+            ),
+            criado_em INTEGER NOT NULL,
+            alterado_em INTEGER NOT NULL,
+            excluido INTEGER NOT NULL CHECK (excluido IN (0, 1))
+        ) STRICT, WITHOUT ROWID;
+        CREATE INDEX teto_espaco ON teto (espaco_id, desde);
+
+        CREATE TABLE objetivo (
+            id TEXT NOT NULL PRIMARY KEY,
+            espaco_id TEXT NOT NULL REFERENCES espaco (id),
+            nome TEXT NOT NULL,
+            alvo INTEGER NOT NULL CHECK (alvo > 0),
+            inicio TEXT NOT NULL CHECK (
+                inicio GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]' AND date(inicio || '-01') IS inicio || '-01'
+            ),
+            prazo TEXT NOT NULL CHECK (
+                prazo GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]' AND date(prazo || '-01') IS prazo || '-01'
+                AND prazo >= inicio
+            ),
+            conta_id TEXT NOT NULL REFERENCES conta (id),
+            cor TEXT,
+            icone TEXT,
+            criado_em INTEGER NOT NULL,
+            alterado_em INTEGER NOT NULL,
+            excluido INTEGER NOT NULL CHECK (excluido IN (0, 1))
+        ) STRICT, WITHOUT ROWID;
+        CREATE INDEX objetivo_espaco ON objetivo (espaco_id);
+        CREATE UNIQUE INDEX objetivo_conta ON objetivo (conta_id) WHERE excluido = 0;",
     )?;
     Ok(())
 }

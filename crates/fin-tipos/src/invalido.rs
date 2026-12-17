@@ -57,6 +57,12 @@ pub enum Invalido {
     /// Conta fixa sem competencia, ou competencia sem conta fixa.
     #[error("conta fixa e competencia vem juntas")]
     Competencia,
+    /// Teto que nao e' positivo.
+    #[error("teto que nao e' positivo")]
+    Teto,
+    /// Meta com alvo que nao e' positivo ou com prazo antes do inicio.
+    #[error("meta com alvo ou prazo fora do aceito")]
+    Meta,
 }
 
 impl Invalido {
@@ -80,6 +86,8 @@ impl Invalido {
             Self::Cartao => "cartao.campos",
             Self::Parcela => "lancamento.parcela",
             Self::Competencia => "lancamento.competencia",
+            Self::Teto => "teto.valor",
+            Self::Meta => "meta.campos",
         }
     }
 }
