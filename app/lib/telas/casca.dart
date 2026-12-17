@@ -13,10 +13,12 @@ import 'ajustes.dart';
 import 'contas.dart';
 import 'inicio.dart';
 import 'lancar.dart';
+import 'plano.dart';
 
 const List<(String, IconData, IconData)> _destinos = [
   ('Início', Icons.home_outlined, Icons.home),
   ('Agenda', Icons.calendar_month_outlined, Icons.calendar_month),
+  ('Plano', Icons.donut_large_outlined, Icons.donut_large),
   (
     'Contas',
     Icons.account_balance_wallet_outlined,
@@ -25,7 +27,7 @@ const List<(String, IconData, IconData)> _destinos = [
   ('Ajustes', Icons.settings_outlined, Icons.settings),
 ];
 
-/// A moldura do aplicativo aberto: os quatro destinos, o botao de lancar e, nos dados de exemplo, a faixa que
+/// A moldura do aplicativo aberto: os cinco destinos, o botao de lancar e, nos dados de exemplo, a faixa que
 /// avisa. No bolso os destinos ficam embaixo; na janela larga, num trilho ao lado.
 class Casca extends StatefulWidget {
   const Casca({super.key, required this.sessao});
@@ -130,6 +132,7 @@ class _EstadoDaCasca extends State<Casca> {
             children: [
               TelaInicio(sessao: _sessao),
               TelaAgenda(sessao: _sessao),
+              TelaPlano(sessao: _sessao),
               TelaContas(sessao: _sessao),
               TelaAjustes(sessao: _sessao),
             ],
@@ -171,7 +174,9 @@ class _EstadoDaCasca extends State<Casca> {
     }
     return Scaffold(
       body: SafeArea(bottom: false, child: corpo),
-      floatingActionButton: _destino < 3 && !comTeclado ? lancar : null,
+      floatingActionButton: _destino < _destinos.length - 1 && !comTeclado
+          ? lancar
+          : null,
       bottomNavigationBar: NavigationBar(
         selectedIndex: _destino,
         onDestinationSelected: (i) => setState(() => _destino = i),

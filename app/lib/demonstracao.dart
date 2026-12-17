@@ -187,4 +187,22 @@ Future<void> montarDemonstracao(Nucleo nucleo, DateTime hoje) async {
       ),
     );
   }
+  // o plano do mes: um teto para o mes e dois por categoria, e uma meta guardada na poupanca
+  final mes = mesIso(hoje);
+  await nucleo.definirTeto(espaco, null, 450000, mes);
+  await nucleo.definirTeto(espaco, categorias['Mercado'], 90000, mes);
+  await nucleo.definirTeto(espaco, categorias['Comer fora'], 15000, mes);
+  await nucleo.salvarMeta(
+    espaco,
+    null,
+    DadosDaMeta(
+      nome: 'Viagem de férias',
+      alvo: 1200000,
+      inicio: mesIso(DateTime(hoje.year, hoje.month - 6)),
+      prazo: mesIso(DateTime(hoje.year, hoje.month + 12)),
+      conta: contas['Poupança']!,
+      cor: 'ciano',
+      icone: 'cofre',
+    ),
+  );
 }
