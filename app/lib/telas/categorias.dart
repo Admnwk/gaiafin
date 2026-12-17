@@ -137,7 +137,11 @@ class TelaCategoria extends StatefulWidget {
 
 class _EstadoDaCategoria extends State<TelaCategoria> with UmaDeCadaVez {
   late final _nome = TextEditingController(text: widget.categoria?.dados.nome);
-  late String? _pai = widget.categoria?.dados.pai;
+  // a mae que nao existe mais (excluida) conta como nenhuma: e' assim que a lista ja' mostra esta categoria
+  late String? _pai =
+      widget.sessao.categorias.any((c) => c.id == widget.categoria?.dados.pai)
+      ? widget.categoria?.dados.pai
+      : null;
   late bool _arquivada = widget.categoria?.dados.arquivada ?? false;
   late String? _cor = widget.categoria?.dados.cor ?? 'verde';
   late String? _icone = widget.categoria?.dados.icone ?? 'ponto';
@@ -245,7 +249,7 @@ class _EstadoDaCategoria extends State<TelaCategoria> with UmaDeCadaVez {
                       ChoiceChip(
                         showCheckmark: false,
                         label: Text(
-                          '${widget.sessao.categorias.where((c) => c.id == _pai).firstOrNull?.dados.nome ?? 'Outra'} (arquivada)',
+                          '${widget.sessao.categorias.firstWhere((c) => c.id == _pai).dados.nome} (arquivada)',
                         ),
                         selected: true,
                         onSelected: (_) {},

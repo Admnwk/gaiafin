@@ -51,9 +51,8 @@ class TelaContas extends StatelessWidget {
       title: Text(conta.dados.nome),
       subtitle: Text(subtituloDaConta(conta.dados)),
       trailing: Valor(
-        sessao.posicao == null
-            ? null
-            : saldos[conta.id] ?? conta.dados.saldoInicial,
+        // fora da posicao lida (a conta chegou depois da leitura): R$ --, nunca o saldo inicial como se fosse o atual
+        saldos[conta.id],
         oculto: oculto,
         estilo: tema.textTheme.titleMedium,
       ),
