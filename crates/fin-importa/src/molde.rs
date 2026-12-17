@@ -423,8 +423,6 @@ fn coluna_de_descricao(
         return Some(c);
     }
     let texto = |t: &str| !t.is_empty() && de_planilha(t, decimal).is_none() && !alguma_data(t);
-    // nenhuma coluna com texto: a primeira livre (quem usa confere o mapeamento antes de ler)
-    let primeira = candidatas.first().copied();
     candidatas
         .into_iter()
         .map(|c| {
@@ -436,10 +434,9 @@ fn coluna_de_descricao(
                 .sum();
             (total, c)
         })
-        .filter(|&(total, _)| total > 0)
+        // empate (inclusive nenhuma com texto): a da esquerda; quem usa confere o mapeamento antes de ler
         .max_by_key(|&(total, c)| (total, std::cmp::Reverse(c)))
         .map(|(_, c)| c)
-        .or(primeira)
 }
 
 #[cfg(test)]
@@ -543,6 +540,78 @@ mod testes {
         assert!(!tem_centavos("1.500", ','));
         assert!(!tem_centavos("1,234", ','));
         assert!(!tem_centavos("10,00", '.'));
+    }
+
+    fn regs(texto: &str) -> Vec<Registro> {
+        registros(texto, ';')
+    }
+
+    #[test]
+    fn separador_pela_moda_empate_e_dois_campos() {
+        assert_eq!(separador("a,b\nc,d\n"), Some((',', 2)));
+        assert_eq!(separador("a;b;c\nd;e\nf;g\n"), Some((';', 2)));
+        assert_eq!(separador("a;b,c\nd;e,f\n"), Some((';', 2)));
+        assert_eq!(separador("sem separador\n"), None);
+    }
+
+    #[test]
+    fn coluna_de_data_mais_lidas_e_empate() {
+        let mais = regs("01/12/2026;x;y;z\nx;y;z;02/12/2026\nx;y;z;03/12/2026\n");
+        assert_eq!(
+            coluna_de_data(&mais, 4),
+            Some((3, FormatoDeData::DiaMesAno))
+        );
+        let empate = regs("01/12/2026;x;y;z\nx;y;z;02/12/2026\n");
+        assert_eq!(
+            coluna_de_data(&empate, 4),
+            Some((0, FormatoDeData::DiaMesAno))
+        );
+        let iso = regs("x;2026-12-01\n");
+        assert_eq!(coluna_de_data(&iso, 2), Some((1, FormatoDeData::AnoMesDia)));
+        assert_eq!(coluna_de_data(&regs("a;b\nc;d\n"), 2), None);
+    }
+
+    #[test]
+    fn voto_do_decimal_pela_maioria() {
+        let dados = regs("1,50;2,50;3.50\n");
+        assert_eq!(decimal(&dados, &[0, 1, 2]), Decimal::Virgula);
+        let dados = regs("1,50;2.50;3.50\n");
+        assert_eq!(decimal(&dados, &[0, 1, 2]), Decimal::Ponto);
+        assert_eq!(decimal(&dados, &[0]), Decimal::Virgula);
+    }
+
+    #[test]
+    fn valor_sem_nome_pede_maioria_e_saldo_fica_de_fora() {
+        // metade das celulas da coluna 1 e' valor: nao basta (mais da metade)
+        let texto = "01/12/2026;1,00;LOJA;5,00\n02/12/2026;abc;LOJA;6,00\n";
+        let s = adivinhar_molde(texto.as_bytes()).expect("molde");
+        assert_eq!(s.molde.valor, ColunaDeValor::Uma(3));
+        let texto = "Data;Historico;Saldo;Movimento\n01/12/2026;LOJA;1.000,00;-10,00\n";
+        let s = adivinhar_molde(texto.as_bytes()).expect("molde");
+        assert_eq!(s.molde.valor, ColunaDeValor::Uma(3));
+        assert_eq!(s.molde.coluna_data, 0);
+    }
+
+    #[test]
+    fn descricao_e_a_coluna_de_texto() {
+        let texto = "1,00;01/12/2026;PADARIA\n2,00;02/12/2026;MERCADO\n";
+        let s = adivinhar_molde(texto.as_bytes()).expect("molde");
+        assert_eq!(s.molde.valor, ColunaDeValor::Uma(0));
+        assert_eq!(s.molde.colunas_descricao, vec![2]);
+        // numero comprido nao e' texto: a descricao e' a coluna curta de letras
+        let texto = "01/12/2026;12345678;PAO;1,00\n02/12/2026;12345679;LEITE;2,00\n";
+        let s = adivinhar_molde(texto.as_bytes()).expect("molde");
+        assert_eq!(s.molde.valor, ColunaDeValor::Uma(3));
+        assert_eq!(s.molde.colunas_descricao, vec![2]);
+    }
+
+    #[test]
+    fn tamanho_no_limite_ainda_e_lido() {
+        let mut texto = b"01/12/2026;LOJA;1,00\n".to_vec();
+        texto.resize(ARQUIVO_MAXIMO, b' ');
+        assert!(adivinhar_molde(&texto).is_some());
+        texto.push(b' ');
+        assert_eq!(adivinhar_molde(&texto), None);
     }
 
     #[test]

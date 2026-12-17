@@ -289,6 +289,17 @@ mod testes {
     }
 
     #[test]
+    fn descricao_longa_avisa() {
+        let longa = "x".repeat(300);
+        let texto = format!(
+            "01/12/2026;{longa};;1,00;\n02/12/2026;{longa};;2,00;\n03/12/2026;curta;;3,00;\n"
+        );
+        let leitura = ler_csv(texto.as_bytes(), &molde()).expect("le");
+        assert_eq!(leitura.avisos, vec![crate::Aviso::DescricaoCortada(2)]);
+        assert_eq!(leitura.contas[0].linhas[0].descricao.len(), 200);
+    }
+
+    #[test]
     fn molde_que_nao_serve() {
         let mut m = molde();
         m.colunas_descricao.clear();
