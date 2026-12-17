@@ -982,6 +982,16 @@ fn dobrar_tira_a_maiuscula_e_o_acento_e_deixa_o_resto() {
 }
 
 #[test]
+fn dobrar_tira_o_acento_que_vem_separado_da_letra() {
+    // teclado ou texto colado que escreve a letra e o acento em dois caracteres (forma decomposta)
+    assert_eq!(dobrar("A\u{301}c\u{327}u\u{301}car"), "acucar");
+    assert_eq!(dobrar("pa\u{303}o"), dobrar("pão"));
+    assert_eq!(dobrar("e\u{302}\u{301}"), "e");
+    // o til e o acento soltos, fora de uma letra, ficam: so' a marca que se junta a letra sai
+    assert_eq!(dobrar("~ ´ ^"), "~ ´ ^");
+}
+
+#[test]
 fn cor_e_icone_entram_ficam_e_saem() {
     let com_cor = CamposConta {
         cor: Some(Some("verde".to_string())),
