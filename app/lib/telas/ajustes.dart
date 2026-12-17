@@ -414,6 +414,7 @@ class _EstadoDeNovaFrase extends State<TelaNovaFrase> {
         ],
       ),
     );
+    // CALADO-OK: dialogo fechado sem escolha (toque fora, voltar) = fica na frase, que continua na tela
     return sair ?? false;
   }
 

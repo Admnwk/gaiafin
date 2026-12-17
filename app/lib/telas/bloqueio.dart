@@ -40,6 +40,7 @@ class _EstadoDoBloqueio extends State<TelaBloqueio> with UmaDeCadaVez {
 
   /// Os digitos do PIN desta guarda: o criado antes do minimo de 8 tem 6.
   int get _digitos {
+    // CALADO-OK: sem guarda lida o teclado pede os digitos do PIN novo; a guarda lida corrige na releitura
     final anotados = _sessao.guarda?.digitos ?? 0;
     return anotados > 0 ? anotados : digitosDoPin;
   }
