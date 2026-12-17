@@ -38,6 +38,12 @@ class _EstadoDoBloqueio extends State<TelaBloqueio> with UmaDeCadaVez {
   Sessao get _sessao => widget.sessao;
   TipoDeSegredo get _tipo => _sessao.guarda?.tipo ?? .pin;
 
+  /// Os digitos do PIN desta guarda: o criado antes do minimo de 8 tem 6.
+  int get _digitos {
+    final anotados = _sessao.guarda?.digitos ?? 0;
+    return anotados > 0 ? anotados : digitosDoPin;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -115,12 +121,12 @@ class _EstadoDoBloqueio extends State<TelaBloqueio> with UmaDeCadaVez {
   );
 
   void _digito(String digito) {
-    if (ocupado || _espera > 0 || _digitado.length >= digitosDoPin) return;
+    if (ocupado || _espera > 0 || _digitado.length >= _digitos) return;
     setState(() {
       _digitado += digito;
       _erro = null;
     });
-    if (_digitado.length == digitosDoPin) _abrir(_digitado);
+    if (_digitado.length == _digitos) _abrir(_digitado);
   }
 
   void _apagar() {
@@ -160,7 +166,7 @@ class _EstadoDoBloqueio extends State<TelaBloqueio> with UmaDeCadaVez {
                 ),
                 const SizedBox(height: 24),
                 if (pin)
-                  PontosDoPin(digitados: _digitado.length)
+                  PontosDoPin(digitados: _digitado.length, total: _digitos)
                 else
                   TextField(
                     key: const Key('senha'),
@@ -269,6 +275,10 @@ class _EstadoDeRecuperar extends State<_Recuperar> {
   bool _escolhendo = false;
   String? _erro;
 
+  /// A frase escondida, para quem digita perto de outros. Comeca a' mostra: digitar 24 palavras sem ver erra
+  /// facil, e a captura de tela ja' fica de fora no Android.
+  bool _oculta = false;
+
   List<String> get _palavras => _frase.text
       .trim()
       .split(RegExp(r'\s+'))
@@ -368,8 +378,10 @@ class _EstadoDeRecuperar extends State<_Recuperar> {
                       TextField(
                         key: const Key('frase'),
                         controller: _frase,
-                        minLines: 4,
-                        maxLines: 8,
+                        // escondido, o texto e' de uma linha so' (o campo de senha nao quebra linha)
+                        obscureText: _oculta,
+                        minLines: _oculta ? 1 : 4,
+                        maxLines: _oculta ? 1 : 8,
                         autofocus: true,
                         autocorrect: false,
                         enableSuggestions: false,
@@ -379,6 +391,16 @@ class _EstadoDeRecuperar extends State<_Recuperar> {
                           helperText: '$quantas de $palavrasDaFrase palavras',
                           errorText: _erro,
                           errorMaxLines: 3,
+                          suffixIcon: IconButton(
+                            key: const Key('ocultar_frase'),
+                            tooltip: _oculta
+                                ? 'Mostrar a frase'
+                                : 'Esconder a frase',
+                            icon: Icon(
+                              _oculta ? Icons.visibility : Icons.visibility_off,
+                            ),
+                            onPressed: () => setState(() => _oculta = !_oculta),
+                          ),
                         ),
                         onChanged: (_) => setState(() => _erro = null),
                       ),
@@ -386,11 +408,13 @@ class _EstadoDeRecuperar extends State<_Recuperar> {
                       Wrap(
                         spacing: 8,
                         children: [
-                          for (final palavra in _sugestoes())
-                            ActionChip(
-                              label: Text(palavra),
-                              onPressed: () => _completar(palavra),
-                            ),
+                          // as sugestoes mostram a palavra digitada: com a frase escondida, somem
+                          if (!_oculta)
+                            for (final palavra in _sugestoes())
+                              ActionChip(
+                                label: Text(palavra),
+                                onPressed: () => _completar(palavra),
+                              ),
                         ],
                       ),
                       const SizedBox(height: 16),

@@ -136,8 +136,10 @@ fn preparar_a_cifra() {
     });
 }
 
-/// Os milissegundos desde 1970 pelo relogio do aparelho; zero se ele estiver antes disso.
-pub(crate) fn agora_ms() -> i64 {
+/// Os milissegundos desde 1970 pelo relogio do aparelho; zero se ele estiver antes disso (o relogio que volta
+/// ja' e' tratado por quem usa: a espera da guarda e o [`Relogio`] das operacoes nao andam para tras).
+#[must_use]
+pub fn agora_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .ok()
@@ -149,7 +151,7 @@ pub(crate) fn agora_ms() -> i64 {
 ///
 /// O milissegundo do relogio abre o identificador e o contador ocupa os doze bits seguintes, no lugar de bits
 /// sorteados: os registros criados num aparelho saem em ordem de criacao, tambem dentro do mesmo milissegundo
-/// (ate' 4096 deles; depois disso a ordem dentro do milissegundo volta a ser a do sorteio).
+/// ([`Relogio::proximo`] nunca passa o contador de 12 bits; o 4097o vai para o milissegundo seguinte).
 pub(crate) fn novo_id(relogio: Relogio) -> Result<Id, Erro> {
     let mut sorteio = [0u8; 10];
     getrandom::fill(&mut sorteio).map_err(|_| Erro::Sorteio)?;

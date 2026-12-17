@@ -42,7 +42,8 @@ As proteções de cada parte estão descritas abaixo, com o limite de cada uma.
   banco, embrulhada duas vezes com AES-256-GCM: uma pela chave que sai do segredo (PIN ou senha) e outra pela que
   sai da frase de recuperação. A derivação é Argon2id com 64 MiB de memória e 3 voltas, com sal sorteado para cada
   embrulho.
-* O PIN tem de 6 a 12 dígitos e não pode ser um dígito repetido nem uma escada; a senha tem 8 caracteres ou mais.
+* O PIN novo tem de 8 a 12 dígitos e não pode ser um dígito repetido nem uma escada; a senha tem 8 caracteres ou
+  mais. O PIN de 6 dígitos criado antes desse mínimo continua abrindo até ser trocado.
 * A frase de recuperação tem 24 palavras da lista em português do BIP-39 (256 bits sorteados). Ela aparece uma vez,
   na criação, e de novo só quando quem usa pede uma frase nova, que invalida a anterior. O aplicativo não a guarda
   em claro em lugar nenhum.
@@ -55,7 +56,9 @@ As proteções de cada parte estão descritas abaixo, com o limite de cada uma.
 * Biometria (só no Android): a chave do banco é cifrada por uma chave do cofre do sistema (AndroidKeyStore) que só
   funciona depois de a biometria ser aceita, e que o sistema invalida quando uma digital nova é cadastrada. Sem
   biometria forte no aparelho a opção não aparece. O PIN continua valendo.
-* O aplicativo se fecha sozinho depois de um minuto fora da tela.
+* O aplicativo se fecha sozinho depois de um minuto fora da tela, ou de cinco minutos aberto sem um toque nem uma
+  tecla (fora dos dados de exemplo). O tempo fora da tela também é medido por um relógio que não volta: recuar a
+  hora do aparelho para voltar sem o PIN fecha o aplicativo.
 * No Android, o backup do sistema e a transferência entre aparelhos ficam desligados para o aplicativo: o banco e a
   guarda não saem do aparelho por esse caminho. Fora da versão de depuração, a tela não aparece em captura, em
   gravação nem na lista de aplicativos recentes.
@@ -65,11 +68,19 @@ As proteções de cada parte estão descritas abaixo, com o limite de cada uma.
 Limites de hoje:
 
 * **Quem consegue copiar os dois arquivos do aparelho (o banco e a guarda) pode tentar o segredo fora do
-  aplicativo, sem a espera.** A espera é imposta pelo programa, não pelo arquivo. Um PIN de 6 dígitos tem um milhão
-  de combinações e não resiste a esse ataque, mesmo com a derivação cara; uma senha longa resiste. Quem guarda o
+  aplicativo, sem a espera.** A espera é imposta pelo programa, não pelo arquivo. Um PIN de 8 dígitos tem cem
+  milhões de combinações, cada uma pela derivação cara; o de 6, de antes do mínimo de 8, só um milhão e não resiste
+  a esse ataque; uma senha longa resiste. Quem guarda o
   aparelho sem bloqueio de tela, ou em lugar onde outros o alcançam, deve preferir a senha. Amarrar o embrulho a
   uma chave do hardware do aparelho ainda não foi feito.
 * Adiantar o relógio do aparelho passa pela espera: o programa não tem outra fonte de tempo.
+* O PIN e a senha passam pelo aplicativo como texto do Dart, que não pode ser apagado à força: fica na memória até
+  o coletor de lixo reaproveitar o lugar. No núcleo a chave e o texto dela são apagados depois do uso, mas o comando
+  que entrega a chave ao SQLCipher é montado pela biblioteca do banco num texto que ela não apaga. Quem lê a memória
+  do processo aberto alcança a chave de qualquer jeito: o banco está aberto com ela.
+* Um registro recebido de outro aparelho com o relógio mais de um dia adiante deste é recusado: aceito, ele
+  prenderia no futuro o relógio das operações daqui. Um aparelho com a hora zerada (1970) recusa tudo até a hora
+  ser acertada.
 * No Windows ainda não há biometria nem proteção contra captura de tela.
 * A biometria foi testada só em emulador sem digital cadastrada (o caminho "indisponível"); o caminho completo
   ainda não foi conferido em aparelho de verdade.

@@ -8,14 +8,14 @@ mod comum;
 
 use comum::{
     bancada, c, campos_da_conta, campos_do_lancamento, categoria, conta, dia, espaco,
-    id_que_nao_existe, lancamento, transferencia, Bancada,
+    id_que_nao_existe, lancamento, relogio_de_teste, transferencia, Bancada,
 };
 use fin_core::banco::Banco;
 use fin_core::tipos::{
     Campos, CamposConta, CamposEspaco, CamposLancamento, Categoria, Conta, Espaco, Id, Lancamento,
     Mudanca, Operacao, Relogio, TipoEspaco, Transferencia,
 };
-use fin_core::Erro;
+use fin_core::{Erro, TOLERANCIA_DO_RELOGIO_MS};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 fn inicio() -> fin_core::tipos::Data {
@@ -216,6 +216,12 @@ fn parado() -> i64 {
     1000
 }
 
+/// O relogio dos testes parado seis horas antes do inicio deles.
+fn horas_atras() -> i64 {
+    static PARADO: std::sync::OnceLock<i64> = std::sync::OnceLock::new();
+    *PARADO.get_or_init(|| relogio_de_teste() - 6 * 60 * 60 * 1000)
+}
+
 #[test]
 fn com_o_relogio_do_aparelho_parado_a_ordem_se_mantem() {
     let mut b = bancada();
@@ -356,9 +362,15 @@ fn depois_de_receber_a_escrita_local_fica_depois_de_tudo() {
     let operacoes = origem.banco.operacoes().expect("operacoes");
     let ultima = operacoes.last().expect("ha' operacoes").relogio;
 
-    // o destino tem o relogio parado no passado
+    // o destino com o relogio parado em 1970 recusa: aceitar prenderia o relogio dele num futuro que, para ele,
+    // esta' a 56 anos (o aparelho com a hora zerada tem de acertar a hora antes de receber)
+    let mut zerado = bancada();
+    zerado.banco = zerado.banco.com_relogio(parado);
+    assert_eq!(zerado.banco.receber(&operacoes), Err(Erro::RelogioAdiante));
+
+    // o destino tem o relogio parado algumas horas atras, dentro da folga
     let mut destino = bancada();
-    destino.banco = destino.banco.com_relogio(parado);
+    destino.banco = destino.banco.com_relogio(horas_atras);
     destino.banco.receber(&operacoes).expect("receber");
     let compra = lancamento(&mut destino.banco, casa, carteira, -500, "2026-12-20");
 
@@ -405,6 +417,75 @@ fn operacao_fora_de_ordem_e_recusada_e_nada_e_recebido() {
     com_buraco.remove(3);
     assert_eq!(destino.banco.receber(&com_buraco), Err(Erro::ForaDeOrdem));
     nada_recebido(&destino);
+}
+
+#[test]
+fn operacao_com_o_relogio_no_futuro_e_recusada_e_nao_prende_o_relogio_daqui() {
+    let mut b = bancada();
+    let banco = &mut b.banco;
+    let casa = espaco(banco, "Casa");
+    let carteira = conta(banco, casa.id, "Carteira");
+    let de_outro = |seq: i64, relogio: Relogio, nome: &str| Operacao {
+        aparelho: id_que_nao_existe(),
+        seq,
+        relogio,
+        espaco: casa.id,
+        alvo: carteira.id,
+        mudanca: Mudanca::Conta(CamposConta {
+            nome: Some(nome.to_string()),
+            ..Default::default()
+        }),
+    };
+    // o "ano 6000" e um dia e um segundo adiante: recusadas, e nada entra
+    let ano_6000 = Relogio::novo(Relogio::MS_MAXIMO, 0);
+    let um_dia_e_um_segundo =
+        Relogio::novo(relogio_de_teste() + TOLERANCIA_DO_RELOGIO_MS + 1000, 0);
+    for futuro in [ano_6000, um_dia_e_um_segundo] {
+        assert_eq!(
+            banco.receber(&[de_outro(1, futuro, "Futuro")]),
+            Err(Erro::RelogioAdiante)
+        );
+        assert_eq!(banco.operacoes().expect("operacoes").len(), 2);
+    }
+    // a operacao seguinte daqui segue no relogio do aparelho
+    let antes = relogio_de_teste();
+    let outra = conta(banco, casa.id, "Reserva");
+    assert!(outra.criado_em.ms() >= antes);
+    assert!(
+        outra.criado_em.ms() < antes + 60_000,
+        "{:?}",
+        outra.criado_em
+    );
+
+    // dentro da folga (fuso, relogio desacertado) entra
+    let uma_hora = Relogio::novo(relogio_de_teste() + 60 * 60 * 1000, 0);
+    assert_eq!(banco.receber(&[de_outro(1, uma_hora, "Adiantada")]), Ok(1));
+    assert_eq!(
+        banco.obter::<Conta>(carteira.id).expect("obter").nome,
+        "Adiantada"
+    );
+}
+
+#[test]
+fn reentregar_a_operacao_ja_recebida_nao_falha_com_o_relogio_daqui_atrasado() {
+    let mut b = bancada();
+    let casa = espaco(&mut b.banco, "Casa");
+    let carteira = conta(&mut b.banco, casa.id, "Carteira");
+    let adiantada = Operacao {
+        aparelho: id_que_nao_existe(),
+        seq: 1,
+        relogio: Relogio::novo(relogio_de_teste() + 20 * 60 * 60 * 1000, 0),
+        espaco: casa.id,
+        alvo: carteira.id,
+        mudanca: Mudanca::Conta(CamposConta {
+            nome: Some("Adiantada".to_string()),
+            ..Default::default()
+        }),
+    };
+    assert_eq!(b.banco.receber(std::slice::from_ref(&adiantada)), Ok(1));
+    // o relogio daqui recua 6 h: a operacao fica fora da folga, mas ja' foi recebida e passa sem erro
+    b.banco = b.banco.com_relogio(horas_atras);
+    assert_eq!(b.banco.receber(&[adiantada]), Ok(0));
 }
 
 #[test]

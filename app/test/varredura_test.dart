@@ -83,6 +83,7 @@ const leiturasDaSessao = {
   'podeAbrirComBiometria',
   'bloquear',
   'depoisDeGravar',
+  'conferirODia',
   'conta',
   'categoria',
 };

@@ -8,7 +8,7 @@
 //! chave que o aparelho guardou ou em modo de demonstracao), usa e fecha. Identificador vai e volta como texto,
 //! dinheiro como centavos inteiros e data como `AAAA-MM-DD`. Erro volta so' como codigo.
 
-use fin_core::banco::{Banco, Chave};
+use fin_core::banco::{agora_ms, Banco, Chave};
 use fin_core::guarda::{self, Guarda};
 use fin_core::tipos::{self, Data, Dinheiro, Id};
 use fin_core::Erro;
@@ -106,14 +106,6 @@ fn com_banco<T>(usar: impl FnOnce(&mut Banco) -> Result<T, Erro>) -> Result<T, F
     Ok(usar(&mut sessao.banco)?)
 }
 
-fn agora_ms() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .ok()
-        .and_then(|d| i64::try_from(d.as_millis()).ok())
-        .unwrap_or(0)
-}
-
 fn guarda_da(pasta: &str) -> Guarda {
     Guarda::do_banco(&Path::new(pasta).join(BANCO))
 }
@@ -172,6 +164,8 @@ pub struct SituacaoDaGuarda {
     pub erros: u32,
     /// Quantos segundos faltam para a proxima tentativa ser aceita; zero se ja' pode.
     pub espera_s: u32,
+    /// Quantos digitos tem o PIN (a guarda antiga, de antes do minimo de 8, tem 6); zero se for senha.
+    pub digitos: u32,
 }
 
 /// Como a guarda da pasta esta'; nada se ela ainda nao foi criada (primeira abertura).
@@ -184,6 +178,7 @@ pub fn situacao_da_guarda(pasta: String) -> Result<Option<SituacaoDaGuarda>, Fal
         tipo: s.tipo.into(),
         erros: s.erros,
         espera_s: s.espera_s,
+        digitos: s.digitos,
     }))
 }
 

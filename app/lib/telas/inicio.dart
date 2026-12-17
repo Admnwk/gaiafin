@@ -91,7 +91,7 @@ class _EstadoDoInicio extends State<TelaInicio> with UmaDeCadaVez {
   }
 
   (String?, String?) _dias() {
-    final hoje = _sessao.agora();
+    final hoje = _sessao.dia;
     // a lista e' o que ja' aconteceu: o que tem data depois de hoje (parcela, conta marcada) mora na Agenda
     return switch (_periodo) {
       _Periodo.tudo => (null, paraIso(hoje)),
@@ -229,7 +229,7 @@ class _EstadoDoInicio extends State<TelaInicio> with UmaDeCadaVez {
 
   Widget _lista(BuildContext context, List<Widget> antes) {
     final tema = Theme.of(context);
-    final hoje = _sessao.agora();
+    final hoje = _sessao.dia;
     final linhas = <Widget>[
       ...antes,
       Padding(
@@ -482,7 +482,7 @@ class _Resumo extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 14),
-            Text('Em ${mesPorExtenso(sessao.agora())}', style: suave),
+            Text('Em ${mesPorExtenso(sessao.dia)}', style: suave),
             const SizedBox(height: 8),
             Row(
               children: [
@@ -699,7 +699,7 @@ class _EstadoDoQueVem extends State<OQueVem> {
 
   Future<void> _ler() async {
     final pedido = ++_pedido;
-    final hoje = _sessao.agora();
+    final hoje = _sessao.dia;
     final ate = DateTime(hoje.year, hoje.month, hoje.day + OQueVem.dias);
     try {
       final itens = await lerAgenda(
@@ -757,7 +757,7 @@ class _EstadoDoQueVem extends State<OQueVem> {
     final tema = Theme.of(context);
     final oculto = _sessao.preferencias.ocultarValores;
     // com o aviso no ar, as atrasadas antigas ficam nele: as linhas mostram o que vem de fato
-    final antigas = atrasadasAntigas(itens, _sessao.agora());
+    final antigas = atrasadasAntigas(itens, _sessao.dia);
     final comAviso = antigas.length >= AvisoDeAtrasadas.minimo;
     final linhas = comAviso
         ? [

@@ -36,5 +36,6 @@ pub use erro::Erro;
 pub use fixas::{Prevista, Sugestao};
 pub use futuro::{DiaProjetado, PROJECAO_MAXIMA_DIAS};
 pub use movimentos::{Filtro, Movimento, Sentido, PAGINA_MAXIMA, PALAVRAS_DA_BUSCA};
+pub use operacoes::TOLERANCIA_DO_RELOGIO_MS;
 pub use rascunho::Rascunho;
 pub use tabelas::Guardado;

@@ -24,6 +24,10 @@ pub(crate) fn aparelho(con: &Connection) -> Result<Id, Erro> {
     Id::de_texto(&texto).map_err(|_| Erro::OperacaoIlegivel)
 }
 
+/// Quanto o relogio de uma operacao recebida pode estar adiante do relogio deste aparelho: um dia, folga para
+/// fuso e relogio desacertado, sem deixar o relogio daqui ir parar no futuro.
+pub const TOLERANCIA_DO_RELOGIO_MS: i64 = 24 * 60 * 60 * 1000;
+
 /// O relogio da proxima operacao deste aparelho. Parte da ultima operacao conhecida, daqui ou de outro aparelho:
 /// a nova fica depois de todas, com o relogio do aparelho certo ou nao.
 pub(crate) fn proximo_relogio(con: &Connection, agora_ms: i64) -> Result<Relogio, Erro> {
@@ -166,10 +170,15 @@ impl Banco {
     /// banco ja' sabe do mesmo registro. Juntar mudancas feitas ao mesmo tempo em aparelhos diferentes nao e'
     /// feito aqui; nesse caso nada e' recebido.
     ///
+    /// Tambem recusa a operacao com o relogio mais de [`TOLERANCIA_DO_RELOGIO_MS`] adiante deste aparelho: o
+    /// relogio das proximas operacoes parte do maior conhecido, e uma operacao do "ano
+    /// 6000" prenderia ali os identificadores e as datas de criacao daqui.
+    ///
     /// # Errors
-    /// [`Erro::ForaDeOrdem`] se alguma operacao nao vier em ordem (nenhuma e' recebida); [`Erro::Banco`] se as
-    /// tabelas recusarem uma operacao.
+    /// [`Erro::ForaDeOrdem`] se alguma operacao nao vier em ordem e [`Erro::RelogioAdiante`] se alguma vier do
+    /// futuro (nos dois casos nenhuma e' recebida); [`Erro::Banco`] se as tabelas recusarem uma operacao.
     pub fn receber(&mut self, operacoes: &[Operacao]) -> Result<usize, Erro> {
+        let teto = (self.relogio)().saturating_add(TOLERANCIA_DO_RELOGIO_MS);
         let tx = self
             .con
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -180,8 +189,12 @@ impl Banco {
                 [operacao.aparelho.to_string()],
                 |l| l.get(0),
             )?;
+            // a ja' recebida passa antes do teto: reentregar o mesmo lote depois de o relogio daqui recuar nao falha
             if operacao.seq <= ultima {
                 continue;
+            }
+            if operacao.relogio.milissegundos() > teto {
+                return Err(Erro::RelogioAdiante);
             }
             let ha_mais_nova = existe(
                 &tx,

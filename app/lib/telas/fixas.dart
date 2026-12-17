@@ -140,7 +140,7 @@ class _EstadoDasFixas extends State<TelaFixas> with UmaDeCadaVez {
           frequencia: .mensal,
           intervalo: 1,
           dia: s.dia,
-          inicio: inicioDaSugestao(s.dia, _sessao.agora()),
+          inicio: inicioDaSugestao(s.dia, _sessao.dia),
         ),
       );
       // aceita, sai da lista ja': um toque antes de a leitura nova chegar criava outra fixa igual
@@ -397,7 +397,7 @@ class _EstadoDaFixa extends State<TelaFixa> with UmaDeCadaVez {
   }
 
   Future<String?> _escolherDia(String? atual) async {
-    final hoje = _sessao.agora();
+    final hoje = _sessao.dia;
     final escolhido = await escolherData(
       context,
       inicial: atual == null ? hoje : deIso(atual),
@@ -448,7 +448,7 @@ class _EstadoDaFixa extends State<TelaFixa> with UmaDeCadaVez {
   Widget build(BuildContext context) {
     final tema = Theme.of(context);
     final nova = widget.fixa == null;
-    final hoje = _sessao.agora();
+    final hoje = _sessao.dia;
     final conta = _sessao.conta(_conta);
     final categoria = _sessao.categoria(_categoria);
     final natureza = _entrada

@@ -21,7 +21,7 @@ use fin_ffi::api::{
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-const PIN: &str = "280417";
+const PIN: &str = "28041793";
 const SENHA: &str = "cavalo azul 7";
 
 /// A sessao da ponte e' uma so' no programa: os testes que a usam rodam um de cada vez.
@@ -192,7 +192,7 @@ fn primeira_abertura_cria_a_guarda_e_o_banco_e_o_segredo_abre_de_novo() {
     assert_eq!(
         codigo(criar_guarda(
             b.pasta(),
-            "123456".to_string(),
+            "12345678".to_string(),
             TipoDeSegredo::Pin
         )),
         "guarda.segredo_fraco"
@@ -207,7 +207,8 @@ fn primeira_abertura_cria_a_guarda_e_o_banco_e_o_segredo_abre_de_novo() {
         Ok(Some(SituacaoDaGuarda {
             tipo: TipoDeSegredo::Pin,
             erros: 0,
-            espera_s: 0
+            espera_s: 0,
+            digitos: 8
         }))
     );
     let casa = criar_espaco("Casa".to_string(), TipoDeEspaco::Casa).expect("espaco");
@@ -225,7 +226,7 @@ fn primeira_abertura_cria_a_guarda_e_o_banco_e_o_segredo_abre_de_novo() {
     fechar();
     assert_eq!(estado_da_sessao(), EstadoDaSessao::Fechada);
     assert_eq!(codigo(espacos()), "sessao.fechada");
-    let recusa = abrir_com_segredo(b.pasta(), "905162".to_string()).expect_err("errado");
+    let recusa = abrir_com_segredo(b.pasta(), "90516284".to_string()).expect_err("errado");
     assert_eq!(
         (recusa.codigo.as_str(), recusa.espera_s),
         ("guarda.segredo_errado", 0)
@@ -246,7 +247,7 @@ fn depois_do_quinto_erro_a_falha_traz_a_espera() {
     fechar();
     for _ in 0..5 {
         assert_eq!(
-            codigo(abrir_com_segredo(b.pasta(), "905162".to_string())),
+            codigo(abrir_com_segredo(b.pasta(), "90516284".to_string())),
             "guarda.segredo_errado"
         );
     }
@@ -330,7 +331,7 @@ fn a_frase_abre_e_troca_o_segredo_e_a_frase_nova_aposenta_a_antiga() {
         codigo(trocar_segredo(
             b.pasta(),
             PIN.to_string(),
-            "734015".to_string(),
+            "73401582".to_string(),
             TipoDeSegredo::Pin
         )),
         "guarda.segredo_errado"
@@ -339,7 +340,7 @@ fn a_frase_abre_e_troca_o_segredo_e_a_frase_nova_aposenta_a_antiga() {
         codigo(trocar_segredo(
             b.pasta(),
             SENHA.to_string(),
-            "111111".to_string(),
+            "11111111".to_string(),
             TipoDeSegredo::Pin
         )),
         "guarda.segredo_fraco"
@@ -348,7 +349,7 @@ fn a_frase_abre_e_troca_o_segredo_e_a_frase_nova_aposenta_a_antiga() {
         trocar_segredo(
             b.pasta(),
             SENHA.to_string(),
-            "734015".to_string(),
+            "73401582".to_string(),
             TipoDeSegredo::Pin
         ),
         Ok(())
@@ -357,7 +358,7 @@ fn a_frase_abre_e_troca_o_segredo_e_a_frase_nova_aposenta_a_antiga() {
         codigo(abrir_com_segredo(b.pasta(), SENHA.to_string())),
         "guarda.segredo_errado"
     );
-    assert_eq!(abrir_com_segredo(b.pasta(), "734015".to_string()), Ok(()));
+    assert_eq!(abrir_com_segredo(b.pasta(), "73401582".to_string()), Ok(()));
     assert_eq!(espacos(), Ok(vec![casa.clone()]));
     fechar();
 
@@ -366,7 +367,7 @@ fn a_frase_abre_e_troca_o_segredo_e_a_frase_nova_aposenta_a_antiga() {
         codigo(nova_frase(b.pasta(), PIN.to_string())),
         "guarda.segredo_errado"
     );
-    let segunda = nova_frase(b.pasta(), "734015".to_string()).expect("nova frase");
+    let segunda = nova_frase(b.pasta(), "73401582".to_string()).expect("nova frase");
     assert_ne!(segunda, frase);
     assert_eq!(segunda.split(' ').count(), 24);
     assert_eq!(estado_da_sessao(), EstadoDaSessao::Fechada);
@@ -390,7 +391,7 @@ fn a_frase_abre_e_troca_o_segredo_e_a_frase_nova_aposenta_a_antiga() {
 fn o_que_o_aplicativo_confere_antes_de_criar() {
     assert!(segredo_aceito(PIN.to_string(), TipoDeSegredo::Pin));
     assert!(segredo_aceito(SENHA.to_string(), TipoDeSegredo::Senha));
-    assert!(!segredo_aceito("123456".to_string(), TipoDeSegredo::Pin));
+    assert!(!segredo_aceito("12345678".to_string(), TipoDeSegredo::Pin));
     assert!(!segredo_aceito(SENHA.to_string(), TipoDeSegredo::Pin));
     assert!(!segredo_aceito("curta".to_string(), TipoDeSegredo::Senha));
     assert_eq!(

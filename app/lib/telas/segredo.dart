@@ -9,8 +9,9 @@ import '../pecas.dart';
 import '../textos.dart';
 import '../uma_vez.dart';
 
-/// Quantos digitos tem o PIN que o aplicativo cria e pede.
-const int digitosDoPin = 6;
+/// Quantos digitos tem o PIN que o aplicativo cria (o minimo do nucleo). O PIN ja' criado e' pedido com os digitos
+/// que a guarda anotou: o de antes desse minimo tem 6.
+const int digitosDoPin = 8;
 
 /// Escolher o PIN (ou a senha) e repetir para conferir. Serve a primeira abertura, a recuperacao pela frase e a
 /// troca de segredo.
@@ -142,7 +143,7 @@ class _EstadoDeEscolherSegredo extends State<EscolherSegredo>
             Text(
               widget.explicacao ??
                   (pin
-                      ? 'Seis dígitos que só você sabe. Ele abre o aplicativo neste aparelho.'
+                      ? '$digitosDoPin dígitos que só você sabe. Ele abre o aplicativo neste aparelho.'
                       : 'Pelo menos 8 caracteres. Ela abre o aplicativo neste aparelho.'),
               style: tema.textTheme.bodyMedium?.copyWith(
                 color: tema.colorScheme.onSurfaceVariant,
@@ -151,7 +152,7 @@ class _EstadoDeEscolherSegredo extends State<EscolherSegredo>
             ),
             const SizedBox(height: 24),
             if (pin) ...[
-              PontosDoPin(digitados: _digitado.length),
+              PontosDoPin(digitados: _digitado.length, total: digitosDoPin),
               _Aviso(erro: _erro, ocupado: ocupado),
               const Spacer(),
               TecladoNumerico(

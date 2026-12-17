@@ -85,8 +85,16 @@ class Sessao extends ChangeNotifier {
   /// Muda a cada gravacao: as listas que dependem do banco releem quando ela muda.
   int get versao => _versao;
 
+  /// O dia das listas abertas: o de [agora] na ultima releitura. Toda tela conta "hoje" por ele, para nao haver
+  /// dois dias na mesma tela perto da meia-noite; a virada do dia rele tudo ([conferirODia]).
+  DateTime get dia => _dia ?? _soODia(agora());
+  DateTime? _dia;
+
+  static DateTime _soODia(DateTime instante) =>
+      DateTime(instante.year, instante.month, instante.day);
+
   /// O dia de hoje, como o nucleo recebe.
-  String get hoje => paraIso(agora());
+  String get hoje => paraIso(dia);
 
   Conta? conta(String? id) {
     for (final conta in _contas) {
@@ -205,8 +213,12 @@ class Sessao extends ChangeNotifier {
     await _abrirListas(demonstracao: false);
   }
 
-  /// Entra nos dados de exemplo: um banco a' parte, que some ao sair.
+  /// Entra nos dados de exemplo: um banco a' parte, que some ao sair. So' da primeira abertura, do bloqueio ou dos
+  /// dados de quem usa (Ajustes); carregando ou ja' nos exemplos, recusa sem tocar no banco.
   Future<void> entrarNaDemonstracao() async {
+    if (_fase == Fase.carregando || _demonstracao) {
+      throw StateError('dados de exemplo pedidos na fase $_fase');
+    }
     await nucleo.abrirDemonstracao();
     await montarDemonstracao(nucleo, agora());
     await _abrirListas(demonstracao: true);
@@ -222,6 +234,7 @@ class Sessao extends ChangeNotifier {
     _categorias = const [];
     _posicao = null;
     _totaisDoMes = null;
+    _dia = null;
     _demonstracao = false;
     _fase = Fase.carregando;
     notifyListeners();
@@ -321,12 +334,19 @@ class Sessao extends ChangeNotifier {
     }
   }
 
+  /// O dia virou desde a ultima releitura (meia-noite com o aplicativo aberto, ou a volta de outro dia): rele
+  /// tudo, e as telas recontam "hoje", o saldo e o mes. Nao lanca, como [depoisDeGravar].
+  Future<void> conferirODia() async {
+    if (_fase != Fase.aberta || _soODia(agora()) == dia) return;
+    await depoisDeGravar();
+  }
+
   /// Rele as listas e as somas depois de uma gravacao.
   Future<void> recarregar() async {
     final espaco = _espaco;
     if (espaco == null) return;
     final leitura = ++_leitura;
-    final hoje = agora();
+    final hoje = _soODia(agora());
     final ultimoDia = DateTime(hoje.year, hoje.month + 1, 0);
     final contas = await nucleo.contas(espaco.id);
     final categorias = await nucleo.categorias(espaco.id);
@@ -339,6 +359,7 @@ class Sessao extends ChangeNotifier {
     );
     // bloqueou no meio, ou uma leitura mais nova comecou: esta resposta e' velha e nao entra
     if (leitura != _leitura) return;
+    _dia = hoje;
     _contas = contas;
     _categorias = categorias;
     _posicao = posicao;
