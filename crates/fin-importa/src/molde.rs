@@ -195,6 +195,7 @@ pub fn adivinhar_molde(bytes: &[u8]) -> Option<Sugestao> {
         .find(|&c| !usadas.contains(&c) && e_numero(&nomes[c]));
     usadas.extend(coluna_numero);
     let descricao = coluna_de_descricao(dados, &nomes, &livres, &usadas, decimal)?;
+    // CALADO-OK: coluna alem de u32 (impossivel em 20 MiB) = sem palpite; quem usa mapeia as colunas a mao
     let numero = |c: usize| u32::try_from(c).ok();
     let molde = Molde {
         separador,
@@ -331,6 +332,7 @@ fn coluna_de_valor(
     livres: &[usize],
     decimal: Decimal,
 ) -> Option<ColunaDeValor> {
+    // CALADO-OK: coluna alem de u32 (impossivel em 20 MiB) = sem palpite; quem usa mapeia as colunas a mao
     let numero = |c: usize| u32::try_from(c).ok();
     let achar = |palavras: &[&str]| {
         livres
