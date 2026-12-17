@@ -9,14 +9,16 @@ use fin_core::tipos::{CamposConta, CamposLancamento, Dinheiro, Mudanca};
 use fin_ffi::api::{
     abrir_com_chave, abrir_com_segredo, abrir_demonstracao, autoteste, cartao, categorias,
     chave_para_o_aparelho, completar_palavra, confirmar, contas, contas_fixas, criar_espaco,
-    criar_guarda, espacos, estado_da_sessao, excluir, excluir_compra, fechar, habitos, interpretar,
-    lancamentos_da_fatura, movimentos, nova_frase, parcelar, posicao, previstas, projecao, pular,
-    recuperar_com_frase, restaurar, restaurar_compra, salvar_categoria, salvar_conta,
-    salvar_conta_fixa, salvar_lancamento, salvar_transferencia, segredo_aceito, situacao_da_guarda,
-    sugestoes_de_fixas, totais, trocar_segredo, AjusteDaPrevista, DadosDaCategoria, DadosDaConta,
-    DadosDaContaFixa, DadosDaTransferencia, DadosDoLancamento, EstadoDaSessao, Falha,
-    FiltroDeMovimentos, Frequencia, NaturezaDaCategoria, SentidoDoMovimento, SituacaoDaFatura,
-    SituacaoDaGuarda, TipoDeConta, TipoDeEspaco, TipoDeRegistro, TipoDeSegredo,
+    criar_guarda, definir_teto, espacos, estado_da_sessao, excluir, excluir_compra, fechar,
+    habitos, interpretar, lancamentos_da_fatura, metas, movimentos, nova_frase, parcelar, plano,
+    posicao, previstas, projecao, pular, recuperar_com_frase, restaurar, restaurar_compra,
+    salvar_categoria, salvar_conta, salvar_conta_fixa, salvar_lancamento, salvar_meta,
+    salvar_transferencia, segredo_aceito, situacao_da_guarda, sugestoes_de_fixas, tetos, totais,
+    trocar_segredo, AjusteDaPrevista, DadosDaCategoria, DadosDaConta, DadosDaContaFixa,
+    DadosDaMeta, DadosDaTransferencia, DadosDoLancamento, EstadoDaSessao, Falha,
+    FiltroDeMovimentos, Frequencia, NaturezaDaCategoria, Origem, SentidoDoMovimento,
+    SituacaoDaCategoria, SituacaoDaFatura, SituacaoDaGuarda, SituacaoDaMeta, TipoDeConta,
+    TipoDeEspaco, TipoDeRegistro, TipoDeSegredo,
 };
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -1453,4 +1455,130 @@ fn aberturas_ao_mesmo_tempo_abrem_todas_e_a_sessao_funciona() {
         assert_eq!(estado_da_sessao(), EstadoDaSessao::Aberta);
         criar_espaco("Casa".to_string(), TipoDeEspaco::Pessoal).expect("o banco da sessao grava");
     }
+}
+
+// ---------------------------------------------------------------- plano do mes e metas
+
+#[test]
+fn plano_tetos_e_metas_pela_ponte() {
+    let b = bancada();
+    criar_guarda(b.pasta(), PIN.to_string(), TipoDeSegredo::Pin).expect("criar");
+    let casa = criar_espaco("Casa".to_string(), TipoDeEspaco::Pessoal)
+        .expect("espaco")
+        .id;
+    let corrente = salvar_conta(
+        casa.clone(),
+        None,
+        conta_de("Corrente", TipoDeConta::Corrente, 0),
+    )
+    .expect("conta");
+    let reserva = salvar_conta(
+        casa.clone(),
+        None,
+        conta_de("Reserva", TipoDeConta::Poupanca, 0),
+    )
+    .expect("reserva");
+    let mercado = salvar_categoria(
+        casa.clone(),
+        None,
+        categoria_de("Mercado", NaturezaDaCategoria::Despesa, None),
+    )
+    .expect("categoria");
+    salvar_lancamento(
+        casa.clone(),
+        None,
+        lancamento_de(
+            &corrente.id,
+            Some(&mercado.id),
+            -90_000,
+            "2026-12-02",
+            "feira",
+        ),
+    )
+    .expect("lancamento");
+
+    // teto no mesmo mes troca o valor; recusado em valor zero
+    let global =
+        definir_teto(casa.clone(), None, Some(300_000), "2026-12".to_string()).expect("teto");
+    let trocado =
+        definir_teto(casa.clone(), None, Some(400_000), "2026-12".to_string()).expect("trocar");
+    assert_eq!(trocado.id, global.id);
+    assert_eq!(trocado.valor, Some(400_000));
+    assert_eq!(
+        codigo(definir_teto(
+            casa.clone(),
+            Some(mercado.id.clone()),
+            Some(0),
+            "2026-12".to_string()
+        )),
+        "teto.valor"
+    );
+    definir_teto(
+        casa.clone(),
+        Some(mercado.id.clone()),
+        Some(100_000),
+        "2026-12".to_string(),
+    )
+    .expect("teto do mercado");
+    assert_eq!(tetos(casa.clone()).expect("tetos").len(), 2);
+
+    let dados = DadosDaMeta {
+        nome: "Viagem".to_string(),
+        alvo: 120_000,
+        inicio: "2026-12".to_string(),
+        prazo: "2027-11".to_string(),
+        conta: reserva.id.clone(),
+        cor: None,
+        icone: None,
+    };
+    assert_eq!(
+        codigo(salvar_meta(
+            casa.clone(),
+            None,
+            DadosDaMeta {
+                prazo: "2026-11".to_string(),
+                ..dados.clone()
+            }
+        )),
+        "meta.campos"
+    );
+    let viagem = salvar_meta(casa.clone(), None, dados.clone()).expect("meta");
+    assert_eq!(
+        codigo(salvar_meta(casa.clone(), None, dados.clone())),
+        "registro.em_uso"
+    );
+    let renomeada = salvar_meta(
+        casa.clone(),
+        Some(viagem.id.clone()),
+        DadosDaMeta {
+            nome: "Ferias".to_string(),
+            ..dados.clone()
+        },
+    )
+    .expect("alterar");
+    assert_eq!(renomeada.id, viagem.id);
+    assert_eq!(metas(casa.clone()).expect("metas"), vec![renomeada.clone()]);
+
+    let p = plano(casa.clone(), "2026-12-17".to_string()).expect("plano");
+    assert_eq!(p.origem, Some(Origem::Teto));
+    assert_eq!(p.base, Some(400_000));
+    assert_eq!(p.dias, 15);
+    let mercado_no_plano = &p.categorias[0];
+    assert_eq!(mercado_no_plano.categoria, Some(mercado.id.clone()));
+    assert_eq!(mercado_no_plano.gasto, 90_000);
+    assert_eq!(mercado_no_plano.situacao, SituacaoDaCategoria::Perto);
+    // 1200,00 em 12 meses: 100,00 neste
+    assert_eq!(p.metas[0].sugerido, 10_000);
+    assert_eq!(p.metas[0].situacao, SituacaoDaMeta::EmDia);
+    // 4000 - 900 - 100 = 3000,00 em 15 dias
+    assert_eq!(p.sobra, Some(300_000));
+    assert_eq!(p.por_dia, Some(20_000));
+
+    excluir(TipoDeRegistro::Meta, viagem.id.clone()).expect("excluir meta");
+    assert!(metas(casa.clone()).expect("metas").is_empty());
+    restaurar(TipoDeRegistro::Meta, viagem.id.clone()).expect("restaurar meta");
+    excluir(TipoDeRegistro::Teto, global.id.clone()).expect("excluir teto");
+    let p = plano(casa, "2026-12-17".to_string()).expect("plano");
+    assert_eq!(p.origem, None);
+    assert_eq!(p.metas.len(), 1);
 }

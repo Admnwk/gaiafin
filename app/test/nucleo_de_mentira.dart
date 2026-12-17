@@ -8,6 +8,8 @@ import 'package:gaiafin/cofre.dart';
 import 'package:gaiafin/nucleo.dart';
 import 'package:gaiafin/preferencias.dart';
 
+import 'plano_de_mentira.dart';
+
 /// A frase que o nucleo de mentira entrega: 24 palavras diferentes.
 const String fraseDeMentira =
     'abacate bala cadeira dado escada faca gato hotel ilha janela lago mala '
@@ -22,6 +24,8 @@ class _Dados {
   final movimentos = <Movimento>[];
   final excluidos = <String>{};
   final fixas = <ContaFixa>[];
+  final tetos = <Teto>[];
+  final metas = <Meta>[];
 
   /// Competencias ja' resolvidas por conta fixa: confirmadas (pelo lancamento) ou puladas (pelo id do pulo).
   final resolvidas = <String, Map<String, String>>{};
@@ -434,6 +438,10 @@ class NucleoDeMentira implements Nucleo {
           !_dados.excluidos.contains(m.id) &&
           (m.conta == id || m.destino == id || m.categoria == id),
     );
+    final daMeta = _dados.metas.any(
+      (m) => !_dados.excluidos.contains(m.id) && m.dados.conta == id,
+    );
+    if (daMeta) throw const Falha(codigo: 'registro.em_uso', esperaS: 0);
     if (emUso) throw const Falha(codigo: 'registro.em_uso', esperaS: 0);
     _dados.excluidos.add(id);
   }
@@ -984,6 +992,188 @@ class NucleoDeMentira implements Nucleo {
           ),
         )
         .toList();
+  }
+
+  // ------------------------------------------------------------ plano do mes e metas (regras do nucleo)
+
+  @override
+  Future<List<Teto>> tetos(String espaco) async =>
+      _dados.tetos.where((t) => !_dados.excluidos.contains(t.id)).toList();
+
+  @override
+  Future<Teto> definirTeto(
+    String espaco,
+    String? categoria,
+    int? valor,
+    String desde,
+  ) async {
+    _gravar();
+    if (valor != null && valor <= 0) {
+      throw const Falha(codigo: 'teto.valor', esperaS: 0);
+    }
+    final i = _dados.tetos.lastIndexWhere(
+      (t) =>
+          !_dados.excluidos.contains(t.id) &&
+          t.categoria == categoria &&
+          t.desde == desde,
+    );
+    final teto = Teto(
+      id: i < 0 ? _novoId() : _dados.tetos[i].id,
+      categoria: categoria,
+      valor: valor,
+      desde: desde,
+    );
+    i < 0 ? _dados.tetos.add(teto) : _dados.tetos[i] = teto;
+    return teto;
+  }
+
+  @override
+  Future<List<Meta>> metas(String espaco) async =>
+      _dados.metas.where((m) => !_dados.excluidos.contains(m.id)).toList()
+        ..sort((a, b) => a.dados.prazo.compareTo(b.dados.prazo));
+
+  @override
+  Future<Meta> salvarMeta(String espaco, String? id, DadosDaMeta dados) async {
+    _gravar();
+    if (dados.alvo <= 0 || dados.prazo.compareTo(dados.inicio) < 0) {
+      throw const Falha(codigo: 'meta.campos', esperaS: 0);
+    }
+    final deOutra = _dados.metas.any(
+      (m) =>
+          !_dados.excluidos.contains(m.id) &&
+          m.id != id &&
+          m.dados.conta == dados.conta,
+    );
+    if (deOutra) throw const Falha(codigo: 'registro.em_uso', esperaS: 0);
+    final meta = Meta(id: id ?? _novoId(), dados: dados);
+    final i = _dados.metas.indexWhere((m) => m.id == id);
+    i < 0 ? _dados.metas.add(meta) : _dados.metas[i] = meta;
+    return meta;
+  }
+
+  /// O saldo da conta ate' o dia (ele entra).
+  int _saldoAte(String conta, String ate) {
+    final dados = _dados.contas.where((c) => c.id == conta).firstOrNull;
+    var saldo = dados?.dados.saldoInicial ?? 0;
+    for (final m in _dados.movimentos) {
+      if (_dados.excluidos.contains(m.id) || m.data.compareTo(ate) > 0) {
+        continue;
+      }
+      if (!m.transferencia) {
+        if (m.conta == conta) saldo += m.valor;
+      } else if (m.conta == conta) {
+        saldo -= m.valor;
+      } else if (m.destino == conta) {
+        saldo += m.valor;
+      }
+    }
+    return saldo;
+  }
+
+  @override
+  Future<PlanoDoMes> plano(String espaco, String hoje) async {
+    final mes = hoje.substring(0, 7);
+    final de = '$mes-01';
+    final ate = _iso(
+      DateTime.utc(
+        int.parse(hoje.substring(0, 4)),
+        int.parse(hoje.substring(5, 7)) + 1,
+        0,
+      ),
+    );
+    final vivas = _dados.categorias.where(
+      (c) => !_dados.excluidos.contains(c.id),
+    );
+    Categoria? daMae(String? id) {
+      final c = vivas.where((c) => c.id == id).firstOrNull;
+      if (c == null) return null;
+      return vivas.where((m) => m.id == c.dados.pai).firstOrNull ?? c;
+    }
+
+    int? vigente(String? categoria) {
+      Teto? achado;
+      for (final t in _dados.tetos) {
+        if (_dados.excluidos.contains(t.id)) continue;
+        if (t.categoria != categoria || t.desde.compareTo(mes) > 0) continue;
+        // a lista esta' na ordem em que foram gravados: o ultimo do maior mes vale
+        if (achado == null || t.desde.compareTo(achado.desde) >= 0) achado = t;
+      }
+      return achado?.valor;
+    }
+
+    var entradasLancadas = 0;
+    final lancado = <String?, int>{};
+    final previsto = <String?, int>{};
+    for (final m in _dados.movimentos) {
+      if (m.transferencia || _dados.excluidos.contains(m.id)) continue;
+      if (m.data.compareTo(de) < 0 || m.data.compareTo(ate) > 0) continue;
+      final mae = daMae(m.categoria);
+      final renda = mae == null
+          ? m.valor > 0
+          : mae.dados.natureza == NaturezaDaCategoria.receita;
+      if (renda) {
+        entradasLancadas += m.valor;
+      } else {
+        lancado[mae?.id] = (lancado[mae?.id] ?? 0) - m.valor;
+      }
+    }
+    var entradasPrevistas = 0;
+    for (final p in await previstas(espaco, '1900-01-01', ate, hoje)) {
+      final valor = p.fixa.dados.valor;
+      if (valor > 0) {
+        if (!p.atrasada) entradasPrevistas += valor;
+      } else {
+        final mae = daMae(p.fixa.dados.categoria)?.id;
+        previsto[mae] = (previsto[mae] ?? 0) - valor;
+      }
+    }
+    final gastos = <GastoDeCategoria>[];
+    final maes = [
+      for (final c in vivas)
+        if (c.dados.pai == null) c.id,
+    ];
+    for (final categoria in [...maes, null]) {
+      final teto = categoria == null ? null : vigente(categoria);
+      final l = lancado[categoria] ?? 0;
+      final p = previsto[categoria] ?? 0;
+      if (teto != null || l != 0 || p != 0) {
+        gastos.add(
+          GastoDeCategoria(
+            categoria: categoria,
+            teto: teto,
+            lancado: l,
+            previsto: p,
+          ),
+        );
+      }
+    }
+    final vespera = _iso(
+      DateTime.utc(
+        int.parse(hoje.substring(0, 4)),
+        int.parse(hoje.substring(5, 7)),
+        0,
+      ),
+    );
+    return calcularPlano(
+      EntradaDePlano(
+        hoje: hoje,
+        teto: vigente(null),
+        entradasLancadas: entradasLancadas,
+        entradasPrevistas: entradasPrevistas,
+        categorias: gastos,
+        metas: [
+          for (final m in await metas(espaco))
+            MetaDePlano(
+              meta: m.id,
+              alvo: m.dados.alvo,
+              inicio: m.dados.inicio,
+              prazo: m.dados.prazo,
+              saldoAnterior: _saldoAte(m.dados.conta, vespera),
+              saldoHoje: _saldoAte(m.dados.conta, hoje),
+            ),
+        ],
+      ),
+    );
   }
 
   @override

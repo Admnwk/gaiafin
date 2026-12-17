@@ -207,5 +207,27 @@ class NucleoHostil implements Nucleo {
       _vez(() => _n.projecao(espaco, hoje, ate));
 
   @override
+  Future<PlanoDoMes> plano(String espaco, String hoje) =>
+      _vez(() => _n.plano(espaco, hoje));
+
+  @override
+  Future<List<Teto>> tetos(String espaco) => _vez(() => _n.tetos(espaco));
+
+  @override
+  Future<Teto> definirTeto(
+    String espaco,
+    String? categoria,
+    int? valor,
+    String desde,
+  ) => _vez(() => _n.definirTeto(espaco, categoria, valor, desde));
+
+  @override
+  Future<List<Meta>> metas(String espaco) => _vez(() => _n.metas(espaco));
+
+  @override
+  Future<Meta> salvarMeta(String espaco, String? id, DadosDaMeta dados) =>
+      _vez(() => _n.salvarMeta(espaco, id, dados));
+
+  @override
   Future<Autoteste> autoteste() => _vez(() => _n.autoteste());
 }

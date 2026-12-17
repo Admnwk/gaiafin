@@ -11,9 +11,9 @@ import 'frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `abrir_sessao`, `com_banco`, `da_ponte`, `data_de`, `data_opcional`, `encerrar`, `fechar_sessao`, `guarda_da`, `id_de`, `id_opcional`, `mudou`, `sessao`, `trocar_sessao`
+// These functions are ignored because they are not marked as `pub`: `abrir_sessao`, `com_banco`, `da_ponte`, `data_de`, `data_opcional`, `encerrar`, `fechar_sessao`, `guarda_da`, `id_de`, `id_opcional`, `mes_de`, `mudou`, `sessao`, `trocar_sessao`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Sessao`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 
 /// Como a guarda da pasta esta'; nada se ela ainda nao foi criada (primeira abertura).
 ///
@@ -399,6 +399,60 @@ Future<Rascunho> interpretar({required String espaco, required String linha}) =>
 Future<Autoteste> autoteste({required String pasta}) =>
     RustLib.instance.api.crateApiAutoteste(pasta: pasta);
 
+/// Os tetos vivos do espaco, do mais antigo para o mais novo.
+///
+/// # Errors
+/// `sessao.fechada` sem sessao aberta; ou a [`Falha`] com o codigo do erro do nucleo.
+Future<List<Teto>> tetos({required String espaco}) =>
+    RustLib.instance.api.crateApiTetos(espaco: espaco);
+
+/// Poe o teto da categoria (vazia = do mes inteiro) a partir do mes `desde`; valor vazio tira. Os meses de antes
+/// continuam com o teto que tinham. No mesmo mes, troca o valor do teto que ja' havia.
+///
+/// # Errors
+/// `teto.valor` com valor que nao e' positivo; `categoria.nivel` em categoria filha; `categoria.natureza` em
+/// categoria de receita; ou a [`Falha`] com o codigo do erro do nucleo.
+Future<Teto> definirTeto({
+  required String espaco,
+  String? categoria,
+  PlatformInt64? valor,
+  required String desde,
+}) => RustLib.instance.api.crateApiDefinirTeto(
+  espaco: espaco,
+  categoria: categoria,
+  valor: valor,
+  desde: desde,
+);
+
+/// As metas vivas do espaco, pelo prazo.
+///
+/// # Errors
+/// `sessao.fechada` sem sessao aberta; ou a [`Falha`] com o codigo do erro do nucleo.
+Future<List<Meta>> metas({required String espaco}) =>
+    RustLib.instance.api.crateApiMetas(espaco: espaco);
+
+/// Grava a meta: sem identificador cria uma no espaco; com identificador altera so' o que mudou.
+///
+/// # Errors
+/// `meta.campos` com alvo que nao e' positivo ou prazo antes do inicio; `registro.em_uso` se a conta ja' for de
+/// outra meta; `registro.referencia` se a conta for cartao; ou a [`Falha`] com o codigo do erro do nucleo.
+Future<Meta> salvarMeta({
+  required String espaco,
+  String? id,
+  required DadosDaMeta dados,
+}) => RustLib.instance.api.crateApiSalvarMeta(
+  espaco: espaco,
+  id: id,
+  dados: dados,
+);
+
+/// O plano do mes de `hoje` (`AAAA-MM-DD`): quanto ainda da' para gastar, as categorias e as metas.
+///
+/// # Errors
+/// `sessao.fechada` sem sessao aberta; ou a [`Falha`] com o codigo do erro do nucleo.
+Future<PlanoDoMes> plano({required String espaco, required String hoje}) =>
+    RustLib.instance.api.crateApiPlano(espaco: espaco, hoje: hoje);
+
 /// O que muda ao confirmar uma prevista; o que vier vazio fica como na conta fixa.
 class AjusteDaPrevista {
   /// O valor de verdade, em centavos.
@@ -555,6 +609,42 @@ class Categoria {
           id == other.id &&
           espaco == other.espaco &&
           dados == other.dados;
+}
+
+/// Uma categoria no plano, em centavos.
+class CategoriaNoPlano {
+  /// A categoria; vazio e' o que nao tem categoria.
+  final String? categoria;
+
+  /// O teto, se houver.
+  final PlatformInt64? teto;
+
+  /// O lancado mais o previsto no mes.
+  final PlatformInt64 gasto;
+
+  /// Contra o teto.
+  final SituacaoDaCategoria situacao;
+
+  const CategoriaNoPlano({
+    this.categoria,
+    this.teto,
+    required this.gasto,
+    required this.situacao,
+  });
+
+  @override
+  int get hashCode =>
+      categoria.hashCode ^ teto.hashCode ^ gasto.hashCode ^ situacao.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CategoriaNoPlano &&
+          runtimeType == other.runtimeType &&
+          categoria == other.categoria &&
+          teto == other.teto &&
+          gasto == other.gasto &&
+          situacao == other.situacao;
 }
 
 /// Uma conta.
@@ -798,6 +888,63 @@ class DadosDaContaFixa {
           dia == other.dia &&
           inicio == other.inicio &&
           fim == other.fim;
+}
+
+/// O que quem usa preenche numa meta.
+class DadosDaMeta {
+  /// O nome.
+  final String nome;
+
+  /// Quanto se quer juntar, em centavos.
+  final PlatformInt64 alvo;
+
+  /// O mes em que comeca, `AAAA-MM`.
+  final String inicio;
+
+  /// O ultimo mes, `AAAA-MM`.
+  final String prazo;
+
+  /// A conta em que o dinheiro da meta fica.
+  final String conta;
+
+  /// O simbolo da cor.
+  final String? cor;
+
+  /// O simbolo do icone.
+  final String? icone;
+
+  const DadosDaMeta({
+    required this.nome,
+    required this.alvo,
+    required this.inicio,
+    required this.prazo,
+    required this.conta,
+    this.cor,
+    this.icone,
+  });
+
+  @override
+  int get hashCode =>
+      nome.hashCode ^
+      alvo.hashCode ^
+      inicio.hashCode ^
+      prazo.hashCode ^
+      conta.hashCode ^
+      cor.hashCode ^
+      icone.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is DadosDaMeta &&
+          runtimeType == other.runtimeType &&
+          nome == other.nome &&
+          alvo == other.alvo &&
+          inicio == other.inicio &&
+          prazo == other.prazo &&
+          conta == other.conta &&
+          cor == other.cor &&
+          icone == other.icone;
 }
 
 /// O que quem usa preenche numa transferencia.
@@ -1153,6 +1300,79 @@ class Habitos {
           receitas == other.receitas;
 }
 
+/// Uma meta.
+class Meta {
+  /// O identificador.
+  final String id;
+
+  /// O que quem usa preencheu.
+  final DadosDaMeta dados;
+
+  const Meta({required this.id, required this.dados});
+
+  @override
+  int get hashCode => id.hashCode ^ dados.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Meta &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          dados == other.dados;
+}
+
+/// Uma meta no plano, em centavos.
+class MetaNoPlano {
+  /// A meta.
+  final String meta;
+
+  /// O saldo da conta dela hoje.
+  final PlatformInt64 guardado;
+
+  /// O aporte do mes para chegar no prazo.
+  final PlatformInt64 sugerido;
+
+  /// O que entrou na conta dela neste mes.
+  final PlatformInt64 feito;
+
+  /// O que ainda falta aportar neste mes.
+  final PlatformInt64 falta;
+
+  /// Contra o prazo.
+  final SituacaoDaMeta situacao;
+
+  const MetaNoPlano({
+    required this.meta,
+    required this.guardado,
+    required this.sugerido,
+    required this.feito,
+    required this.falta,
+    required this.situacao,
+  });
+
+  @override
+  int get hashCode =>
+      meta.hashCode ^
+      guardado.hashCode ^
+      sugerido.hashCode ^
+      feito.hashCode ^
+      falta.hashCode ^
+      situacao.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MetaNoPlano &&
+          runtimeType == other.runtimeType &&
+          meta == other.meta &&
+          guardado == other.guardado &&
+          sugerido == other.sugerido &&
+          feito == other.feito &&
+          falta == other.falta &&
+          situacao == other.situacao;
+}
+
 /// Uma linha da lista de movimentos: um lancamento ou uma transferencia.
 class Movimento {
   /// O identificador do lancamento ou da transferencia.
@@ -1253,6 +1473,84 @@ enum NaturezaDaCategoria {
 
   /// O que se recebe.
   receita,
+}
+
+/// De onde vem a base do mes.
+enum Origem {
+  /// O teto do mes.
+  teto,
+
+  /// Sem teto: a renda prevista.
+  renda,
+}
+
+/// O plano do mes, em centavos.
+class PlanoDoMes {
+  /// A base do mes; vazio sem teto e sem renda.
+  final PlatformInt64? base;
+
+  /// De onde veio a base.
+  final Origem? origem;
+
+  /// O que entrou e o que vai entrar no mes.
+  final PlatformInt64 rendaPrevista;
+
+  /// A base menos o gasto, o previsto e o que falta aportar; negativo e' "acima do plano".
+  final PlatformInt64? sobra;
+
+  /// Os dias que faltam no mes, contando hoje.
+  final int dias;
+
+  /// Quanto da' para gastar por dia; vazio se nao sobra.
+  final PlatformInt64? porDia;
+
+  /// O teto passa da renda prevista.
+  final bool tetoAcimaDaRenda;
+
+  /// As categorias com gasto ou teto no mes.
+  final List<CategoriaNoPlano> categorias;
+
+  /// As metas vivas.
+  final List<MetaNoPlano> metas;
+
+  const PlanoDoMes({
+    this.base,
+    this.origem,
+    required this.rendaPrevista,
+    this.sobra,
+    required this.dias,
+    this.porDia,
+    required this.tetoAcimaDaRenda,
+    required this.categorias,
+    required this.metas,
+  });
+
+  @override
+  int get hashCode =>
+      base.hashCode ^
+      origem.hashCode ^
+      rendaPrevista.hashCode ^
+      sobra.hashCode ^
+      dias.hashCode ^
+      porDia.hashCode ^
+      tetoAcimaDaRenda.hashCode ^
+      categorias.hashCode ^
+      metas.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PlanoDoMes &&
+          runtimeType == other.runtimeType &&
+          base == other.base &&
+          origem == other.origem &&
+          rendaPrevista == other.rendaPrevista &&
+          sobra == other.sobra &&
+          dias == other.dias &&
+          porDia == other.porDia &&
+          tetoAcimaDaRenda == other.tetoAcimaDaRenda &&
+          categorias == other.categorias &&
+          metas == other.metas;
 }
 
 /// Onde o dinheiro do espaco esta'.
@@ -1383,6 +1681,21 @@ enum SentidoDoMovimento {
   transferencia,
 }
 
+/// Uma categoria contra o teto dela.
+enum SituacaoDaCategoria {
+  /// Sem teto.
+  semTeto,
+
+  /// Abaixo de 80%.
+  folga,
+
+  /// De 80% ate' abaixo do teto.
+  perto,
+
+  /// No teto ou acima.
+  estourou,
+}
+
 /// Em que pe' esta' a fatura.
 enum SituacaoDaFatura {
   /// Ainda recebe compras.
@@ -1432,6 +1745,21 @@ class SituacaoDaGuarda {
           erros == other.erros &&
           esperaS == other.esperaS &&
           digitos == other.digitos;
+}
+
+/// Uma meta contra o prazo.
+enum SituacaoDaMeta {
+  /// Chegou ao alvo.
+  concluida,
+
+  /// Alem do esperado.
+  adiantada,
+
+  /// No esperado.
+  emDia,
+
+  /// Abaixo do esperado ou com o prazo vencido.
+  atrasada,
 }
 
 /// Uma conta fixa que o historico sugere.
@@ -1485,6 +1813,42 @@ class SugestaoDeFixa {
           meses == other.meses;
 }
 
+/// Um teto do plano do mes.
+class Teto {
+  /// O identificador.
+  final String id;
+
+  /// A categoria (mae); vazio e' o teto do mes inteiro.
+  final String? categoria;
+
+  /// O valor em centavos; vazio tira o teto a partir de `desde`.
+  final PlatformInt64? valor;
+
+  /// O primeiro mes em que vale, `AAAA-MM`.
+  final String desde;
+
+  const Teto({
+    required this.id,
+    this.categoria,
+    this.valor,
+    required this.desde,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^ categoria.hashCode ^ valor.hashCode ^ desde.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Teto &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          categoria == other.categoria &&
+          valor == other.valor &&
+          desde == other.desde;
+}
+
 /// Onde o dinheiro da conta esta'.
 enum TipoDeConta {
   /// Conta corrente.
@@ -1534,6 +1898,12 @@ enum TipoDeRegistro {
 
   /// Um pulo de conta fixa.
   pulo,
+
+  /// Um teto do plano do mes.
+  teto,
+
+  /// Uma meta.
+  meta,
 }
 
 /// O que quem usa digita para abrir.
