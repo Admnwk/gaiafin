@@ -468,3 +468,20 @@ class Pagina extends StatelessWidget {
     );
   }
 }
+
+/// O calendario para escolher uma data. A janela `primeiro`..`ultimo` e' alargada ate' a data de partida: uma
+/// parcela de daqui a quatro anos ou uma conta fixa antiga abrem no dia delas, sem o calendario recusar a abrir.
+Future<DateTime?> escolherData(
+  BuildContext context, {
+  required DateTime inicial,
+  required DateTime primeiro,
+  required DateTime ultimo,
+}) {
+  final dia = DateUtils.dateOnly(inicial);
+  return showDatePicker(
+    context: context,
+    initialDate: dia,
+    firstDate: dia.isBefore(primeiro) ? dia : primeiro,
+    lastDate: dia.isAfter(ultimo) ? dia : ultimo,
+  );
+}

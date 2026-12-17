@@ -254,4 +254,32 @@ void main() {
       expect(nomeDaNatureza(.receita), 'Receita');
     });
   });
+
+  testWidgets('o calendario abre numa data fora da janela, sem quebrar', (
+    tester,
+  ) async {
+    DateTime? escolhida;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () async => escolhida = await escolherData(
+              context,
+              inicial: DateTime(2031, 3, 14),
+              primeiro: DateTime(2016),
+              ultimo: DateTime(2028, 12, 31),
+            ),
+            child: const Text('abrir'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('abrir'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.byType(DatePickerDialog), findsOneWidget);
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    expect(escolhida, DateTime(2031, 3, 14));
+  });
 }
