@@ -61,6 +61,9 @@ const Map<String, String> _erros = {
       'Confira a repetição: a cada 1 a 12, e o fim depois do início.',
   'recorrencia.competencia': 'Essa conta fixa não cai nesse período.',
   'recorrencia.ja_resolvida': 'Essa já foi lançada ou pulada.',
+  'teto.valor':
+      'O teto precisa ser maior que zero e ficar numa categoria de despesa.',
+  'meta.campos': 'Confira a meta: valor maior que zero, prazo depois do início e uma conta que não seja cartão nem de outra meta.',
   'cofre.cancelado': 'A biometria foi cancelada.',
   'cofre.indisponivel': 'Este aparelho não tem biometria pronta para usar.',
   'cofre.invalidado':

@@ -234,5 +234,28 @@
         { "meta": "b", "sugerido": 9000, "feito": 0, "falta": 9000, "situacao": "em_dia" }
       ]
     }
+  },
+  {
+    "nome": "reta da meta: o mes do prazo conta (12 meses de julho a junho; com 11, o mesmo saldo ficaria atrasado)",
+    "hoje": "2026-12-17",
+    "teto": null,
+    "entradas_lancadas": 0,
+    "entradas_previstas": 0,
+    "categorias": [],
+    "metas": [
+      { "meta": "a", "alvo": 120000, "inicio": "2026-07", "prazo": "2027-06", "saldo_anterior": 50000, "saldo_hoje": 51600 }
+    ],
+    "espera": {
+      "base": null,
+      "origem": null,
+      "sobra": null,
+      "dias": 15,
+      "por_dia": null,
+      "teto_acima_da_renda": false,
+      "categorias": [],
+      "metas": [
+        { "meta": "a", "sugerido": 10000, "feito": 1600, "falta": 8400, "situacao": "em_dia" }
+      ]
+    }
   }
 ]

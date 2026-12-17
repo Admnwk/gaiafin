@@ -16,6 +16,7 @@ import '../uma_vez.dart';
 import 'agenda.dart';
 import 'escolhas.dart';
 import 'lancar.dart';
+import 'plano.dart';
 
 /// Quantos movimentos a lista pede de cada vez.
 const int movimentosPorPagina = 40;
@@ -200,6 +201,11 @@ class _EstadoDoInicio extends State<TelaInicio> with UmaDeCadaVez {
             if (!_filtrando)
               Padding(
                 padding: const .fromLTRB(16, 8, 16, 4),
+                child: PossoGastarHoje(sessao: _sessao),
+              ),
+            if (!_filtrando)
+              Padding(
+                padding: const .fromLTRB(16, 8, 16, 4),
                 child: OQueVem(sessao: _sessao),
               ),
           ]);
@@ -213,6 +219,8 @@ class _EstadoDoInicio extends State<TelaInicio> with UmaDeCadaVez {
                 padding: const .fromLTRB(24, 16, 8, 24),
                 children: [
                   _Resumo(sessao: _sessao),
+                  const SizedBox(height: 16),
+                  PossoGastarHoje(sessao: _sessao),
                   const SizedBox(height: 16),
                   OQueVem(sessao: _sessao),
                   const SizedBox(height: 16),

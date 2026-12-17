@@ -50,6 +50,9 @@ class Sessao extends ChangeNotifier {
   List<Categoria> _categorias = const [];
   Posicao? _posicao;
   Totais? _totaisDoMes;
+  PlanoDoMes? _plano;
+  List<Meta> _metas = const [];
+  Object? _falhaNoPlano;
   bool _biometriaDisponivel = false;
   int _versao = 0;
   Object? _falhaAoIniciar;
@@ -78,6 +81,15 @@ class Sessao extends ChangeNotifier {
 
   /// As entradas e as saidas do mes de hoje.
   Totais? get totaisDoMes => _totaisDoMes;
+
+  /// O plano do mes de hoje: o que da' para gastar, os tetos e as metas.
+  PlanoDoMes? get plano => _plano;
+
+  /// As metas vivas, com o nome e a conta de cada uma.
+  List<Meta> get metas => _metas;
+
+  /// A ultima leitura do plano falhou: o cartao do plano diz que nao leu, em vez de sumir.
+  Object? get falhaNoPlano => _falhaNoPlano;
 
   /// O aparelho tem biometria pronta para usar.
   bool get biometriaDisponivel => _biometriaDisponivel;
@@ -234,6 +246,9 @@ class Sessao extends ChangeNotifier {
     _categorias = const [];
     _posicao = null;
     _totaisDoMes = null;
+    _plano = null;
+    _metas = const [];
+    _falhaNoPlano = null;
     _dia = null;
     _demonstracao = false;
     _fase = Fase.carregando;
@@ -357,6 +372,19 @@ class Sessao extends ChangeNotifier {
       paraIso(DateTime(hoje.year, hoje.month)),
       paraIso(ultimoDia),
     );
+    // o plano que nao leu nao tranca o resto: o saldo e as listas abrem, e o cartao do plano avisa
+    PlanoDoMes? plano;
+    var metas = const <Meta>[];
+    Object? falhaNoPlano;
+    try {
+      plano = await nucleo.plano(espaco.id, paraIso(hoje));
+      metas = await nucleo.metas(espaco.id);
+    } on Object catch (erro, pilha) {
+      // CALADO-OK: o cartao "Posso gastar hoje" mostra que o plano nao foi lido e deixa tentar de novo
+      plano = null;
+      falhaNoPlano = erro;
+      if (erro is! Falha) _relatar(erro, pilha, 'ao ler o plano do mes');
+    }
     // bloqueou no meio, ou uma leitura mais nova comecou: esta resposta e' velha e nao entra
     if (leitura != _leitura) return;
     _dia = hoje;
@@ -364,6 +392,9 @@ class Sessao extends ChangeNotifier {
     _categorias = categorias;
     _posicao = posicao;
     _totaisDoMes = totais;
+    _plano = plano;
+    _metas = metas;
+    _falhaNoPlano = falhaNoPlano;
     _versao++;
     notifyListeners();
   }

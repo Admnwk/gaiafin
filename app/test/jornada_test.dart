@@ -467,10 +467,25 @@ void main() {
   ) async {
     await montar(tester, tamanho: const Size(320, 568));
     await tocar(tester, find.text('Ver com dados de exemplo'));
-    for (final destino in ['Agenda', 'Contas', 'Ajustes', 'Início']) {
+    for (final destino in ['Agenda', 'Plano', 'Contas', 'Ajustes', 'Início']) {
       await tocar(tester, find.text(destino).last);
       expect(tester.takeException(), isNull, reason: destino);
     }
+    // o plano dos dados de exemplo: a conta, o teto de uma categoria e a meta
+    await tocar(tester, find.byKey(const Key('posso_gastar')));
+    expect(find.byKey(const Key('a_conta')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tocar(tester, find.text('Plano').last);
+    await tocar(tester, find.byKey(const Key('teto_Mercado')));
+    expect(tester.takeException(), isNull);
+    await tocar(tester, find.text('Cancelar'));
+    await tocar(tester, find.byKey(const Key('meta_Viagem de férias')));
+    expect(tester.takeException(), isNull);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tocar(tester, find.text('Início').last);
     await tocar(tester, find.byKey(const Key('lancar')));
     expect(tester.takeException(), isNull);
   });
