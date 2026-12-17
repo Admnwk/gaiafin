@@ -365,60 +365,75 @@ class TelaPlano extends StatelessWidget {
             padding: const .symmetric(horizontal: 16),
             child: PossoGastarHoje(sessao: sessao),
           ),
-          titulo('Teto do mês'),
-          ListTile(
-            key: const Key('teto_do_mes'),
-            contentPadding: const .symmetric(horizontal: 20),
-            leading: const Icon(Icons.flag_outlined),
-            title: tetoDoMes == null
-                ? const Text('Sem teto')
-                : Valor(tetoDoMes, oculto: oculto),
-            subtitle: Text(
-              tetoDoMes == null
-                  ? 'Sem teto, a conta parte do que entrou e vai entrar no mês.'
-                  : 'Vale deste mês em diante, até você mudar.',
-            ),
-            trailing: const Icon(Icons.edit_outlined),
-            onTap: () => editarTeto(context, sessao, null),
-          ),
-          titulo('Por categoria'),
-          Padding(
-            padding: const .fromLTRB(20, 0, 20, 4),
-            child: Text(
-              'O gasto do mês com as contas fixas que ainda vão sair. Toque para pôr ou mudar o teto.',
-              style: suave,
-            ),
-          ),
-          for (final id in categorias)
-            _LinhaDaCategoria(
-              sessao: sessao,
-              categoria: id,
-              noPlano: noPlano[id],
-            ),
-          titulo(
-            'Metas',
-            acao: FilledButton.tonalIcon(
-              key: const Key('nova_meta'),
-              onPressed: () => abrirMeta(context, sessao),
-              icon: const Icon(Icons.add),
-              label: const Text('Nova'),
-            ),
-          ),
-          if (sessao.metas.isEmpty)
+          // plano nao lido: o cartao acima avisa e deixa tentar de novo; teto e metas nao aparecem, para a tela nao
+          // afirmar "sem teto" ou "sem metas" sobre o que nao leu, nem abrir o teto em zero por cima do gravado
+          if (plano == null)
             Padding(
-              padding: const .fromLTRB(20, 0, 20, 8),
+              padding: const .fromLTRB(20, 16, 20, 8),
               child: Text(
-                'Uma meta junta dinheiro numa conta até um prazo. Para guardar, transfira para a conta dela.',
-                key: const Key('sem_metas'),
+                'O teto, as categorias e as metas aparecem quando o plano for lido.',
+                key: const Key('plano_nao_lido'),
+                style: suave,
+              ),
+            )
+          else ...[
+            titulo('Teto do mês'),
+            ListTile(
+              key: const Key('teto_do_mes'),
+              contentPadding: const .symmetric(horizontal: 20),
+              leading: const Icon(Icons.flag_outlined),
+              title: tetoDoMes == null
+                  ? const Text('Sem teto')
+                  : Valor(tetoDoMes, oculto: oculto),
+              subtitle: Text(
+                tetoDoMes == null
+                    ? 'Sem teto, a conta parte do que entrou e vai entrar no mês.'
+                    : 'Vale deste mês em diante, até você mudar.',
+              ),
+              trailing: const Icon(Icons.edit_outlined),
+              onTap: () => editarTeto(context, sessao, null),
+            ),
+            titulo('Por categoria'),
+            Padding(
+              padding: const .fromLTRB(20, 0, 20, 4),
+              child: Text(
+                'O gasto do mês com as contas fixas que ainda vão sair. Toque para pôr ou mudar o teto.',
                 style: suave,
               ),
             ),
-          for (final meta in sessao.metas)
-            _LinhaDaMeta(
-              sessao: sessao,
-              meta: meta,
-              noPlano: plano?.metas.where((m) => m.meta == meta.id).firstOrNull,
+            for (final id in categorias)
+              _LinhaDaCategoria(
+                sessao: sessao,
+                categoria: id,
+                noPlano: noPlano[id],
+              ),
+            titulo(
+              'Metas',
+              acao: FilledButton.tonalIcon(
+                key: const Key('nova_meta'),
+                onPressed: () => abrirMeta(context, sessao),
+                icon: const Icon(Icons.add),
+                label: const Text('Nova'),
+              ),
             ),
+            if (sessao.metas.isEmpty)
+              Padding(
+                padding: const .fromLTRB(20, 0, 20, 8),
+                child: Text(
+                  'Uma meta junta dinheiro numa conta até um prazo. Para guardar, transfira para a conta dela.',
+                  key: const Key('sem_metas'),
+                  style: suave,
+                ),
+              ),
+            for (final meta in sessao.metas)
+              _LinhaDaMeta(
+                sessao: sessao,
+                meta: meta,
+                noPlano: plano.metas
+                    .where((m) => m.meta == meta.id)
+                    .firstOrNull,
+              ),
+          ],
         ],
       ),
     );
@@ -561,9 +576,11 @@ Future<void> editarTeto(
   String? categoria,
 ) async {
   final plano = sessao.plano;
+  // o teto que nao foi lido nao abre em zero (o dialogo gravaria por cima do que existe); a tela nem oferece
+  if (plano == null) return;
   final atual = categoria == null
-      ? (plano?.origem == Origem.teto ? plano?.base : null)
-      : plano?.categorias
+      ? (plano.origem == Origem.teto ? plano.base : null)
+      : plano.categorias
             .where((c) => c.categoria == categoria)
             .firstOrNull
             ?.teto;

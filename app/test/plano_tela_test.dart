@@ -295,4 +295,43 @@ void main() {
     expect(find.byKey(const Key('plano_falhou')), findsNothing);
     expect(find.byKey(const Key('posso_sem_base')), findsOneWidget);
   });
+
+  testWidgets(
+    'o plano que nao leu nao afirma "sem teto" nem "sem metas" (achado da revisao 33b3956)',
+    (tester) async {
+      final banca = await montar(tester, comBanco: true);
+      await digitar(tester, pin);
+      final espaco = banca.sessao.espaco;
+      await banca.nucleo.definirTeto(espaco, null, 300000, '2026-12');
+      await banca.nucleo.salvarMeta(
+        espaco,
+        null,
+        DadosDaMeta(
+          nome: 'Viagem',
+          alvo: 120000,
+          inicio: '2026-12',
+          prazo: '2027-12',
+          conta: banca.sessao.contas.first.id,
+        ),
+      );
+      banca.nucleo.falhaNasPrevistas = 'banco.falha';
+      await banca.sessao.depoisDeGravar();
+      await _irAoPlano(tester);
+      expect(find.byKey(const Key('plano_falhou')), findsOneWidget);
+      expect(find.byKey(const Key('plano_nao_lido')), findsOneWidget);
+      expect(find.byKey(const Key('teto_do_mes')), findsNothing);
+      expect(find.text('Sem teto'), findsNothing);
+      expect(find.byKey(const Key('sem_metas')), findsNothing);
+
+      banca.nucleo.falhaNasPrevistas = null;
+      await tocar(tester, find.byKey(const Key('plano_de_novo')));
+      expect(find.byKey(const Key('plano_nao_lido')), findsNothing);
+      expect(find.byKey(const Key('teto_do_mes')), findsOneWidget);
+      expect(
+        await _ver(tester, find.byKey(const Key('meta_Viagem'))),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
