@@ -873,11 +873,12 @@ fn a_fixa_com_fim_volta_do_banco_com_o_fim() {
 fn atrasada_de_meses_atras_continua_prevista() {
     let k = casa();
     // aluguel desde 05/11 sem nenhuma confirmacao: em 14/02 sao quatro meses devidos, nao so' o de janeiro
-    let datas: Vec<String> = previstas(&k.b.banco, k.casa, "1900-01-01", "2027-02-14", "2027-02-14")
-        .into_iter()
-        .filter(|(_, s, a)| s == "Aluguel" && *a)
-        .map(|(d, _, _)| d)
-        .collect();
+    let datas: Vec<String> =
+        previstas(&k.b.banco, k.casa, "1900-01-01", "2027-02-14", "2027-02-14")
+            .into_iter()
+            .filter(|(_, s, a)| s == "Aluguel" && *a)
+            .map(|(d, _, _)| d)
+            .collect();
     assert_eq!(
         datas,
         ["2026-11-05", "2026-12-05", "2027-01-05", "2027-02-05"]
@@ -906,4 +907,41 @@ fn o_que_caiu_antes_do_cadastro_nao_e_devido() {
     let p = previstas(&b.banco, casa, "1900-01-01", "2027-01-31", "2026-12-14");
     let datas: Vec<&str> = p.iter().map(|(d, _, _)| d.as_str()).collect();
     assert_eq!(datas, ["2026-12-09", "2027-01-09"]);
+}
+
+/// As datas das atrasadas do aluguel da casa em `hoje`.
+fn aluguel_atrasado(k: &Casa, hoje: &str) -> Vec<String> {
+    previstas(&k.b.banco, k.casa, "1900-01-01", hoje, hoje)
+        .into_iter()
+        .filter(|(_, s, a)| s == "Aluguel" && *a)
+        .map(|(d, _, _)| d)
+        .collect()
+}
+
+#[test]
+fn a_resolvida_mais_recente_encerra_as_atrasadas_de_antes() {
+    let mut k = casa();
+    // janeiro lancado: novembro e dezembro, nunca lancados, ficaram para tras; so' fevereiro e' devido
+    k.b.banco
+        .confirmar(k.aluguel.id, mes("2027-01"), Default::default())
+        .expect("janeiro");
+    assert_eq!(aluguel_atrasado(&k, "2027-02-14"), ["2027-02-05"]);
+    // o pulo tambem resolve: pulado fevereiro, nada mais e' devido
+    k.b.banco
+        .pular(k.aluguel.id, mes("2027-02"))
+        .expect("fevereiro");
+    assert!(aluguel_atrasado(&k, "2027-02-14").is_empty());
+}
+
+#[test]
+fn a_resolvida_adiantada_nao_encerra_as_atrasadas() {
+    let mut k = casa();
+    // janeiro lancado antes de vencer (05/01): novembro e dezembro continuam devidos em 02/01
+    k.b.banco
+        .confirmar(k.aluguel.id, mes("2027-01"), Default::default())
+        .expect("janeiro");
+    assert_eq!(
+        aluguel_atrasado(&k, "2027-01-02"),
+        ["2026-11-05", "2026-12-05"]
+    );
 }

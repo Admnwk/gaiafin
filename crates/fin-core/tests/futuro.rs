@@ -216,3 +216,33 @@ fn credito_na_fatura_nao_vira_entrada_de_caixa() {
         .collect();
     assert_eq!(mexeu, Vec::<String>::new());
 }
+
+#[test]
+fn entrada_atrasada_nao_pesa_e_saida_atrasada_pesa() {
+    let mut b = bancada();
+    let casa = espaco(&mut b.banco, "Casa").id;
+    let corrente = conta(&mut b.banco, casa, "Corrente");
+    // salario todo dia 5 e luz todo dia 10, desde outubro, nunca confirmados
+    fixa(&mut b.banco, casa, corrente.id, 300_000, 5, "2026-10-05");
+    fixa(&mut b.banco, casa, corrente.id, -20_000, 10, "2026-10-10");
+    let projecao = b
+        .banco
+        .projecao(casa, dia("2026-12-14"), dia("2027-01-31"))
+        .expect("projecao");
+    // hoje: as tres luzes atrasadas saem; os tres salarios atrasados nao entram
+    let hoje = projecao.first().expect("hoje");
+    assert_eq!(
+        (
+            hoje.entradas.centavos(),
+            hoje.saidas.centavos(),
+            hoje.saldo.centavos()
+        ),
+        (0, -60_000, -60_000)
+    );
+    // o de janeiro, que ainda nao venceu, entra no dia dele
+    let jan5 = projecao
+        .iter()
+        .find(|d| d.data == dia("2027-01-05"))
+        .expect("05/01");
+    assert_eq!(jan5.entradas, c(300_000));
+}
