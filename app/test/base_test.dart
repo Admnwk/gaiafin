@@ -91,8 +91,10 @@ void main() {
         '1.234,50',
       );
       // colar no fim do campo vazio
-      expect(campo.formatEditUpdate(no('0,00'), no('0,001234,5')).text,
-          '1.234,50');
+      expect(
+        campo.formatEditUpdate(no('0,00'), no('0,001234,5')).text,
+        '1.234,50',
+      );
       // colar o que nao e' valor, ou nao cabe: o campo fica como estava
       expect(campo.formatEditUpdate(no('5,00'), no('5,00abc')).text, '5,00');
       expect(
@@ -102,6 +104,12 @@ void main() {
       // digitar o 13o digito: recusado, nao corta
       const cheio = '9.999.999.999,99';
       expect(campo.formatEditUpdate(no(cheio), no('${cheio}1')).text, cheio);
+      // texto trocado inteiro com o cursor no fim, comprimento batendo por acaso (6 - 2 == 4): nao e' o `00` do
+      // fim que entrou; o campo le a diferenca e nao volta a zero
+      expect(
+        campo.formatEditUpdate(no('0,00'), no('150000')).text,
+        isNot('0,00'),
+      );
     });
   });
 

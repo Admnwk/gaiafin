@@ -385,9 +385,14 @@ String _inserido(TextEditingValue antigo, TextEditingValue novo) {
   if (selecao.isValid && novo.selection.isCollapsed) {
     final inicio = selecao.start;
     final removido = selecao.end - selecao.start;
+    // o comprimento sozinho bate por acaso (`0,00` trocado inteiro por `150000`): o que ficou antes e depois do
+    // trecho tem de ser o do texto antigo
     if (fim >= inicio &&
         fim <= novo.text.length &&
-        novo.text.length - (fim - inicio) == antigo.text.length - removido) {
+        selecao.end <= antigo.text.length &&
+        novo.text.length - (fim - inicio) == antigo.text.length - removido &&
+        novo.text.startsWith(antigo.text.substring(0, inicio)) &&
+        novo.text.endsWith(antigo.text.substring(selecao.end))) {
       return novo.text.substring(inicio, fim);
     }
   }
