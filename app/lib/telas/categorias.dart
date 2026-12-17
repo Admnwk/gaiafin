@@ -190,6 +190,10 @@ class _EstadoDaCategoria extends State<TelaCategoria> with UmaDeCadaVez {
     final todas = widget.sessao.categoriasEmUso;
     // uma categoria com partes nao pode virar parte de outra: so' ha' dois niveis
     final temPartes = id != null && todas.any((c) => c.dados.pai == id);
+    // a mae marcada que saiu das escolhas (arquivada); procurada sem supor que ainda esteja na sessao
+    final maeArquivada = _pai == null || todas.any((m) => m.id == _pai)
+        ? null
+        : widget.sessao.categorias.where((c) => c.id == _pai).firstOrNull;
     final maes = todas
         .where(
           (c) =>
@@ -231,7 +235,7 @@ class _EstadoDaCategoria extends State<TelaCategoria> with UmaDeCadaVez {
                   counterText: '',
                 ),
               ),
-              if (!temPartes && (maes.isNotEmpty || _pai != null)) ...[
+              if (!temPartes && (maes.isNotEmpty || maeArquivada != null)) ...[
                 const SizedBox(height: 16),
                 Text('Faz parte de', style: tema.textTheme.titleSmall),
                 const SizedBox(height: 8),
@@ -245,12 +249,10 @@ class _EstadoDaCategoria extends State<TelaCategoria> with UmaDeCadaVez {
                       onSelected: (_) => setState(() => _pai = null),
                     ),
                     // a mae arquivada continua marcada ate' quem usa escolher outra
-                    if (_pai != null && !maes.any((m) => m.id == _pai))
+                    if (maeArquivada != null)
                       ChoiceChip(
                         showCheckmark: false,
-                        label: Text(
-                          '${widget.sessao.categorias.firstWhere((c) => c.id == _pai).dados.nome} (arquivada)',
-                        ),
+                        label: Text('${maeArquivada.dados.nome} (arquivada)'),
                         selected: true,
                         onSelected: (_) {},
                       ),
