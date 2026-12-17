@@ -70,7 +70,8 @@ impl Banco {
     /// a fatura da compra mais `k` meses. As parcelas dividem o mesmo grupo.
     ///
     /// # Errors
-    /// [`Invalido::Parcela`] se `parcelas` estiver fora de 2 a [`Lancamento::PARCELAS_MAXIMAS`];
+    /// [`Invalido::Parcela`] se `parcelas` estiver fora de 2 a [`Lancamento::PARCELAS_MAXIMAS`] ou se o valor
+    /// nao der um centavo por parcela;
     /// [`Invalido::Incompleto`] sem conta, valor ou data; os mesmos erros de [`Banco::criar`].
     pub fn parcelar(
         &mut self,
@@ -85,6 +86,10 @@ impl Banco {
         else {
             return Err(Invalido::Incompleto.into());
         };
+        // cada parcela leva ao menos um centavo: R$ 0,02 em 3 teria uma parcela zero (o zero inteiro e' do registro)
+        if valor.centavos() != 0 && valor.centavos().unsigned_abs() < u64::from(parcelas) {
+            return Err(Invalido::Parcela.into());
+        }
         let agora = (self.relogio)();
         let tx = self
             .con

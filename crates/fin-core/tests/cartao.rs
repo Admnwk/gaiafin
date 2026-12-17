@@ -311,6 +311,12 @@ fn compra_parcelada_recusada_nao_deixa_nada() {
             "{parcelas}"
         );
     }
+    // R$ 0,02 em 3: a terceira parcela seria zero; o erro fala das parcelas, nao de valor zero
+    assert_eq!(
+        b.banco
+            .parcelar(casa.id, campos_do_lancamento(visa.id, -2, "2026-12-01"), 3),
+        Err(Erro::Invalido(Invalido::Parcela))
+    );
     for incompleto in [
         CamposLancamento {
             conta: None,
