@@ -487,4 +487,96 @@ void main() {
       expect(find.byKey(const Key('o_que_vem_falhou')), findsNothing);
     },
   );
+  testWidgets(
+    'atrasadas de meses atras: aviso no inicio, entrada nao confirmada, resolver de uma vez',
+    (tester) async {
+      final banca = await montar(tester, comBanco: true);
+      await digitar(tester, pin);
+      final carteira = banca.sessao.contas.firstWhere(
+        (c) => c.dados.nome == 'Carteira',
+      );
+      Future<ContaFixa> fixa(String nome, int valor, int dia, String inicio) =>
+          banca.nucleo.salvarContaFixa(
+            banca.sessao.espaco,
+            null,
+            DadosDaContaFixa(
+              conta: carteira.id,
+              valor: valor,
+              descricao: nome,
+              frequencia: Frequencia.mensal,
+              intervalo: 1,
+              dia: dia,
+              inicio: inicio,
+            ),
+          );
+      // ninguem abriu o app desde setembro: 3 alugueis e 3 salarios de meses anteriores, mais os de dezembro
+      final aluguel = await fixa('Aluguel', -100000, 5, '2026-09-05');
+      final salario = await fixa('Salario', 300000, 1, '2026-09-01');
+      await banca.sessao.depoisDeGravar();
+      await tester.pumpAndSettle();
+
+      // inicio: o aviso no lugar das seis linhas antigas; o "O que vem" mostra so' as de dezembro
+      final aviso = find.byKey(const Key('aviso_atrasadas'));
+      expect(aviso, findsOneWidget);
+      expect(
+        find.descendant(of: aviso, matching: find.textContaining('6 contas')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('agenda_Aluguel_2026-09-05')), findsNothing);
+      expect(
+        find.byKey(const Key('agenda_Aluguel_2026-12-05')),
+        findsOneWidget,
+      );
+
+      // agenda: o salario atrasado nao e' divida, e' "nao confirmada"; o aluguel atrasado segue "atrasada"
+      await tocar(tester, find.text('Agenda').last);
+      final salarioDez = await ver(
+        tester,
+        find.byKey(const Key('agenda_Salario_2026-12-01')),
+      );
+      expect(
+        find.descendant(
+          of: salarioDez,
+          matching: find.textContaining('não confirmada'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: await ver(
+            tester,
+            find.byKey(const Key('agenda_Aluguel_2026-12-05')),
+          ),
+          matching: find.textContaining('atrasada'),
+        ),
+        findsOneWidget,
+      );
+
+      // resolver: desmarca o salario de setembro e lanca as outras cinco, cada uma no dia em que caiu
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('resolver_atrasadas')),
+        -120,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tocar(tester, find.byKey(const Key('resolver_atrasadas')));
+      await tocar(tester, find.byKey(Key('atrasada_${salario.id}_2026-09')));
+      await tocar(tester, find.byKey(const Key('lancar_marcadas')));
+      expect(find.text('5 contas fixas resolvidas.'), findsOneWidget);
+      final lancados = banca.nucleo.lancados;
+      expect(lancados, hasLength(5));
+      expect(
+        lancados.where((m) => m.recorrencia == aluguel.id).map((m) => m.data),
+        containsAll(['2026-09-05', '2026-10-05', '2026-11-05']),
+      );
+      // o salario de setembro, desmarcado, ficou antes do de novembro, lancado: saiu junto; o aviso sumiu
+      expect(find.byKey(const Key('aviso_atrasadas')), findsNothing);
+      final restam = await banca.nucleo.previstas(
+        banca.sessao.espaco,
+        '1900-01-01',
+        '2026-12-14',
+        '2026-12-14',
+      );
+      expect(restam.map((p) => p.data), ['2026-12-01', '2026-12-05']);
+    },
+  );
 }

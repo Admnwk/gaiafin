@@ -71,6 +71,9 @@ void main() {
       expect(centavosColados('1,234'), isNull);
       expect(centavosColados('12.34.56'), isNull);
       expect(centavosColados('pizza'), isNull);
+      expect(centavosColados('0.500'), isNull);
+      expect(centavosColados('0.005'), isNull);
+      expect(centavosColados('0.50'), 50);
       expect(centavosColados(''), isNull);
     });
 
@@ -122,6 +125,12 @@ void main() {
       // digitar o 13o digito: recusado, nao corta
       const cheio = '9.999.999.999,99';
       expect(campo.formatEditUpdate(no(cheio), no('${cheio}1')).text, cheio);
+      // texto trocado inteiro com o cursor no fim, comprimento batendo por acaso (6 - 2 == 4): nao e' o `00` do
+      // fim que entrou; o campo le a diferenca e nao volta a zero
+      expect(
+        campo.formatEditUpdate(no('0,00'), no('150000')).text,
+        isNot('0,00'),
+      );
     });
   });
 

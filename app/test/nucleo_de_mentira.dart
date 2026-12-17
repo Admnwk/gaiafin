@@ -869,9 +869,22 @@ class NucleoDeMentira implements Nucleo {
     final saida = <Prevista>[];
     for (final fixa in await contasFixas(espaco)) {
       final feitas = _dados.resolvidas[fixa.id] ?? const {};
-      for (final (competencia, data) in _ocorrencias(fixa.dados, de, ate)) {
+      bool resolvida(String competencia) {
         final por = feitas[competencia];
-        if (por != null && !_dados.excluidos.contains(por)) continue;
+        return por != null && !_dados.excluidos.contains(por);
+      }
+
+      // como o nucleo: o que caiu ate' a ultima resolvida que ja' venceu ficou para tras
+      var corte = '';
+      for (final (competencia, data) in _ocorrencias(
+        fixa.dados,
+        '0001-01-01',
+        hoje,
+      )) {
+        if (resolvida(competencia) && data.compareTo(corte) > 0) corte = data;
+      }
+      for (final (competencia, data) in _ocorrencias(fixa.dados, de, ate)) {
+        if (resolvida(competencia) || data.compareTo(corte) <= 0) continue;
         saida.add(
           Prevista(
             fixa: fixa,
@@ -1011,8 +1024,9 @@ class NucleoDeMentira implements Nucleo {
       if (entra) somar(m.data, m.valor);
     }
     final nasFaturas = <(String, String), int>{};
-    final desde = '${hoje.substring(0, 7)}-01';
-    for (final p in await previstas(espaco, desde, ate, hoje)) {
+    // como o nucleo: todas as atrasadas; a entrada atrasada nao pesa
+    for (final p in await previstas(espaco, '0001-01-01', ate, hoje)) {
+      if (p.atrasada && p.fixa.dados.valor > 0) continue;
       final conta = contas[p.fixa.dados.conta];
       if (conta == null) continue;
       if (caixa(conta.id)) {

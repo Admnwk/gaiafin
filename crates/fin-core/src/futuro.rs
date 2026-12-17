@@ -5,7 +5,8 @@
 //! O futuro do espaco: o saldo das contas que nao sao cartao, dia a dia, com o que ja' esta' marcado para vir.
 //!
 //! Entra no saldo projetado: os lancamentos e as transferencias de data futura, as contas fixas previstas (as
-//! atrasadas do mes contam no proprio dia consultado) e as faturas dos cartoes no dia do vencimento. O que esta'
+//! saidas atrasadas, de qualquer mes, contam no proprio dia consultado; as entradas atrasadas nao contam) e as
+//! faturas dos cartoes no dia do vencimento. O que esta'
 //! no cartao pesa no dia em que a fatura vence, nao no dia da compra; conta fixa lancada no cartao entra na
 //! fatura dela.
 
@@ -80,9 +81,15 @@ impl Banco {
         }
         // o que as contas fixas previstas poem nas faturas, por cartao e fatura (positivo = a pagar)
         let mut nas_faturas: BTreeMap<(Id, Mes), i64> = BTreeMap::new();
-        let desde = hoje.mes_inteiro().primeiro_dia();
+        // todas as atrasadas, nao so' as deste mes: a conta esquecida ha' tres meses ainda vai sair do caixa
+        let desde = Data::nova(Data::ANO_MINIMO, 1, 1)?;
         for prevista in self.previstas(espaco, desde, ate, hoje)? {
             let fixa = &prevista.recorrencia;
+            // entrada atrasada (o salario que nao foi confirmado) nao pesa: pode ter caido sem ser lancada ou nao
+            // ter caido; o saldo previsto erra para menos, nunca para mais. Ela segue na agenda para confirmar.
+            if prevista.atrasada && fixa.valor.centavos().is_positive() {
+                continue;
+            }
             match contas.get(&fixa.conta) {
                 Some(conta) if conta.tipo != TipoConta::Cartao => {
                     somar(prevista.data, fixa.valor.centavos());

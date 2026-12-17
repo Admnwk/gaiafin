@@ -61,6 +61,9 @@ class ItemDaAgenda {
   }
 }
 
+/// O primeiro dia que o nucleo aceita: pedir as previstas desde ele traz todas as atrasadas.
+const desdeSempre = '1900-01-01';
+
 /// Le, para o mes, as previstas (com as atrasadas, quando o mes e' o de hoje) e as faturas que vencem nele.
 /// Os lancamentos futuros vem do nucleo `porPagina` de cada vez, ate' o fim.
 Future<List<ItemDaAgenda>> lerAgenda(
@@ -71,13 +74,12 @@ Future<List<ItemDaAgenda>> lerAgenda(
 }) async {
   final hoje = sessao.agora();
   final mesDeHoje = DateTime(hoje.year, hoje.month);
-  // no mes de hoje, as atrasadas do mes anterior tambem aparecem: ainda podem ser confirmadas
-  final de = primeiroDia == mesDeHoje
-      ? DateTime(primeiroDia.year, primeiroDia.month - 1)
-      : primeiroDia;
+  // no mes de hoje, todas as atrasadas aparecem, de qualquer mes: ficam ate' serem lancadas ou puladas
+  // (o nucleo ja' nao devolve o que caiu antes do cadastro nem antes da ultima resolvida)
+  final de = primeiroDia == mesDeHoje ? desdeSempre : paraIso(primeiroDia);
   final previstas = await sessao.nucleo.previstas(
     sessao.espaco,
-    paraIso(de),
+    de,
     paraIso(ultimoDia),
     sessao.hoje,
   );
@@ -388,6 +390,11 @@ class _EstadoDaAgenda extends State<TelaAgenda> {
               ],
             ),
           ),
+          if (itens != null && _dia == null && _mes == _mesDeHoje)
+            AvisoDeAtrasadas(
+              sessao: _sessao,
+              atrasadas: atrasadasAntigas(itens, hoje),
+            ),
           if (doDia == null && _erro != null)
             Padding(
               padding: const .all(24),
@@ -461,6 +468,8 @@ class LinhaDaAgenda extends StatelessWidget {
       prevista?.fixa.dados.categoria ?? lancamento?.categoria,
     );
     final quando = diaDaLista(item.data, hoje);
+    // a entrada atrasada nao e' divida: falta so' dizer se caiu (e ela fica fora do saldo previsto ate' la')
+    final naoConfirmada = atrasada && prevista != null && item.valor > 0;
     return ListTile(
       key: Key('agenda_${item.titulo}_${item.data}'),
       contentPadding: const .only(left: 20, right: 8),
@@ -475,8 +484,16 @@ class LinhaDaAgenda extends StatelessWidget {
             ),
       title: Text(item.titulo, maxLines: 1, overflow: .ellipsis),
       subtitle: Text(
-        atrasada ? '$quando · atrasada' : quando,
-        style: atrasada ? TextStyle(color: tema.colorScheme.error) : null,
+        naoConfirmada
+            ? '$quando · não confirmada'
+            : atrasada
+            ? '$quando · atrasada'
+            : quando,
+        style: naoConfirmada
+            ? TextStyle(color: tema.colorScheme.onSurfaceVariant)
+            : atrasada
+            ? TextStyle(color: tema.colorScheme.error)
+            : null,
       ),
       trailing: Row(
         mainAxisSize: .min,
@@ -877,6 +894,219 @@ class _EstadoDeConfirmar extends State<_Confirmar> with UmaDeCadaVez {
             key: const Key('confirmar_prevista'),
             onPressed: ocupado || _valor == 0 ? null : _lancar,
             child: const Text('Lançar'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// As atrasadas de antes do mes de hoje: o que se acumulou enquanto ninguem abriu o app.
+List<Prevista> atrasadasAntigas(List<ItemDaAgenda> itens, DateTime hoje) {
+  final mes = paraIso(DateTime(hoje.year, hoje.month));
+  return [
+    for (final i in itens)
+      if (i.prevista case final p? when p.atrasada && p.data.compareTo(mes) < 0)
+        p,
+  ];
+}
+
+/// O aviso das atrasadas de meses anteriores, com o "Resolver" que lanca ou pula varias de uma vez. Uma so' nao
+/// precisa dele: a linha dela ja' tem Lancar e Pular.
+class AvisoDeAtrasadas extends StatelessWidget {
+  const AvisoDeAtrasadas({
+    super.key,
+    required this.sessao,
+    required this.atrasadas,
+  });
+
+  final Sessao sessao;
+  final List<Prevista> atrasadas;
+
+  /// A partir de quantas o aviso aparece.
+  static const minimo = 2;
+
+  @override
+  Widget build(BuildContext context) {
+    if (atrasadas.length < minimo) return const SizedBox.shrink();
+    final tema = Theme.of(context);
+    return ListTile(
+      key: const Key('aviso_atrasadas'),
+      contentPadding: const .only(left: 20, right: 8),
+      leading: Icon(Icons.history, color: tema.colorScheme.error),
+      title: Text(
+        '${atrasadas.length} contas fixas de meses anteriores sem resposta',
+      ),
+      subtitle: const Text('Lance o que foi pago ou recebido e pule o resto.'),
+      trailing: TextButton(
+        key: const Key('resolver_atrasadas'),
+        onPressed: () => resolverAtrasadas(context, sessao, atrasadas),
+        child: const Text('Resolver'),
+      ),
+    );
+  }
+}
+
+/// Abre a lista das [atrasadas], todas marcadas, para lancar ou pular as marcadas de uma vez.
+Future<void> resolverAtrasadas(
+  BuildContext context,
+  Sessao sessao,
+  List<Prevista> atrasadas,
+) async {
+  final feitas = await showModalBottomSheet<int>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (_) => _ResolverAtrasadas(sessao: sessao, atrasadas: atrasadas),
+  );
+  if (feitas != null && feitas > 0 && context.mounted) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            feitas == 1
+                ? '1 conta fixa resolvida.'
+                : '$feitas contas fixas resolvidas.',
+          ),
+        ),
+      );
+  }
+}
+
+class _ResolverAtrasadas extends StatefulWidget {
+  const _ResolverAtrasadas({required this.sessao, required this.atrasadas});
+
+  final Sessao sessao;
+  final List<Prevista> atrasadas;
+
+  @override
+  State<_ResolverAtrasadas> createState() => _EstadoDeResolver();
+}
+
+class _EstadoDeResolver extends State<_ResolverAtrasadas> with UmaDeCadaVez {
+  /// As que ainda faltam: a que deu certo sai da lista, para a 2a tentativa nao repetir a 1a.
+  late final List<Prevista> _restantes = [...widget.atrasadas];
+  late final Set<Prevista> _marcadas = {...widget.atrasadas};
+  var _feitas = 0;
+  String? _erro;
+
+  Future<void> _aplicar({required bool lancar}) {
+    final nucleo = widget.sessao.nucleo;
+    return umaVez(() async {
+      setState(() => _erro = null);
+      try {
+        for (final p in _restantes.where(_marcadas.contains).toList()) {
+          if (lancar) {
+            // no dia em que caiu e com o valor da conta fixa: e' o que foi pago, so' faltou anotar
+            await nucleo.confirmar(
+              p.fixa.id,
+              p.competencia,
+              const AjusteDaPrevista(),
+            );
+          } else {
+            await nucleo.pular(p.fixa.id, p.competencia);
+          }
+          _restantes.remove(p);
+          _marcadas.remove(p);
+          _feitas++;
+        }
+      } finally {
+        // o que ja' foi gravado aparece nas outras telas mesmo se uma do meio falhar
+        if (_feitas > 0) await widget.sessao.depoisDeGravar();
+      }
+      sair(_feitas);
+    }, aoFalhar: (erro) => setState(() => _erro = textoDaFalha(erro)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tema = Theme.of(context);
+    final hoje = widget.sessao.agora();
+    final oculto = widget.sessao.preferencias.ocultarValores;
+    final nenhuma = !_restantes.any(_marcadas.contains);
+    return Padding(
+      padding: .fromLTRB(
+        20,
+        0,
+        20,
+        20 + MediaQuery.viewInsetsOf(context).bottom,
+      ),
+      child: Column(
+        mainAxisSize: .min,
+        crossAxisAlignment: .stretch,
+        children: [
+          Text('Contas fixas sem resposta', style: tema.textTheme.titleLarge),
+          Text(
+            'Lançar registra cada uma no dia em que caiu, com o valor da conta fixa.',
+            style: tema.textTheme.bodyMedium?.copyWith(
+              color: tema.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Flexible(
+            child: ListView(
+              shrinkWrap: true,
+              children: [
+                for (final p in _restantes)
+                  CheckboxListTile(
+                    key: Key('atrasada_${p.fixa.id}_${p.competencia}'),
+                    contentPadding: .zero,
+                    value: _marcadas.contains(p),
+                    onChanged: ocupado
+                        ? null
+                        : (marcar) => setState(
+                            () => marcar == true
+                                ? _marcadas.add(p)
+                                : _marcadas.remove(p),
+                          ),
+                    title: Text(
+                      p.fixa.dados.descricao.isEmpty
+                          ? 'Conta fixa'
+                          : p.fixa.dados.descricao,
+                      maxLines: 1,
+                      overflow: .ellipsis,
+                    ),
+                    subtitle: Text(diaDaLista(p.data, hoje)),
+                    secondary: Valor(
+                      p.fixa.dados.valor,
+                      oculto: oculto,
+                      comCor: true,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          if (_erro != null)
+            Padding(
+              padding: const .only(top: 4),
+              child: Text(
+                _erro!,
+                key: const Key('resolver_falhou'),
+                style: TextStyle(color: tema.colorScheme.error),
+              ),
+            ),
+          const SizedBox(height: 12),
+          OverflowBar(
+            alignment: .end,
+            spacing: 8,
+            overflowSpacing: 8,
+            children: [
+              OutlinedButton(
+                key: const Key('pular_marcadas'),
+                onPressed: ocupado || nenhuma
+                    ? null
+                    : () => _aplicar(lancar: false),
+                child: const Text('Pular marcadas'),
+              ),
+              FilledButton(
+                key: const Key('lancar_marcadas'),
+                onPressed: ocupado || nenhuma
+                    ? null
+                    : () => _aplicar(lancar: true),
+                child: const Text('Lançar marcadas'),
+              ),
+            ],
           ),
         ],
       ),

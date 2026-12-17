@@ -868,3 +868,120 @@ fn a_fixa_com_fim_volta_do_banco_com_o_fim() {
     assert_eq!(lida.fim, Some(dia("2027-03-10")));
     assert_eq!(lida, curso);
 }
+
+#[test]
+fn atrasada_de_meses_atras_continua_prevista() {
+    let k = casa();
+    // aluguel desde 05/11 sem nenhuma confirmacao: em 14/02 sao quatro meses devidos, nao so' o de janeiro
+    let datas: Vec<String> =
+        previstas(&k.b.banco, k.casa, "1900-01-01", "2027-02-14", "2027-02-14")
+            .into_iter()
+            .filter(|(_, s, a)| s == "Aluguel" && *a)
+            .map(|(d, _, _)| d)
+            .collect();
+    assert_eq!(
+        datas,
+        ["2026-11-05", "2026-12-05", "2027-01-05", "2027-02-05"]
+    );
+}
+
+#[test]
+fn o_que_caiu_antes_do_cadastro_nao_e_devido() {
+    fn dez_de_dezembro() -> i64 {
+        // 2026-12-10 15:00 UTC
+        1_796_914_800_000
+    }
+    let mut b = bancada();
+    b.banco = b.banco.com_relogio(dez_de_dezembro);
+    let casa = espaco(&mut b.banco, "Casa").id;
+    let corrente = conta(&mut b.banco, casa, "Corrente");
+    fixa(
+        &mut b.banco,
+        casa,
+        corrente.id,
+        "Aluguel",
+        -150_000,
+        (Frequencia::Mensal, Some(9), "2020-01-09"),
+    );
+    // cadastrado em 10/12 com inicio em 2020: so' a partir da vespera do cadastro (folga do fuso)
+    let p = previstas(&b.banco, casa, "1900-01-01", "2027-01-31", "2026-12-14");
+    let datas: Vec<&str> = p.iter().map(|(d, _, _)| d.as_str()).collect();
+    assert_eq!(datas, ["2026-12-09", "2027-01-09"]);
+}
+
+/// As datas das atrasadas do aluguel da casa em `hoje`.
+fn aluguel_atrasado(k: &Casa, hoje: &str) -> Vec<String> {
+    previstas(&k.b.banco, k.casa, "1900-01-01", hoje, hoje)
+        .into_iter()
+        .filter(|(_, s, a)| s == "Aluguel" && *a)
+        .map(|(d, _, _)| d)
+        .collect()
+}
+
+#[test]
+fn a_resolvida_mais_recente_encerra_as_atrasadas_de_antes() {
+    let mut k = casa();
+    // janeiro lancado: novembro e dezembro, nunca lancados, ficaram para tras; so' fevereiro e' devido
+    k.b.banco
+        .confirmar(k.aluguel.id, mes("2027-01"), Default::default())
+        .expect("janeiro");
+    assert_eq!(aluguel_atrasado(&k, "2027-02-14"), ["2027-02-05"]);
+    // o pulo tambem resolve: pulado fevereiro, nada mais e' devido
+    k.b.banco
+        .pular(k.aluguel.id, mes("2027-02"))
+        .expect("fevereiro");
+    assert!(aluguel_atrasado(&k, "2027-02-14").is_empty());
+}
+
+#[test]
+fn a_resolvida_adiantada_nao_encerra_as_atrasadas() {
+    let mut k = casa();
+    // janeiro lancado antes de vencer (05/01): novembro e dezembro continuam devidos em 02/01
+    k.b.banco
+        .confirmar(k.aluguel.id, mes("2027-01"), Default::default())
+        .expect("janeiro");
+    assert_eq!(
+        aluguel_atrasado(&k, "2027-01-02"),
+        ["2026-11-05", "2026-12-05"]
+    );
+}
+
+#[test]
+fn semanal_com_mais_de_mil_semanas_nao_perde_as_ultimas() {
+    let mut b = bancada();
+    let casa = espaco(&mut b.banco, "Casa").id;
+    let corrente = conta(&mut b.banco, casa, "Corrente");
+    // cadastrada no relogio de teste (01/01/2026); 21 anos de segundas-feiras = mais de mil ocorrencias
+    fixa(
+        &mut b.banco,
+        casa,
+        corrente.id,
+        "Diarista",
+        -15_000,
+        (Frequencia::Semanal, None, "2026-01-05"),
+    );
+    let p = previstas(&b.banco, casa, "1900-01-01", "2046-12-31", "2026-01-02");
+    assert!(p.len() > fin_core::tipos::Regra::OCORRENCIAS_MAXIMAS);
+    assert_eq!(p.first().map(|(d, _, _)| d.as_str()), Some("2026-01-05"));
+    // a ultima segunda-feira de 2046
+    assert_eq!(p.last().map(|(d, _, _)| d.as_str()), Some("2046-12-31"));
+}
+
+#[test]
+fn lote_cheio_que_acaba_no_ultimo_dia_aceito_nao_falha() {
+    let mut b = bancada();
+    let casa = espaco(&mut b.banco, "Casa").id;
+    let corrente = conta(&mut b.banco, casa, "Corrente");
+    // a milesima ocorrencia cai em 31/12/2999, o ultimo dia que a data aceita
+    fixa(
+        &mut b.banco,
+        casa,
+        corrente.id,
+        "Diarista",
+        -15_000,
+        (Frequencia::Semanal, None, "2980-11-07"),
+    );
+    let p = previstas(&b.banco, casa, "1900-01-01", "2999-12-31", "2026-01-02");
+    assert_eq!(p.len(), fin_core::tipos::Regra::OCORRENCIAS_MAXIMAS);
+    assert_eq!(p.last().map(|(d, _, _)| d.as_str()), Some("2999-12-31"));
+}

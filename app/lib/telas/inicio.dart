@@ -756,7 +756,16 @@ class _EstadoDoQueVem extends State<OQueVem> {
     if (itens == null || itens.isEmpty) return const SizedBox.shrink();
     final tema = Theme.of(context);
     final oculto = _sessao.preferencias.ocultarValores;
-    final sobra = itens.length - OQueVem.linhas;
+    // com o aviso no ar, as atrasadas antigas ficam nele: as linhas mostram o que vem de fato
+    final antigas = atrasadasAntigas(itens, _sessao.agora());
+    final comAviso = antigas.length >= AvisoDeAtrasadas.minimo;
+    final linhas = comAviso
+        ? [
+            for (final i in itens)
+              if (!antigas.contains(i.prevista)) i,
+          ]
+        : itens;
+    final sobra = linhas.length - OQueVem.linhas;
     return Card(
       key: const Key('o_que_vem'),
       clipBehavior: .antiAlias,
@@ -767,7 +776,9 @@ class _EstadoDoQueVem extends State<OQueVem> {
             padding: const .fromLTRB(20, 14, 20, 4),
             child: Text('O que vem', style: tema.textTheme.titleMedium),
           ),
-          for (final item in itens.take(OQueVem.linhas))
+          // quem passou meses sem abrir o app resolve o acumulado de uma vez, sem a lista tomar a tela
+          AvisoDeAtrasadas(sessao: _sessao, atrasadas: antigas),
+          for (final item in linhas.take(OQueVem.linhas))
             LinhaDaAgenda(sessao: _sessao, item: item, oculto: oculto),
           if (sobra > 0)
             Padding(

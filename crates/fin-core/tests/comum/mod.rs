@@ -31,8 +31,9 @@ impl Bancada {
     pub(crate) fn reabrir(self) -> Self {
         let Self { banco, pasta } = self;
         drop(banco);
-        let banco =
-            Banco::abrir(&pasta.path().join("banco.db"), &Chave::de_bytes(CHAVE)).expect("reabrir");
+        let banco = Banco::abrir(&pasta.path().join("banco.db"), &Chave::de_bytes(CHAVE))
+            .expect("reabrir")
+            .com_relogio(relogio_de_teste);
         Self { banco, pasta }
     }
 
@@ -50,10 +51,20 @@ impl Bancada {
     }
 }
 
+/// O relogio dos testes: 2026-01-01 00:00 UTC mais o tempo desde o primeiro uso. Anda para a frente como o do
+/// aparelho, mas as datas dos testes (dezembro de 2026) nao dependem do dia em que eles rodam.
+pub(crate) fn relogio_de_teste() -> i64 {
+    static PARTIDA: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    const INICIO_DE_2026: i64 = 1_767_225_600_000;
+    let decorrido = PARTIDA.get_or_init(std::time::Instant::now).elapsed();
+    INICIO_DE_2026 + i64::try_from(decorrido.as_millis()).expect("ms")
+}
+
 pub(crate) fn bancada() -> Bancada {
     let pasta = tempfile::tempdir().expect("pasta temporaria");
-    let banco =
-        Banco::abrir(&pasta.path().join("banco.db"), &Chave::de_bytes(CHAVE)).expect("criar");
+    let banco = Banco::abrir(&pasta.path().join("banco.db"), &Chave::de_bytes(CHAVE))
+        .expect("criar")
+        .com_relogio(relogio_de_teste);
     Bancada { banco, pasta }
 }
 

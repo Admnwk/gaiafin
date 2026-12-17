@@ -13,6 +13,7 @@ use crate::Erro;
 use fin_tipos::texto::dobrar;
 use fin_tipos::{
     CamposLancamento, CamposPulo, Competencia, Data, Dinheiro, Id, Lancamento, Pulo, Recorrencia,
+    Regra,
 };
 use std::collections::{BTreeMap, HashSet};
 
@@ -72,7 +73,10 @@ impl Banco {
     }
 
     /// As ocorrencias das contas fixas do espaco entre as duas datas (as duas entram) que ainda nao foram
-    /// confirmadas nem puladas, por data; `hoje` marca as atrasadas.
+    /// confirmadas nem puladas, por data; `hoje` marca as atrasadas. O que caiu antes de a conta fixa ser
+    /// cadastrada nao entra: quem cadastra o aluguel com inicio em 2020 nao passa a dever os anos que ja' pagou.
+    /// Nem o que caiu antes da ultima ocorrencia ja' resolvida ate' `hoje`: quem lancou o aluguel de marco deu
+    /// conta do de fevereiro, lancado ou nao. Fora isso a atrasada fica ate' ser confirmada ou pulada, sem prazo.
     ///
     /// # Errors
     /// [`Erro::Banco`] se a leitura falhar.
@@ -86,16 +90,38 @@ impl Banco {
         let mut previstas = Vec::new();
         for recorrencia in self.recorrencias(espaco)? {
             let resolvidas = self.competencias_resolvidas(recorrencia.id)?;
-            for ocorrencia in recorrencia.regra().ocorrencias(de, ate)? {
-                if resolvidas.contains(&ocorrencia.competencia.to_string()) {
-                    continue;
+            let de = de
+                .max(dia_em_que_nasceu(&recorrencia))
+                .max(depois_da_ultima_resolvida(&recorrencia, &resolvidas, hoje)?);
+            let regra = recorrencia.regra();
+            // `ocorrencias` para em `Regra::OCORRENCIAS_MAXIMAS`, da mais antiga para a frente: lote cheio, o proximo
+            // comeca no dia seguinte ao ultimo, ate' `ate` (a semanal de 20 anos sem resposta nao esconde o presente)
+            let mut desde = de;
+            loop {
+                let lote = regra.ocorrencias(desde, ate)?;
+                let seguinte = match lote.last() {
+                    Some(ultima)
+                        if lote.len() >= Regra::OCORRENCIAS_MAXIMAS && ultima.data < ate =>
+                    {
+                        Some(ultima.data.somar_dias(1)?)
+                    }
+                    _ => None,
+                };
+                for ocorrencia in lote {
+                    if resolvidas.contains(&ocorrencia.competencia.to_string()) {
+                        continue;
+                    }
+                    previstas.push(Prevista {
+                        recorrencia: recorrencia.clone(),
+                        competencia: ocorrencia.competencia,
+                        data: ocorrencia.data,
+                        atrasada: ocorrencia.data < hoje,
+                    });
                 }
-                previstas.push(Prevista {
-                    recorrencia: recorrencia.clone(),
-                    competencia: ocorrencia.competencia,
-                    data: ocorrencia.data,
-                    atrasada: ocorrencia.data < hoje,
-                });
+                match seguinte {
+                    Some(dia) => desde = dia,
+                    None => break,
+                }
             }
         }
         previstas.sort_by_key(|p| (p.data, p.recorrencia.id));
@@ -263,4 +289,33 @@ fn sugerir(mensais: Vec<Lancamento>) -> Option<Sugestao> {
         dia: ultimo.data.dia(),
         meses: u8::try_from(mensais.len()).ok()?,
     })
+}
+
+/// O dia seguinte ao da ultima ocorrencia resolvida que caiu ate' `hoje` (a resolvida adiantada, de data futura,
+/// nao conta); o inicio da conta fixa se nenhuma foi.
+fn depois_da_ultima_resolvida(
+    recorrencia: &Recorrencia,
+    resolvidas: &HashSet<String>,
+    hoje: Data,
+) -> Result<Data, Erro> {
+    let regra = recorrencia.regra();
+    let ultima = resolvidas
+        .iter()
+        .filter_map(|texto| Competencia::de_texto(texto).ok()) // CALADO-OK: competencia gravada que a regra nao le nao corta nada; a ocorrencia segue prevista
+        .filter_map(|competencia| regra.ocorrencia(competencia))
+        .map(|ocorrencia| ocorrencia.data)
+        .filter(|data| *data <= hoje)
+        .max();
+    match ultima {
+        Some(data) => Ok(data.somar_dias(1)?),
+        None => Ok(recorrencia.inicio),
+    }
+}
+
+/// O dia em que a conta fixa foi cadastrada, menos um: o instante da criacao nao tem fuso, e um dia de folga cobre
+/// qualquer fuso (na duvida, uma ocorrencia a mais aparece para confirmar ou pular, nunca uma a menos).
+fn dia_em_que_nasceu(recorrencia: &Recorrencia) -> Data {
+    const MS_POR_DIA: i64 = 86_400_000;
+    Data::de_dias_corridos(recorrencia.criado_em.ms().div_euclid(MS_POR_DIA) - 1)
+        .unwrap_or(recorrencia.inicio) // CALADO-OK: relogio do aparelho fora de 1900-2999 ao cadastrar: a fixa vale desde o inicio, como antes
 }
