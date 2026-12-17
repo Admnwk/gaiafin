@@ -171,7 +171,7 @@ impl Banco {
     /// feito aqui; nesse caso nada e' recebido.
     ///
     /// Tambem recusa a operacao com o relogio mais de [`TOLERANCIA_DO_RELOGIO_MS`] adiante deste aparelho: o
-    /// relogio das proximas operacoes parte do maior conhecido ([`proximo_relogio`]), e uma operacao do "ano
+    /// relogio das proximas operacoes parte do maior conhecido, e uma operacao do "ano
     /// 6000" prenderia ali os identificadores e as datas de criacao daqui.
     ///
     /// # Errors
@@ -184,16 +184,17 @@ impl Banco {
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let mut novas = 0;
         for operacao in operacoes {
-            if operacao.relogio.milissegundos() > teto {
-                return Err(Erro::RelogioAdiante);
-            }
             let ultima: i64 = tx.query_row(
                 "SELECT coalesce(max(seq), 0) FROM operacao WHERE aparelho = ?1",
                 [operacao.aparelho.to_string()],
                 |l| l.get(0),
             )?;
+            // a ja' recebida passa antes do teto: reentregar o mesmo lote depois de o relogio daqui recuar nao falha
             if operacao.seq <= ultima {
                 continue;
+            }
+            if operacao.relogio.milissegundos() > teto {
+                return Err(Erro::RelogioAdiante);
             }
             let ha_mais_nova = existe(
                 &tx,

@@ -293,7 +293,13 @@ class _Regua extends StatelessWidget {
   Widget build(BuildContext context) {
     final tema = Theme.of(context);
     final aparencia = Aparencia.de(context);
-    final inicio = deIso(fatura.fechamento).subtract(const Duration(days: 30));
+    // pelo calendario: 30 x 24 h atravessando o horario de verao cai no dia anterior
+    final fechamento = deIso(fatura.fechamento);
+    final inicio = DateTime(
+      fechamento.year,
+      fechamento.month,
+      fechamento.day - 30,
+    );
     final fecha = deIso(fatura.fechamento);
     final vence = deIso(fatura.vencimento);
     final dia = deIso(hoje);

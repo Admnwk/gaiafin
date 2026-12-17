@@ -467,6 +467,28 @@ fn operacao_com_o_relogio_no_futuro_e_recusada_e_nao_prende_o_relogio_daqui() {
 }
 
 #[test]
+fn reentregar_a_operacao_ja_recebida_nao_falha_com_o_relogio_daqui_atrasado() {
+    let mut b = bancada();
+    let casa = espaco(&mut b.banco, "Casa");
+    let carteira = conta(&mut b.banco, casa.id, "Carteira");
+    let adiantada = Operacao {
+        aparelho: id_que_nao_existe(),
+        seq: 1,
+        relogio: Relogio::novo(relogio_de_teste() + 20 * 60 * 60 * 1000, 0),
+        espaco: casa.id,
+        alvo: carteira.id,
+        mudanca: Mudanca::Conta(CamposConta {
+            nome: Some("Adiantada".to_string()),
+            ..Default::default()
+        }),
+    };
+    assert_eq!(b.banco.receber(std::slice::from_ref(&adiantada)), Ok(1));
+    // o relogio daqui recua 6 h: a operacao fica fora da folga, mas ja' foi recebida e passa sem erro
+    b.banco = b.banco.com_relogio(horas_atras);
+    assert_eq!(b.banco.receber(&[adiantada]), Ok(0));
+}
+
+#[test]
 fn operacao_mais_velha_que_o_que_o_banco_sabe_do_registro_e_recusada() {
     let mut b = bancada();
     let banco = &mut b.banco;

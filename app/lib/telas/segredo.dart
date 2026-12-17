@@ -143,7 +143,7 @@ class _EstadoDeEscolherSegredo extends State<EscolherSegredo>
             Text(
               widget.explicacao ??
                   (pin
-                      ? 'Seis dígitos que só você sabe. Ele abre o aplicativo neste aparelho.'
+                      ? '$digitosDoPin dígitos que só você sabe. Ele abre o aplicativo neste aparelho.'
                       : 'Pelo menos 8 caracteres. Ela abre o aplicativo neste aparelho.'),
               style: tema.textTheme.bodyMedium?.copyWith(
                 color: tema.colorScheme.onSurfaceVariant,

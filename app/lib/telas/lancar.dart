@@ -372,7 +372,9 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
     final noBolso =
         defaultTargetPlatform == TargetPlatform.android ||
         defaultTargetPlatform == TargetPlatform.iOS;
-    final ontem = paraIso(_sessao.dia.subtract(const Duration(days: 1)));
+    // pelo calendario, e nao 24 h atras: no dia seguinte a' entrada do horario de verao (23 h) seriam dois dias
+    final dia = _sessao.dia;
+    final ontem = paraIso(DateTime(dia.year, dia.month, dia.day - 1));
     final corDoValor = switch (_tipo) {
       _Tipo.despesa => aparencia.saida,
       _Tipo.receita => aparencia.entrada,
