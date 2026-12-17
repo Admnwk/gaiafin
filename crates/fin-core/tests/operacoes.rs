@@ -451,7 +451,11 @@ fn operacao_com_o_relogio_no_futuro_e_recusada_e_nao_prende_o_relogio_daqui() {
     let antes = relogio_de_teste();
     let outra = conta(banco, casa.id, "Reserva");
     assert!(outra.criado_em.ms() >= antes);
-    assert!(outra.criado_em.ms() < antes + 60_000, "{:?}", outra.criado_em);
+    assert!(
+        outra.criado_em.ms() < antes + 60_000,
+        "{:?}",
+        outra.criado_em
+    );
 
     // dentro da folga (fuso, relogio desacertado) entra
     let uma_hora = Relogio::novo(relogio_de_teste() + 60 * 60 * 1000, 0);
