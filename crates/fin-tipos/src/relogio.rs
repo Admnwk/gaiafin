@@ -29,6 +29,10 @@ impl Instante {
 ///
 /// Ele nunca anda para tras nem repete: se o relogio do aparelho atrasar ou parar, [`Relogio::proximo`] segue
 /// contando a partir do ultimo valor usado. Assim a ordem das operacoes nao depende de o aparelho estar certo.
+///
+/// O contador que [`Relogio::proximo`] usa vai so' ate' [`Relogio::CONTADOR_MAXIMO`]: o identificador de um
+/// registro leva o contador em 12 bits, e passar dele embaralharia a ordem dos identificadores do mesmo
+/// milissegundo. Um valor guardado com o contador maior (de antes dessa regra) continua valendo.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize,
 )]
@@ -41,6 +45,9 @@ impl Relogio {
 
     /// O maior milissegundo que cabe: 47 bits, para o numero inteiro seguir positivo.
     pub const MS_MAXIMO: i64 = (1 << 47) - 1;
+
+    /// O maior contador que [`Relogio::proximo`] usa: os 12 bits que cabem no identificador de um registro.
+    pub const CONTADOR_MAXIMO: u16 = (1 << 12) - 1;
 
     /// O relogio no milissegundo e no contador informados. Milissegundo negativo vira zero e o que passar de
     /// [`Relogio::MS_MAXIMO`] fica nele.
@@ -81,12 +88,22 @@ impl Relogio {
     }
 
     /// O valor seguinte, sempre maior que este: o relogio do aparelho com o contador em zero, se ele estiver
-    /// adiante; senao, este valor mais um (o contador cheio passa para o milissegundo seguinte).
+    /// adiante; senao, este valor mais um. Passado de [`Relogio::CONTADOR_MAXIMO`], vai para o milissegundo
+    /// seguinte com o contador em zero.
     #[must_use]
     pub fn proximo(self, agora_ms: i64) -> Self {
         let agora = Self::novo(agora_ms, 0);
         if agora.0 > self.0 {
-            agora
+            return agora;
+        }
+        let seguinte = if self.contador() >= Self::CONTADOR_MAXIMO {
+            Self::novo(self.milissegundos().saturating_add(1), 0)
+        } else {
+            Self(self.0.saturating_add(1))
+        };
+        // no fim do numero o milissegundo seguinte nao cabe: segue contando ate' o fim, sem andar para tras
+        if seguinte.0 > self.0 {
+            seguinte
         } else {
             Self(self.0.saturating_add(1))
         }

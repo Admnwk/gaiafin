@@ -60,9 +60,23 @@ fn o_proximo_conta_quando_o_relogio_do_aparelho_parou_ou_atrasou() {
     // o mesmo milissegundo com o contador em zero nao e' "adiante"
     assert_eq!(Relogio::novo(1000, 0).proximo(1000), Relogio::novo(1000, 1));
     assert_eq!(Relogio::default().proximo(0), Relogio::novo(0, 1));
-    // o contador cheio passa para o milissegundo seguinte
+    // o contador cheio passa para o milissegundo seguinte: cheio sao os 12 bits do identificador
+    assert_eq!(Relogio::CONTADOR_MAXIMO, 4095);
+    assert_eq!(
+        Relogio::novo(1000, 4094).proximo(1000),
+        Relogio::novo(1000, 4095)
+    );
+    assert_eq!(
+        Relogio::novo(1000, 4095).proximo(1000),
+        Relogio::novo(1001, 0)
+    );
+    // guardado antes da regra, com o contador acima dos 12 bits: tambem passa para o milissegundo seguinte
     assert_eq!(
         Relogio::novo(1000, 65_535).proximo(1000),
+        Relogio::novo(1001, 0)
+    );
+    assert_eq!(
+        Relogio::novo(1000, 5000).proximo(1000),
         Relogio::novo(1001, 0)
     );
 }
@@ -81,15 +95,16 @@ fn nunca_repete_nem_anda_para_tras() {
         atual = seguinte;
     }
     assert_eq!(atual, Relogio::novo(11, 0));
-    // setenta mil operacoes no mesmo milissegundo: o contador de 16 bits da' a volta e a ordem se mantem
+    // dez mil operacoes no mesmo milissegundo: o contador de 12 bits da' a volta e a ordem se mantem
     let mut atual = Relogio::novo(7, 0);
-    for _ in 0..70_000 {
+    for _ in 0..10_000 {
         let seguinte = atual.proximo(7);
         assert!(seguinte > atual);
+        assert!(seguinte.contador() <= Relogio::CONTADOR_MAXIMO);
         atual = seguinte;
     }
-    // 70000 - 65536 = 4464 no milissegundo seguinte
-    assert_eq!(atual, Relogio::novo(8, 4464));
+    // 10000 = 2 x 4096 + 1808
+    assert_eq!(atual, Relogio::novo(9, 1808));
 }
 
 #[test]
@@ -97,6 +112,9 @@ fn no_fim_do_numero_fica_parado_sem_quebrar() {
     let fim = Relogio::de_inteiro(i64::MAX);
     assert_eq!(fim.proximo(0), fim);
     assert_eq!(fim.proximo(i64::MAX), fim);
+    // no ultimo milissegundo com o contador cheio: segue contando, nunca volta
+    let ultimo = Relogio::novo(Relogio::MS_MAXIMO, Relogio::CONTADOR_MAXIMO);
+    assert!(ultimo.proximo(i64::MAX) > ultimo);
 }
 
 #[test]

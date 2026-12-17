@@ -55,6 +55,10 @@ pub enum Erro {
     /// A operacao recebida nao e' a seguinte do aparelho de origem, ou ha' outra mais nova do mesmo registro.
     #[error("operacao recebida fora de ordem")]
     ForaDeOrdem,
+    /// A operacao recebida vem de um relogio mais de um dia adiante deste aparelho: aceita, ela prenderia o
+    /// relogio das operacoes daqui no futuro.
+    #[error("operacao recebida com o relogio adiante")]
+    RelogioAdiante,
     /// O PIN ou a senha nao abre a guarda da chave.
     #[error("o segredo nao abre a guarda da chave")]
     SegredoErrado,
@@ -110,6 +114,7 @@ impl Erro {
             Self::CategoriaNatureza => "categoria.natureza",
             Self::OperacaoIlegivel => "operacao.ilegivel",
             Self::ForaDeOrdem => "operacao.fora_de_ordem",
+            Self::RelogioAdiante => "operacao.relogio_adiante",
             Self::SegredoErrado => "guarda.segredo_errado",
             Self::FraseErrada => "guarda.frase_errada",
             Self::Aguarde(_) => "guarda.aguarde",

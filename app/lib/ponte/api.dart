@@ -11,7 +11,7 @@ import 'frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `abrir_sessao`, `agora_ms`, `com_banco`, `da_ponte`, `data_de`, `data_opcional`, `guarda_da`, `id_de`, `id_opcional`, `mudou`, `sessao`, `trocar_sessao`
+// These functions are ignored because they are not marked as `pub`: `abrir_sessao`, `com_banco`, `da_ponte`, `data_de`, `data_opcional`, `encerrar`, `fechar_sessao`, `guarda_da`, `id_de`, `id_opcional`, `mudou`, `sessao`, `trocar_sessao`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Sessao`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 
@@ -1409,14 +1409,19 @@ class SituacaoDaGuarda {
   /// Quantos segundos faltam para a proxima tentativa ser aceita; zero se ja' pode.
   final int esperaS;
 
+  /// Quantos digitos tem o PIN (a guarda antiga, de antes do minimo de 8, tem 6); zero se for senha.
+  final int digitos;
+
   const SituacaoDaGuarda({
     required this.tipo,
     required this.erros,
     required this.esperaS,
+    required this.digitos,
   });
 
   @override
-  int get hashCode => tipo.hashCode ^ erros.hashCode ^ esperaS.hashCode;
+  int get hashCode =>
+      tipo.hashCode ^ erros.hashCode ^ esperaS.hashCode ^ digitos.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -1425,7 +1430,8 @@ class SituacaoDaGuarda {
           runtimeType == other.runtimeType &&
           tipo == other.tipo &&
           erros == other.erros &&
-          esperaS == other.esperaS;
+          esperaS == other.esperaS &&
+          digitos == other.digitos;
 }
 
 /// Uma conta fixa que o historico sugere.

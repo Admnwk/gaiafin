@@ -2231,12 +2231,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   SituacaoDaGuarda dco_decode_situacao_da_guarda(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 3)
-      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
     return SituacaoDaGuarda(
       tipo: dco_decode_tipo_de_segredo(arr[0]),
       erros: dco_decode_u_32(arr[1]),
       esperaS: dco_decode_u_32(arr[2]),
+      digitos: dco_decode_u_32(arr[3]),
     );
   }
 
@@ -3056,10 +3057,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_tipo = sse_decode_tipo_de_segredo(deserializer);
     var var_erros = sse_decode_u_32(deserializer);
     var var_esperaS = sse_decode_u_32(deserializer);
+    var var_digitos = sse_decode_u_32(deserializer);
     return SituacaoDaGuarda(
       tipo: var_tipo,
       erros: var_erros,
       esperaS: var_esperaS,
+      digitos: var_digitos,
     );
   }
 
@@ -3765,6 +3768,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_tipo_de_segredo(self.tipo, serializer);
     sse_encode_u_32(self.erros, serializer);
     sse_encode_u_32(self.esperaS, serializer);
+    sse_encode_u_32(self.digitos, serializer);
   }
 
   @protected

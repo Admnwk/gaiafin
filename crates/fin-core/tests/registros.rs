@@ -935,6 +935,7 @@ fn cada_erro_tem_o_seu_codigo() {
         (Erro::CategoriaNatureza, "categoria.natureza"),
         (Erro::OperacaoIlegivel, "operacao.ilegivel"),
         (Erro::ForaDeOrdem, "operacao.fora_de_ordem"),
+        (Erro::RelogioAdiante, "operacao.relogio_adiante"),
         (Erro::Invalido(Invalido::Dinheiro), "valor.ilegivel"),
         (Erro::Invalido(Invalido::Estouro), "valor.estouro"),
         (Erro::Invalido(Invalido::Divisor), "valor.divisor"),

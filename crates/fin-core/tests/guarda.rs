@@ -7,15 +7,15 @@
 use fin_core::banco::{Banco, Chave};
 use fin_core::guarda::{
     completar, conferir_segredo, espera_s, Custo, Frase, Guarda, Situacao, Tipo, ERROS_SEM_ESPERA,
-    ESPERA_INICIAL_S, ESPERA_MAXIMA_S, PALAVRAS, PIN_MAXIMO, PIN_MINIMO, SENHA_MAXIMA,
+    ESPERA_INICIAL_S, ESPERA_MAXIMA_S, PALAVRAS, PIN_ANTIGO, PIN_MAXIMO, PIN_MINIMO, SENHA_MAXIMA,
     SENHA_MINIMA,
 };
 use fin_core::Erro;
 use std::path::PathBuf;
 use std::sync::{Arc, Barrier};
 
-const PIN: &str = "280417";
-const OUTRO_PIN: &str = "905162";
+const PIN: &str = "28041793";
+const OUTRO_PIN: &str = "90516284";
 const SENHA: &str = "cavalo azul 7";
 const AGORA: i64 = 1_800_000_000_000;
 /// A lista sem palavra nenhuma.
@@ -102,7 +102,8 @@ fn a_chave_da_guarda_abre_o_banco_e_volta_igual_pelo_segredo() {
         Situacao {
             tipo: Tipo::Pin,
             erros: 0,
-            espera_s: 0
+            espera_s: 0,
+            digitos: 8
         }
     );
     {
@@ -230,15 +231,15 @@ fn a_guarda_nasce_no_custo_padrao_e_o_arquivo_nao_traz_segredo_nem_chave() {
 fn pin_e_senha_tem_tamanho_e_o_pin_facil_e_recusado() {
     assert_eq!(
         (PIN_MINIMO, PIN_MAXIMO, SENHA_MINIMA, SENHA_MAXIMA),
-        (6, 12, 8, 128)
+        (8, 12, 8, 128)
     );
     for bom in [
-        "280417",
-        "135790",
-        "112233",
-        "123457",
-        "654320",
-        "000001",
+        "28041793",
+        "13579024",
+        "11223344",
+        "12345679",
+        "87654320",
+        "00000001",
         "280417280417",
     ] {
         assert_eq!(conferir_segredo(bom, Tipo::Pin), Ok(()), "{bom}");
@@ -246,17 +247,19 @@ fn pin_e_senha_tem_tamanho_e_o_pin_facil_e_recusado() {
     for ruim in [
         "",
         "28041",
+        "280417",
+        "2804179",
         "2804172804172",
-        "000000",
+        "00000000",
         "777777777",
-        "123456",
-        "012345",
-        "456789",
-        "987654",
-        "543210",
-        "28a417",
-        "2804 7",
-        "２８０４１７",
+        "12345678",
+        "01234567",
+        "23456789",
+        "98765432",
+        "76543210",
+        "28a41793",
+        "2804 793",
+        "２８０４１７９３",
     ] {
         assert_eq!(
             conferir_segredo(ruim, Tipo::Pin),
@@ -291,7 +294,7 @@ fn pin_e_senha_tem_tamanho_e_o_pin_facil_e_recusado() {
 fn segredo_fraco_nao_cria_a_guarda() {
     let b = bancada();
     assert_eq!(
-        b.guarda().criar("123456", Tipo::Pin).map(|_| ()),
+        b.guarda().criar("12345678", Tipo::Pin).map(|_| ()),
         Err(Erro::SegredoFraco)
     );
     assert_eq!(
@@ -375,7 +378,8 @@ fn segredo_errado_conta_e_depois_do_quinto_a_tentativa_espera() {
             Situacao {
                 tipo: Tipo::Pin,
                 erros,
-                espera_s: 0
+                espera_s: 0,
+                digitos: 8
             }
         );
     }
@@ -385,7 +389,8 @@ fn segredo_errado_conta_e_depois_do_quinto_a_tentativa_espera() {
         Situacao {
             tipo: Tipo::Pin,
             erros: 5,
-            espera_s: 30
+            espera_s: 30,
+            digitos: 8
         }
     );
     let json = b.json();
@@ -413,7 +418,8 @@ fn segredo_errado_conta_e_depois_do_quinto_a_tentativa_espera() {
         Situacao {
             tipo: Tipo::Pin,
             erros: 6,
-            espera_s: 60
+            espera_s: 60,
+            digitos: 8
         }
     );
     assert_eq!(
@@ -431,7 +437,8 @@ fn segredo_errado_conta_e_depois_do_quinto_a_tentativa_espera() {
         Situacao {
             tipo: Tipo::Pin,
             erros: 0,
-            espera_s: 0
+            espera_s: 0,
+            digitos: 8
         }
     );
     assert_eq!(b.json()["ultimo_erro_ms"], 0);
@@ -502,7 +509,8 @@ fn trocar_o_segredo_mantem_a_chave_e_aposenta_o_antigo() {
         Situacao {
             tipo: Tipo::Senha,
             erros: 0,
-            espera_s: 0
+            espera_s: 0,
+            digitos: 0
         }
     );
     assert_eq!(
@@ -554,7 +562,8 @@ fn a_frase_abre_grava_o_segredo_novo_e_zera_os_erros() {
         Situacao {
             tipo: Tipo::Senha,
             erros: 0,
-            espera_s: 0
+            espera_s: 0,
+            digitos: 0
         }
     );
     assert_eq!(b.json()["ultimo_erro_ms"], 0);
@@ -619,7 +628,7 @@ fn frase_que_nao_e_a_frase_e_recusada() {
     // segredo novo fraco e' recusado antes de a frase ser conferida
     assert_eq!(
         b.guarda()
-            .recuperar(frase.texto(), "123456", Tipo::Pin)
+            .recuperar(frase.texto(), "12345678", Tipo::Pin)
             .map(|c| *c.expor()),
         Err(Erro::SegredoFraco)
     );
@@ -1045,4 +1054,35 @@ fn a_frase_nova_vale_mesmo_com_tentativas_ao_mesmo_tempo() {
             Ok(*chave.expor())
         );
     }
+}
+
+// ---------------------------------------------------------------- tamanho do PIN
+
+#[test]
+fn a_situacao_diz_os_digitos_do_pin_e_a_guarda_antiga_e_de_seis() {
+    let (b, chave, _frase) = criada();
+    assert_eq!(situacao(&b, AGORA).digitos, 8);
+    assert_eq!(b.json()["digitos"], 8);
+
+    // guarda de antes do campo: o aplicativo so' criava PIN de 6, e ele continua abrindo
+    let mut json = b.json();
+    json.as_object_mut().expect("objeto").remove("digitos");
+    b.gravar_json(&json);
+    assert_eq!(PIN_ANTIGO, 6);
+    assert_eq!(situacao(&b, AGORA).digitos, PIN_ANTIGO);
+    assert_eq!(
+        b.guarda().abrir(PIN, AGORA).map(|c| *c.expor()),
+        Ok(*chave.expor())
+    );
+
+    // trocar para senha: zero digitos e o campo sai do arquivo; voltar para um PIN de 10 anota 10
+    b.guarda()
+        .trocar_segredo(PIN, SENHA, Tipo::Senha, AGORA)
+        .expect("trocar");
+    assert_eq!(situacao(&b, AGORA).digitos, 0);
+    assert!(b.json().get("digitos").is_none());
+    b.guarda()
+        .trocar_segredo(SENHA, "2804179351", Tipo::Pin, AGORA)
+        .expect("trocar");
+    assert_eq!(situacao(&b, AGORA).digitos, 10);
 }

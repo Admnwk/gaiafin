@@ -2222,10 +2222,12 @@ impl SseDecode for crate::api::SituacaoDaGuarda {
         let mut var_tipo = <crate::api::TipoDeSegredo>::sse_decode(deserializer);
         let mut var_erros = <u32>::sse_decode(deserializer);
         let mut var_esperaS = <u32>::sse_decode(deserializer);
+        let mut var_digitos = <u32>::sse_decode(deserializer);
         return crate::api::SituacaoDaGuarda {
             tipo: var_tipo,
             erros: var_erros,
             espera_s: var_esperaS,
+            digitos: var_digitos,
         };
     }
 }
@@ -2957,6 +2959,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::SituacaoDaGuarda {
             self.tipo.into_into_dart().into_dart(),
             self.erros.into_into_dart().into_dart(),
             self.espera_s.into_into_dart().into_dart(),
+            self.digitos.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -3620,6 +3623,7 @@ impl SseEncode for crate::api::SituacaoDaGuarda {
         <crate::api::TipoDeSegredo>::sse_encode(self.tipo, serializer);
         <u32>::sse_encode(self.erros, serializer);
         <u32>::sse_encode(self.espera_s, serializer);
+        <u32>::sse_encode(self.digitos, serializer);
     }
 }
 

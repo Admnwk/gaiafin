@@ -41,8 +41,12 @@ const VERSAO: u32 = 1;
 /// Quantas palavras tem a frase de recuperacao: 256 bits sorteados mais 8 de soma de verificacao.
 pub const PALAVRAS: usize = 24;
 
-/// O menor PIN aceito, em digitos.
-pub const PIN_MINIMO: usize = 6;
+/// O menor PIN aceito ao criar ou trocar, em digitos. Com os dois arquivos copiados do aparelho a espera nao vale
+/// (ela e' do programa, nao do arquivo): 8 digitos sao cem milhoes de tentativas sob o Argon2id, 6 seriam um milhao.
+pub const PIN_MINIMO: usize = 8;
+/// Os digitos do PIN das guardas criadas antes de o arquivo anotar o tamanho dele: o aplicativo so' criava PIN
+/// de 6. Esse PIN continua abrindo; o minimo vale so' para o segredo novo.
+pub const PIN_ANTIGO: u32 = 6;
 /// O maior PIN aceito, em digitos.
 pub const PIN_MAXIMO: usize = 12;
 /// A menor senha aceita, em caracteres.
@@ -148,6 +152,8 @@ pub struct Situacao {
     pub erros: u32,
     /// Quantos segundos faltam para a proxima tentativa ser aceita; zero se ja' pode.
     pub espera_s: u32,
+    /// Quantos digitos tem o PIN, para a tela saber quando ele acabou; zero se o segredo for senha.
+    pub digitos: u32,
 }
 
 /// O lugar de um embrulho no arquivo. Entra nos dados associados da cifra.
@@ -174,6 +180,18 @@ struct Arquivo {
     frase: Embrulho,
     erros: u32,
     ultimo_erro_ms: i64,
+    /// Quantos digitos tem o PIN; nada se for senha ou se a guarda for de antes deste campo (PIN de
+    /// [`PIN_ANTIGO`]). Nao diz nada que a tela do aplicativo ja' nao diga.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    digitos: Option<u32>,
+}
+
+/// Os digitos do segredo, se ele for PIN.
+fn digitos_do(segredo: &str, tipo: Tipo) -> Option<u32> {
+    match tipo {
+        Tipo::Pin => u32::try_from(segredo.len()).ok(),
+        Tipo::Senha => None,
+    }
 }
 
 /// A chave do banco embrulhada por um segredo: o custo e o sal da derivacao, e a chave cifrada.
@@ -239,6 +257,10 @@ impl Guarda {
             tipo: arquivo.tipo,
             erros: arquivo.erros,
             espera_s: espera_s(arquivo.erros, arquivo.ultimo_erro_ms, agora_ms),
+            digitos: match arquivo.tipo {
+                Tipo::Pin => arquivo.digitos.unwrap_or(PIN_ANTIGO),
+                Tipo::Senha => 0,
+            },
         }))
     }
 
@@ -265,6 +287,7 @@ impl Guarda {
             frase: self.embrulhar(&chave, semente.as_slice(), Lugar::Frase)?,
             erros: 0,
             ultimo_erro_ms: 0,
+            digitos: digitos_do(segredo, tipo),
         };
         self.gravar(&arquivo)?;
         Ok((chave, frase))
@@ -299,6 +322,7 @@ impl Guarda {
         let chave = self.abrir_lido(&mut arquivo, atual, agora_ms)?;
         arquivo.segredo = self.embrulhar(&chave, novo.as_bytes(), Lugar::Segredo)?;
         arquivo.tipo = tipo;
+        arquivo.digitos = digitos_do(novo, tipo);
         self.gravar(&arquivo)
     }
 
@@ -331,6 +355,7 @@ impl Guarda {
             .ok_or(Erro::FraseErrada)?;
         arquivo.segredo = self.embrulhar(&chave, novo.as_bytes(), Lugar::Segredo)?;
         arquivo.tipo = tipo;
+        arquivo.digitos = digitos_do(novo, tipo);
         arquivo.erros = 0;
         arquivo.ultimo_erro_ms = 0;
         self.gravar(&arquivo)?;
