@@ -1,0 +1,98 @@
+{
+  "molde": {
+    "separador": ";",
+    "decimal": "virgula",
+    "data": "dia_mes_ano",
+    "cabecalho": 2,
+    "coluna_data": 0,
+    "colunas_descricao": [
+      1
+    ],
+    "valor": {
+      "uma": 3
+    },
+    "coluna_numero": 2,
+    "coluna_fitid": null,
+    "inverter": false
+  },
+  "campos": [
+    "Data",
+    "Lançamento",
+    "Documento",
+    "Valor (R$)",
+    "Saldo (R$)"
+  ],
+  "leitura": {
+    "contas": [
+      {
+        "banco": null,
+        "conta": null,
+        "tipo": "desconhecida",
+        "saldo": null,
+        "linhas": [
+          {
+            "data": "2026-12-02",
+            "valor": -123456,
+            "descricao": "COMPRA CARTAO DEBITO MERCADO",
+            "fitid": null,
+            "numero": "000201"
+          },
+          {
+            "data": "2026-12-03",
+            "valor": -45000,
+            "descricao": "PAG BOLETO; CONDOMINIO",
+            "fitid": null,
+            "numero": "000202"
+          },
+          {
+            "data": "2026-12-05",
+            "valor": 200000,
+            "descricao": "PIX RECEBIDO JOAO",
+            "fitid": null,
+            "numero": "000203"
+          },
+          {
+            "data": "2026-12-06",
+            "valor": -2990,
+            "descricao": "TARIFA PACOTE",
+            "fitid": null,
+            "numero": "000204"
+          },
+          {
+            "data": "2026-12-07",
+            "valor": -15000,
+            "descricao": "TRANSFERENCIA ENVIADA",
+            "fitid": null,
+            "numero": "000205"
+          },
+          {
+            "data": "2026-12-08",
+            "valor": 2000,
+            "descricao": "ESTORNO COMPRA",
+            "fitid": null,
+            "numero": "000206"
+          }
+        ]
+      }
+    ],
+    "nao_lidas": [
+      {
+        "onde": 4,
+        "motivo": "saldo"
+      },
+      {
+        "onde": 11,
+        "motivo": "valor"
+      },
+      {
+        "onde": 12,
+        "motivo": "saldo"
+      },
+      {
+        "onde": 13,
+        "motivo": "data"
+      }
+    ],
+    "avisos": []
+  }
+}

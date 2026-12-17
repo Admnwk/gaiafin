@@ -1,0 +1,530 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! O molde da planilha (onde esta' cada coisa) e o palpite do molde a partir do proprio arquivo.
+
+use crate::csv::{registros, Registro};
+use crate::leitura::ErroDeLeitura;
+use crate::texto::decodificar;
+use crate::valor::de_planilha;
+use crate::ARQUIVO_MAXIMO;
+use fin_tipos::texto::dobrar;
+use fin_tipos::Data;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+
+/// O separador dos centavos.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Decimal {
+    /// `1.234,56`.
+    Virgula,
+    /// `1,234.56`.
+    Ponto,
+}
+
+/// A ordem da data. O separador (`/`, `-` ou `.`) e a hora depois da data nao importam.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FormatoDeData {
+    /// `31/12/2026` ou `31/12/26` (ano de dois digitos = 2000 em diante).
+    DiaMesAno,
+    /// `2026-12-31`.
+    AnoMesDia,
+}
+
+/// Onde esta' o valor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ColunaDeValor {
+    /// Uma coluna com o sinal (negativo = saida).
+    Uma(u32),
+    /// Uma coluna para saida e outra para entrada; so' uma das duas vem preenchida em cada linha.
+    DebitoCredito {
+        /// A coluna das saidas.
+        debito: u32,
+        /// A coluna das entradas.
+        credito: u32,
+    },
+}
+
+/// Onde esta' cada coisa na planilha. As colunas contam a partir de 0.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Molde {
+    /// O separador dos campos.
+    pub separador: char,
+    /// O separador dos centavos.
+    pub decimal: Decimal,
+    /// A ordem da data.
+    pub data: FormatoDeData,
+    /// A linha do cabecalho (a partir de 0); as linhas ate' ela sao puladas. `None` = sem cabecalho.
+    pub cabecalho: Option<u32>,
+    /// A coluna da data.
+    pub coluna_data: u32,
+    /// As colunas que formam a descricao, juntas com ` - ` (as vazias ficam de fora).
+    pub colunas_descricao: Vec<u32>,
+    /// Onde esta' o valor.
+    pub valor: ColunaDeValor,
+    /// A coluna do numero do documento, se houver.
+    pub coluna_numero: Option<u32>,
+    /// A coluna que identifica a linha no banco, se houver. Nunca e' adivinhada: numero de documento se repete.
+    pub coluna_fitid: Option<u32>,
+    /// O arquivo escreve a saida como positiva (fatura de cartao): troca o sinal de todo valor.
+    pub inverter: bool,
+}
+
+/// A coluna como indice (`u32` sempre cabe no `usize` das plataformas do aplicativo).
+pub(crate) fn indice(coluna: u32) -> usize {
+    usize::try_from(coluna).unwrap_or(usize::MAX)
+}
+
+impl Molde {
+    /// Confere o molde e devolve a maior coluna que ele usa.
+    pub(crate) fn conferir(&self) -> Result<usize, ErroDeLeitura> {
+        if matches!(self.separador, '"' | '\r' | '\n') || self.colunas_descricao.is_empty() {
+            return Err(ErroDeLeitura::MoldeInvalido);
+        }
+        let mut usadas = vec![self.coluna_data];
+        usadas.extend(&self.colunas_descricao);
+        match self.valor {
+            ColunaDeValor::Uma(c) => usadas.push(c),
+            ColunaDeValor::DebitoCredito { debito, credito } => usadas.extend([debito, credito]),
+        }
+        usadas.extend(self.coluna_numero);
+        usadas.extend(self.coluna_fitid);
+        let distintas: BTreeSet<u32> = usadas.iter().copied().collect();
+        if distintas.len() != usadas.len() {
+            return Err(ErroDeLeitura::MoldeInvalido);
+        }
+        Ok(distintas.last().map_or(0, |&c| indice(c)))
+    }
+}
+
+/// A data da celula no formato do molde.
+pub(crate) fn ler_data(celula: &str, formato: FormatoDeData) -> Option<Data> {
+    let texto = celula
+        .split(|c: char| c.is_whitespace() || c == 'T')
+        .find(|t| !t.is_empty())?;
+    let partes: Vec<&str> = texto.split(['/', '-', '.']).collect();
+    let &[a, b, c] = partes.as_slice() else {
+        return None;
+    };
+    let numero = |t: &str, tamanhos: &[usize]| -> Option<u16> {
+        (tamanhos.contains(&t.len()) && t.bytes().all(|b| b.is_ascii_digit()))
+            .then(|| t.parse().ok())
+            .flatten()
+    };
+    let (ano, mes, dia) = match formato {
+        FormatoDeData::DiaMesAno => {
+            let ano = numero(c, &[2, 4])?;
+            let ano = if c.len() == 2 { 2000 + ano } else { ano };
+            (ano, numero(b, &[1, 2])?, numero(a, &[1, 2])?)
+        }
+        FormatoDeData::AnoMesDia => (numero(a, &[4])?, numero(b, &[1, 2])?, numero(c, &[1, 2])?),
+    };
+    Data::nova(ano, u8::try_from(mes).ok()?, u8::try_from(dia).ok()?).ok()
+}
+
+/// O palpite do molde, para quem usa conferir antes da primeira leitura.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Sugestao {
+    /// O molde provavel.
+    pub molde: Molde,
+    /// Os nomes das colunas (o cabecalho; sem cabecalho, `Coluna 1`, `Coluna 2`...).
+    pub campos: Vec<String>,
+    /// As primeiras linhas de dados, campo a campo, para mostrar ao lado do mapeamento.
+    pub amostra: Vec<Vec<String>>,
+}
+
+/// A assinatura do cabecalho: os nomes das colunas dobrados, separados por `|`. Duas planilhas com a mesma
+/// assinatura usam o mesmo molde.
+#[must_use]
+pub fn assinatura(campos: &[String]) -> String {
+    campos
+        .iter()
+        .map(|c| dobrar(c.trim()))
+        .collect::<Vec<_>>()
+        .join("|")
+}
+
+const SEPARADORES: [char; 4] = [';', ',', '\t', '|'];
+const REGISTROS_OLHADOS: usize = 50;
+const AMOSTRA: usize = 5;
+
+/// O molde provavel da planilha: separador, cabecalho, coluna da data e o formato dela, separador decimal,
+/// valor (uma coluna ou debito e credito), descricao e numero do documento. `None` quando o arquivo nao parece
+/// uma planilha de extrato (menos de duas colunas, nenhuma data ou nenhum valor).
+#[must_use]
+pub fn adivinhar_molde(bytes: &[u8]) -> Option<Sugestao> {
+    if bytes.len() > ARQUIVO_MAXIMO {
+        return None;
+    }
+    let texto = decodificar(bytes);
+    let (separador, colunas) = separador(&texto)?;
+    let cheios: Vec<Registro> = registros(&texto, separador)
+        .into_iter()
+        .filter(|r| !r.vazio())
+        .take(REGISTROS_OLHADOS)
+        .filter(|r| r.campos.len() == colunas)
+        .collect();
+    let primeiro = cheios.first()?;
+    let tem_cabecalho = !primeiro.campos.iter().any(|c| alguma_data(c));
+    let (cabecalho, dados) = if tem_cabecalho {
+        (Some(primeiro), &cheios[1..])
+    } else {
+        (None, &cheios[..])
+    };
+    let nomes: Vec<String> = match cabecalho {
+        Some(r) => r.campos.iter().map(|c| dobrar(c.trim())).collect(),
+        None => vec![String::new(); colunas],
+    };
+    let (coluna_data, data) = coluna_de_data(dados, colunas)?;
+    let livres: Vec<usize> = (0..colunas)
+        .filter(|&c| c != coluna_data && !nomes[c].contains("saldo"))
+        .collect();
+    let decimal = decimal(dados, &livres);
+    let valor = coluna_de_valor(dados, &nomes, &livres, decimal)?;
+    let mut usadas: Vec<usize> = match valor {
+        ColunaDeValor::Uma(c) => vec![indice(c)],
+        ColunaDeValor::DebitoCredito { debito, credito } => vec![indice(debito), indice(credito)],
+    };
+    let coluna_numero = livres
+        .iter()
+        .copied()
+        .find(|&c| !usadas.contains(&c) && e_numero(&nomes[c]));
+    usadas.extend(coluna_numero);
+    let descricao = coluna_de_descricao(dados, &nomes, &livres, &usadas, decimal)?;
+    let numero = |c: usize| u32::try_from(c).ok();
+    let molde = Molde {
+        separador,
+        decimal,
+        data,
+        cabecalho: cabecalho.and_then(|r| r.linha.checked_sub(1)),
+        coluna_data: numero(coluna_data)?,
+        colunas_descricao: vec![numero(descricao)?],
+        valor,
+        coluna_numero: coluna_numero.and_then(numero),
+        coluna_fitid: None,
+        inverter: false,
+    };
+    let campos = match cabecalho {
+        Some(r) => r.campos.iter().map(|c| c.trim().to_string()).collect(),
+        None => (1..=colunas).map(|i| format!("Coluna {i}")).collect(),
+    };
+    let amostra = dados
+        .iter()
+        .take(AMOSTRA)
+        .map(|r| r.campos.clone())
+        .collect();
+    Some(Sugestao {
+        molde,
+        campos,
+        amostra,
+    })
+}
+
+/// O separador cujo numero de campos (2 ou mais) mais se repete nos primeiros registros, e esse numero.
+fn separador(texto: &str) -> Option<(char, usize)> {
+    let mut melhor: Option<(usize, char, usize)> = None;
+    for sep in SEPARADORES {
+        let mut contagem: Vec<(usize, usize)> = Vec::new();
+        for registro in registros(texto, sep)
+            .iter()
+            .filter(|r| !r.vazio())
+            .take(REGISTROS_OLHADOS)
+        {
+            let n = registro.campos.len();
+            if n < 2 {
+                continue;
+            }
+            match contagem.iter_mut().find(|(campos, _)| *campos == n) {
+                Some((_, vezes)) => *vezes += 1,
+                None => contagem.push((n, 1)),
+            }
+        }
+        let Some(&(campos, vezes)) = contagem
+            .iter()
+            .max_by_key(|&&(campos, vezes)| (vezes, campos))
+        else {
+            continue;
+        };
+        // empate na repeticao: o que separa mais campos (`|` antes da `,` decimal que ele contem)
+        if melhor.is_none_or(|(v, _, c)| (vezes, campos) > (v, c)) {
+            melhor = Some((vezes, sep, campos));
+        }
+    }
+    melhor.map(|(_, sep, campos)| (sep, campos))
+}
+
+fn alguma_data(celula: &str) -> bool {
+    [FormatoDeData::DiaMesAno, FormatoDeData::AnoMesDia]
+        .into_iter()
+        .any(|f| ler_data(celula, f).is_some())
+}
+
+/// A coluna e o formato com mais datas lidas (empate: a coluna da esquerda, dia/mes/ano antes).
+fn coluna_de_data(dados: &[Registro], colunas: usize) -> Option<(usize, FormatoDeData)> {
+    let mut melhor: Option<(usize, usize, FormatoDeData)> = None;
+    for coluna in 0..colunas {
+        for formato in [FormatoDeData::DiaMesAno, FormatoDeData::AnoMesDia] {
+            let lidas = dados
+                .iter()
+                .filter(|r| ler_data(&r.campos[coluna], formato).is_some())
+                .count();
+            if lidas > 0 && melhor.is_none_or(|(l, _, _)| lidas > l) {
+                melhor = Some((lidas, coluna, formato));
+            }
+        }
+    }
+    melhor.map(|(_, coluna, formato)| (coluna, formato))
+}
+
+/// O valor sem o que vem em volta do numero (sinal, `R$`, `D`/`C`, parenteses, espacos).
+fn so_o_numero(celula: &str) -> &str {
+    celula.trim_matches(|c: char| !c.is_ascii_digit())
+}
+
+/// Virgula ou ponto: o que mais aparece separando 1 ou 2 digitos no fim do numero (empate: virgula).
+fn decimal(dados: &[Registro], livres: &[usize]) -> Decimal {
+    let (mut virgula, mut ponto) = (0usize, 0usize);
+    for registro in dados {
+        for &c in livres {
+            let numero = so_o_numero(&registro.campos[c]);
+            let Some(pos) = numero.rfind([',', '.']) else {
+                continue;
+            };
+            let depois = &numero[pos + 1..];
+            if !(1..=2).contains(&depois.len()) || !depois.bytes().all(|b| b.is_ascii_digit()) {
+                continue;
+            }
+            if numero[pos..].starts_with(',') {
+                virgula += 1;
+            } else {
+                ponto += 1;
+            }
+        }
+    }
+    if ponto > virgula {
+        Decimal::Ponto
+    } else {
+        Decimal::Virgula
+    }
+}
+
+fn contem(nome: &str, palavras: &[&str]) -> bool {
+    palavras.iter().any(|p| nome.contains(p))
+}
+
+fn e_numero(nome: &str) -> bool {
+    contem(nome, &["document", "numero"])
+        || nome
+            .split(|c: char| !c.is_alphanumeric())
+            .any(|p| p == "doc")
+}
+
+/// A coluna do valor: pelo nome (debito e credito, ou valor); sem nome que diga, a primeira coluna livre em
+/// que a maioria das celulas preenchidas e' valor e alguma tem centavos.
+fn coluna_de_valor(
+    dados: &[Registro],
+    nomes: &[String],
+    livres: &[usize],
+    decimal: Decimal,
+) -> Option<ColunaDeValor> {
+    let numero = |c: usize| u32::try_from(c).ok();
+    let achar = |palavras: &[&str]| {
+        livres
+            .iter()
+            .copied()
+            .find(|&c| contem(&nomes[c], palavras))
+    };
+    if let (Some(debito), Some(credito)) =
+        (achar(&["debito", "saida"]), achar(&["credito", "entrada"]))
+    {
+        return Some(ColunaDeValor::DebitoCredito {
+            debito: numero(debito)?,
+            credito: numero(credito)?,
+        });
+    }
+    if let Some(c) = achar(&["valor", "quantia", "montante", "importancia"]) {
+        return Some(ColunaDeValor::Uma(numero(c)?));
+    }
+    let separador = match decimal {
+        Decimal::Virgula => ',',
+        Decimal::Ponto => '.',
+    };
+    livres
+        .iter()
+        .copied()
+        .find(|&c| {
+            let cheias: Vec<&str> = dados
+                .iter()
+                .map(|r| r.campos[c].trim())
+                .filter(|t| !t.is_empty())
+                .collect();
+            let valores = cheias
+                .iter()
+                .filter(|t| de_planilha(t, decimal).is_some())
+                .count();
+            valores * 2 > cheias.len() && cheias.iter().any(|t| t.contains(separador))
+        })
+        .and_then(numero)
+        .map(ColunaDeValor::Uma)
+}
+
+/// A coluna da descricao: pelo nome; sem nome que diga, a coluna livre com o texto mais longo em media.
+fn coluna_de_descricao(
+    dados: &[Registro],
+    nomes: &[String],
+    livres: &[usize],
+    usadas: &[usize],
+    decimal: Decimal,
+) -> Option<usize> {
+    let candidatas: Vec<usize> = livres
+        .iter()
+        .copied()
+        .filter(|c| !usadas.contains(c))
+        .collect();
+    const NOMES: [&str; 6] = [
+        "descri",
+        "historico",
+        "lancamento",
+        "estabelecimento",
+        "memo",
+        "detalhe",
+    ];
+    if let Some(c) = candidatas
+        .iter()
+        .copied()
+        .find(|&c| contem(&nomes[c], &NOMES))
+    {
+        return Some(c);
+    }
+    let texto = |t: &str| !t.is_empty() && de_planilha(t, decimal).is_none() && !alguma_data(t);
+    candidatas
+        .into_iter()
+        .map(|c| {
+            let total: usize = dados
+                .iter()
+                .map(|r| r.campos[c].trim())
+                .filter(|t| texto(t))
+                .map(|t| t.chars().count())
+                .sum();
+            (total, c)
+        })
+        .filter(|&(total, _)| total > 0)
+        .max_by_key(|&(total, c)| (total, std::cmp::Reverse(c)))
+        .map(|(_, c)| c)
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    fn d(a: u16, m: u8, dia: u8) -> Option<Data> {
+        Data::nova(a, m, dia).ok()
+    }
+
+    #[test]
+    fn datas() {
+        let dma = FormatoDeData::DiaMesAno;
+        let amd = FormatoDeData::AnoMesDia;
+        assert_eq!(ler_data("01/12/2026", dma), d(2026, 12, 1));
+        assert_eq!(ler_data(" 1-2-26 10:31", dma), d(2026, 2, 1));
+        assert_eq!(ler_data("31.12.2026", dma), d(2026, 12, 31));
+        assert_eq!(ler_data("2026-12-31", amd), d(2026, 12, 31));
+        assert_eq!(ler_data("2026-12-31T10:00:00", amd), d(2026, 12, 31));
+        for ruim in [
+            "2026-12-31",
+            "31/12/226",
+            "31/12",
+            "31/12/2026/1",
+            "001/12/2026",
+            "30/02/2026",
+            "",
+            "a/b/c",
+        ] {
+            assert_eq!(ler_data(ruim, dma), None, "{ruim}");
+        }
+        for ruim in ["31/12/2026", "26-12-31", "2026-123-1", "2026-1-001"] {
+            assert_eq!(ler_data(ruim, amd), None, "{ruim}");
+        }
+    }
+
+    #[test]
+    fn assinatura_dobra() {
+        let campos = vec![" Data ".to_string(), "Descrição".to_string()];
+        assert_eq!(assinatura(&campos), "data|descricao");
+    }
+
+    #[test]
+    fn sem_cabecalho_e_sem_nome() {
+        let texto = "01/12/2026|PADARIA|12,50\n02/12/2026|MERCADO DO BAIRRO|-1.200,00\n";
+        let s = adivinhar_molde(texto.as_bytes()).expect("molde");
+        assert_eq!(s.molde.separador, '|');
+        assert_eq!(s.molde.cabecalho, None);
+        assert_eq!(s.molde.valor, ColunaDeValor::Uma(2));
+        assert_eq!(s.molde.colunas_descricao, vec![1]);
+        assert_eq!(s.campos, vec!["Coluna 1", "Coluna 2", "Coluna 3"]);
+        assert_eq!(s.amostra.len(), 2);
+    }
+
+    #[test]
+    fn tabulacao_e_ponto() {
+        let texto = "Quando\tO que\tQuanto\n2026-12-01\tCafe\t-4.50\n2026-12-02\tPao\t-1.25\n";
+        let s = adivinhar_molde(texto.as_bytes()).expect("molde");
+        assert_eq!(s.molde.separador, '\t');
+        assert_eq!(s.molde.decimal, Decimal::Ponto);
+        assert_eq!(s.molde.data, FormatoDeData::AnoMesDia);
+        assert_eq!(s.molde.cabecalho, Some(0));
+        assert_eq!(s.molde.valor, ColunaDeValor::Uma(2));
+        assert_eq!(s.molde.colunas_descricao, vec![1]);
+    }
+
+    #[test]
+    fn nao_e_planilha_de_extrato() {
+        assert_eq!(adivinhar_molde(b"uma coluna so\noutra linha\n"), None);
+        assert_eq!(adivinhar_molde(b"a;b\nc;d\n"), None);
+        assert_eq!(adivinhar_molde(b"Data;Nome\n01/12/2026;Ana\n"), None);
+        assert_eq!(adivinhar_molde(b""), None);
+        let grande = vec![b';'; ARQUIVO_MAXIMO + 1];
+        assert_eq!(adivinhar_molde(&grande), None);
+    }
+
+    #[test]
+    fn numero_do_documento() {
+        assert!(e_numero("documento"));
+        assert!(e_numero("n doc"));
+        assert!(e_numero("numero"));
+        assert!(!e_numero("docx"));
+        assert!(!e_numero("data"));
+    }
+
+    #[test]
+    fn conferir_devolve_a_maior_coluna() {
+        let molde = Molde {
+            separador: ';',
+            decimal: Decimal::Virgula,
+            data: FormatoDeData::DiaMesAno,
+            cabecalho: None,
+            coluna_data: 0,
+            colunas_descricao: vec![1],
+            valor: ColunaDeValor::DebitoCredito {
+                debito: 2,
+                credito: 7,
+            },
+            coluna_numero: Some(3),
+            coluna_fitid: None,
+            inverter: false,
+        };
+        assert_eq!(molde.conferir(), Ok(7));
+        let repetida = Molde {
+            valor: ColunaDeValor::DebitoCredito {
+                debito: 2,
+                credito: 2,
+            },
+            ..molde
+        };
+        assert_eq!(repetida.conferir(), Err(ErroDeLeitura::MoldeInvalido));
+    }
+}

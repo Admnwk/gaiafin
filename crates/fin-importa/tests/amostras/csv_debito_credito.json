@@ -1,0 +1,79 @@
+{
+  "molde": {
+    "separador": ",",
+    "decimal": "ponto",
+    "data": "ano_mes_dia",
+    "cabecalho": 0,
+    "coluna_data": 0,
+    "colunas_descricao": [
+      1
+    ],
+    "valor": {
+      "debito_credito": {
+        "debito": 2,
+        "credito": 3
+      }
+    },
+    "coluna_numero": null,
+    "coluna_fitid": null,
+    "inverter": false
+  },
+  "campos": [
+    "Data",
+    "Descrição",
+    "Débito",
+    "Crédito",
+    "Saldo"
+  ],
+  "leitura": {
+    "contas": [
+      {
+        "banco": null,
+        "conta": null,
+        "tipo": "desconhecida",
+        "saldo": null,
+        "linhas": [
+          {
+            "data": "2026-12-01",
+            "valor": -123456,
+            "descricao": "Supermercado Pão Doce",
+            "fitid": null,
+            "numero": null
+          },
+          {
+            "data": "2026-12-02",
+            "valor": 50000,
+            "descricao": "Depósito",
+            "fitid": null,
+            "numero": null
+          },
+          {
+            "data": "2026-12-03",
+            "valor": -3000,
+            "descricao": "Tarifa",
+            "fitid": null,
+            "numero": null
+          },
+          {
+            "data": "2026-12-06",
+            "valor": -450,
+            "descricao": "Café",
+            "fitid": null,
+            "numero": null
+          }
+        ]
+      }
+    ],
+    "nao_lidas": [
+      {
+        "onde": 5,
+        "motivo": "valor"
+      },
+      {
+        "onde": 6,
+        "motivo": "valor"
+      }
+    ],
+    "avisos": []
+  }
+}

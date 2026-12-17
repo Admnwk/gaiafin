@@ -1,0 +1,49 @@
+{
+  "contas": [
+    {
+      "banco": "0999",
+      "conta": "12345-6",
+      "tipo": "corrente",
+      "saldo": {
+        "valor": 429410,
+        "data": "2026-12-15"
+      },
+      "linhas": [
+        {
+          "data": "2026-12-01",
+          "valor": -2590,
+          "descricao": "PADARIA SÃO JOÃO",
+          "fitid": "A0001",
+          "numero": "000101"
+        },
+        {
+          "data": "2026-12-03",
+          "valor": -12000,
+          "descricao": "FARMÁCIA SAÚDE & CIA",
+          "fitid": "A0002",
+          "numero": null
+        },
+        {
+          "data": "2026-12-05",
+          "valor": 350000,
+          "descricao": "CRÉDITO SALÁRIO – DEZ",
+          "fitid": "A0003",
+          "numero": null
+        },
+        {
+          "data": "2026-12-10",
+          "valor": -6000,
+          "descricao": "POSTO DE COMBUSTÍVEL",
+          "fitid": "A0004",
+          "numero": null
+        }
+      ]
+    }
+  ],
+  "nao_lidas": [],
+  "avisos": [
+    {
+      "sem_fechamento": 2
+    }
+  ]
+}
