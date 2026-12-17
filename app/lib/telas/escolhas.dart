@@ -10,7 +10,8 @@ import '../sessao.dart';
 import '../tema.dart';
 import '../textos.dart';
 
-/// As categorias em uso de uma natureza, cada mae seguida das partes dela.
+/// As categorias em uso de uma natureza, cada mae seguida das partes dela. A parte cuja mae nao esta' na lista
+/// (a mae foi arquivada) aparece como mae: arquivar a mae nao some com as partes, que continuam em uso.
 List<Categoria> categoriasEmOrdem(
   List<Categoria> categorias,
   NaturezaDaCategoria? natureza,
@@ -19,11 +20,17 @@ List<Categoria> categoriasEmOrdem(
       .where((c) => natureza == null || c.dados.natureza == natureza)
       .toList();
   return [
-    for (final mae in daNatureza.where((c) => c.dados.pai == null)) ...[
+    for (final mae in daNatureza.where((c) => !eParte(c, daNatureza))) ...[
       mae,
       ...daNatureza.where((c) => c.dados.pai == mae.id),
     ],
   ];
+}
+
+/// Se a categoria aparece como parte de uma mae que esta' na lista (e vai recuada, abaixo dela).
+bool eParte(Categoria categoria, List<Categoria> lista) {
+  final pai = categoria.dados.pai;
+  return pai != null && lista.any((c) => c.id == pai);
 }
 
 Future<T?> _abrirFolha<T>(
@@ -97,13 +104,13 @@ Future<String?> escolherCategoria(
         ListTile(
           key: Key('escolha_${categoria.dados.nome}'),
           contentPadding: .only(
-            left: categoria.dados.pai == null ? 24 : 56,
+            left: eParte(categoria, sessao.categoriasEmUso) ? 56 : 24,
             right: 24,
           ),
           leading: Marca(
             cor: categoria.dados.cor,
             icone: categoria.dados.icone,
-            tamanho: categoria.dados.pai == null ? 40 : 32,
+            tamanho: eParte(categoria, sessao.categoriasEmUso) ? 32 : 40,
           ),
           title: Text(categoria.dados.nome),
           onTap: () => Navigator.pop(context, categoria.id),

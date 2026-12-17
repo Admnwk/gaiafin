@@ -348,9 +348,9 @@ int? centavosColados(String colado) {
   return int.parse(digitos);
 }
 
-/// O campo de valor enche da direita para a esquerda, digito a digito (`1`, `12`, `1,23`). Colar e' diferente:
-/// o texto colado e' lido como um valor escrito (`1234,5` da' 1.234,50), e o que nao for valor, ou nao couber, e'
-/// recusado sem mudar o campo, em vez de virar outro numero.
+/// O campo de valor enche da direita para a esquerda, digito a digito (`1`, `12`, `1,23`). O texto que entra com
+/// virgula, ponto ou simbolo (colado) e' lido como um valor escrito (`1234,5` da' 1.234,50); o que nao for valor,
+/// ou nao couber, e' recusado sem mudar o campo, em vez de virar outro numero.
 class SoCentavos extends TextInputFormatter {
   @override
   TextEditingValue formatEditUpdate(
@@ -359,7 +359,9 @@ class SoCentavos extends TextInputFormatter {
   ) {
     final int centavos;
     final colado = _inserido(antigo, novo);
-    if (colado.length > 1) {
+    // so' digitos: a mascara (digitar, ou o teclado que troca o texto inteiro); com virgula, ponto ou `R$`: um
+    // valor escrito, lido como tal (`1234,5` nao vira 123,45)
+    if (colado.contains(RegExp('[^0-9]'))) {
       final lido = centavosColados(colado);
       if (lido == null) return antigo;
       centavos = lido;
@@ -387,7 +389,9 @@ String _inserido(TextEditingValue antigo, TextEditingValue novo) {
     final removido = selecao.end - selecao.start;
     if (fim >= inicio &&
         fim <= novo.text.length &&
-        novo.text.length - (fim - inicio) == antigo.text.length - removido) {
+        novo.text.length - (fim - inicio) == antigo.text.length - removido &&
+        novo.text.startsWith(antigo.text.substring(0, inicio)) &&
+        novo.text.endsWith(antigo.text.substring(selecao.end))) {
       return novo.text.substring(inicio, fim);
     }
   }

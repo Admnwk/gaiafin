@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:gaiafin/formatos.dart';
 import 'package:gaiafin/nucleo.dart';
 import 'package:gaiafin/pecas.dart';
+import 'package:gaiafin/telas/escolhas.dart';
 import 'package:gaiafin/tema.dart';
 import 'package:gaiafin/textos.dart';
 import 'package:material_ui/material_ui.dart';
@@ -99,6 +100,15 @@ void main() {
         campo.formatEditUpdate(no('5,00'), no('5,00${'9' * 13}')).text,
         '5,00',
       );
+      // o teclado (ou o teste) que troca o texto inteiro: so' digitos seguem a mascara; com virgula, o valor
+      expect(campo.formatEditUpdate(no('0,00'), no('500000')).text, '5.000,00');
+      expect(campo.formatEditUpdate(no('0,00'), no('1.234,56')).text, '1.234,56');
+      expect(
+        campo.formatEditUpdate(no('12,34', base: 0, fim: 5), no('1234,5')).text,
+        '1.234,50',
+      );
+      // apagar
+      expect(campo.formatEditUpdate(no('12,34'), no('12,3')).text, '1,23');
       // digitar o 13o digito: recusado, nao corta
       const cheio = '9.999.999.999,99';
       expect(campo.formatEditUpdate(no(cheio), no('${cheio}1')).text, cheio);
@@ -281,5 +291,29 @@ void main() {
     await tester.tap(find.text('OK'));
     await tester.pumpAndSettle();
     expect(escolhida, DateTime(2031, 3, 14));
+  });
+
+  test('parte de mae arquivada continua na lista, como mae', () {
+    Categoria cat(String id, String nome, {String? pai}) => Categoria(
+      id: id,
+      espaco: 'e',
+      dados: DadosDaCategoria(
+        nome: nome,
+        natureza: .despesa,
+        pai: pai,
+        arquivada: false,
+      ),
+    );
+    final casa = cat('1', 'Casa');
+    final luz = cat('2', 'Luz', pai: '1');
+    final feira = cat('3', 'Feira', pai: '9'); // a mae '9' foi arquivada
+    final mercado = cat('4', 'Mercado');
+    final emUso = [casa, luz, feira, mercado];
+    expect(
+      categoriasEmOrdem(emUso, .despesa).map((c) => c.dados.nome),
+      ['Casa', 'Luz', 'Feira', 'Mercado'],
+    );
+    expect(eParte(luz, emUso), isTrue);
+    expect(eParte(feira, emUso), isFalse);
   });
 }

@@ -40,24 +40,22 @@ class _EstadoDasCategorias extends State<TelaCategorias> {
   Widget build(BuildContext context) {
     final tema = Theme.of(context);
     final todas = widget.sessao.categorias;
-    final emUso = categoriasEmOrdem(
-      todas.where((c) => !c.dados.arquivada).toList(),
-      _natureza,
-    );
+    final naoArquivadas = todas.where((c) => !c.dados.arquivada).toList();
+    final emUso = categoriasEmOrdem(naoArquivadas, _natureza);
     final arquivadas = todas
         .where((c) => c.dados.arquivada && c.dados.natureza == _natureza)
         .toList();
     Widget linha(Categoria categoria) => ListTile(
       key: Key('categoria_${categoria.dados.nome}'),
       contentPadding: .only(
-        left: categoria.dados.pai == null ? 20 : 52,
+        left: eParte(categoria, naoArquivadas) ? 52 : 20,
         right: 20,
       ),
-      dense: categoria.dados.pai != null,
+      dense: eParte(categoria, naoArquivadas),
       leading: Marca(
         cor: categoria.dados.cor,
         icone: categoria.dados.icone,
-        tamanho: categoria.dados.pai == null ? 40 : 30,
+        tamanho: eParte(categoria, naoArquivadas) ? 30 : 40,
       ),
       title: Text(categoria.dados.nome),
       onTap: () => _abrir(categoria),
@@ -229,7 +227,7 @@ class _EstadoDaCategoria extends State<TelaCategoria> with UmaDeCadaVez {
                   counterText: '',
                 ),
               ),
-              if (!temPartes && maes.isNotEmpty) ...[
+              if (!temPartes && (maes.isNotEmpty || _pai != null)) ...[
                 const SizedBox(height: 16),
                 Text('Faz parte de', style: tema.textTheme.titleSmall),
                 const SizedBox(height: 8),
@@ -242,6 +240,16 @@ class _EstadoDaCategoria extends State<TelaCategoria> with UmaDeCadaVez {
                       selected: _pai == null,
                       onSelected: (_) => setState(() => _pai = null),
                     ),
+                    // a mae arquivada continua marcada ate' quem usa escolher outra
+                    if (_pai != null && !maes.any((m) => m.id == _pai))
+                      ChoiceChip(
+                        showCheckmark: false,
+                        label: Text(
+                          '${widget.sessao.categorias.where((c) => c.id == _pai).firstOrNull?.dados.nome ?? 'Outra'} (arquivada)',
+                        ),
+                        selected: true,
+                        onSelected: (_) {},
+                      ),
                     for (final mae in maes)
                       ChoiceChip(
                         key: Key('mae_${mae.dados.nome}'),
