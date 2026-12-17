@@ -459,6 +459,7 @@ class _LinhaDaCategoria extends StatelessWidget {
     final nome = nomeNoPlano(sessao, categoria);
     final linha = noPlano;
     // plano nao lido: o gasto aparece `R$ --`, nunca um zero que nao existe
+    // CALADO-OK: categoria sem lancamento no mes mostra gasto R$ 0,00 (o plano lido nao a lista)
     final gasto = sessao.plano == null ? null : linha?.gasto ?? 0;
     final teto = linha?.teto;
     final cor = linha == null ? null : corDaSituacao(linha.situacao, tema);
@@ -607,6 +608,7 @@ class _DialogoDoTeto extends StatefulWidget {
 }
 
 class _EstadoDoDialogoDoTeto extends State<_DialogoDoTeto> with UmaDeCadaVez {
+  // CALADO-OK: sem teto vigente o campo abre em R$ 0,00 para digitar
   late int _valor = widget.atual ?? 0;
   String? _erro;
 
@@ -707,6 +709,7 @@ class TelaMeta extends StatefulWidget {
 
 class _EstadoDaMeta extends State<TelaMeta> with UmaDeCadaVez {
   late final _nome = TextEditingController(text: widget.meta?.dados.nome);
+  // CALADO-OK: meta nova abre o alvo em R$ 0,00 para digitar
   late int _alvo = widget.meta?.dados.alvo ?? 0;
   late final String _inicio =
       widget.meta?.dados.inicio ?? mesIso(widget.sessao.dia);
