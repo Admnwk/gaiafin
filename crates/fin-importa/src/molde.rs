@@ -10,7 +10,7 @@ use crate::texto::decodificar;
 use crate::valor::de_planilha;
 use crate::ARQUIVO_MAXIMO;
 use fin_tipos::texto::dobrar;
-use fin_tipos::Data;
+use fin_tipos::{Data, Dinheiro};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -281,9 +281,10 @@ fn coluna_de_data(dados: &[Registro], colunas: usize) -> Option<(usize, FormatoD
     melhor.map(|(_, coluna, formato)| (coluna, formato))
 }
 
-/// O valor sem o que vem em volta do numero (sinal, `R$`, `D`/`C`, parenteses, espacos).
+/// O valor sem o que vem DEPOIS do ultimo digito (`D`/`C`, parenteses, espacos). O comeco fica: `,50` tem de
+/// continuar com a virgula.
 fn so_o_numero(celula: &str) -> &str {
-    celula.trim_matches(|c: char| !c.is_ascii_digit())
+    celula.trim_end_matches(|c: char| !c.is_ascii_digit())
 }
 
 /// Virgula ou ponto: o que mais aparece separando 1 ou 2 digitos no fim do numero (empate: virgula).
@@ -363,6 +364,15 @@ fn coluna_de_valor(
         Decimal::Virgula => ',',
         Decimal::Ponto => '.',
     };
+    // 1o a coluna com centavos no separador do molde (`10,00`); so' sem ela, qualquer separador (`1.500`, milhar).
+    // A coluna que acumula outra linha a linha e' o saldo dela: nunca e' o valor.
+    let saldos = colunas_de_saldo(dados, livres, decimal);
+    let livres: Vec<usize> = livres
+        .iter()
+        .copied()
+        .filter(|c| !saldos.contains(c))
+        .collect();
+    let livres = livres.as_slice();
     // a coluna em que a maioria das celulas cheias e' valor e o `filtro` vale para alguma
     let achar_por = |filtro: &dyn Fn(&str) -> bool| {
         livres.iter().copied().find(|&c| {
@@ -378,11 +388,53 @@ fn coluna_de_valor(
             valores * 2 > cheias.len() && cheias.iter().any(|t| filtro(t))
         })
     };
-    // 1o a coluna com centavos no separador do molde (`10,00`); so' sem ela, qualquer separador (`1.500`, milhar)
     achar_por(&|t| tem_centavos(t, separador))
         .or_else(|| achar_por(&|t| t.contains([',', '.'])))
         .and_then(numero)
         .map(ColunaDeValor::Uma)
+}
+
+/// As colunas que sao o saldo de outra: linha a linha, `saldo = saldo anterior + valor` (extrato do mais antigo
+/// para o mais novo) ou `saldo anterior = saldo + valor anterior` (do mais novo para o mais antigo), sem nenhuma
+/// linha contra e com pelo menos uma a favor.
+fn colunas_de_saldo(dados: &[Registro], livres: &[usize], decimal: Decimal) -> Vec<usize> {
+    let ler = |c: usize| -> Vec<Option<Dinheiro>> {
+        dados
+            .iter()
+            .map(|r| de_planilha(r.campos[c].trim(), decimal))
+            .collect()
+    };
+    let mut saldos = Vec::new();
+    for &s in livres {
+        let saldo = ler(s);
+        let e_saldo = livres.iter().any(|&v| {
+            if v == s {
+                return false;
+            }
+            let valor = ler(v);
+            // (a favor, contra) de um sentido: `depois` = `antes` + `mov`
+            let conferir =
+                |par: &dyn Fn(usize) -> (Option<Dinheiro>, Option<Dinheiro>, Option<Dinheiro>)| {
+                    let (mut favor, mut contra) = (0usize, 0usize);
+                    for i in 1..dados.len() {
+                        if let (Some(antes), Some(mov), Some(depois)) = par(i) {
+                            if antes.somar(mov).ok() == Some(depois) {
+                                favor += 1;
+                            } else {
+                                contra += 1;
+                            }
+                        }
+                    }
+                    favor > 0 && contra == 0
+                };
+            conferir(&|i| (saldo[i - 1], valor[i], saldo[i]))
+                || conferir(&|i| (saldo[i], valor[i - 1], saldo[i - 1]))
+        });
+        if e_saldo {
+            saldos.push(s);
+        }
+    }
+    saldos
 }
 
 /// O numero termina com o separador decimal seguido de 1 ou 2 digitos.
@@ -394,7 +446,7 @@ fn tem_centavos(celula: &str, separador: char) -> bool {
     })
 }
 
-/// A coluna da descricao: pelo nome; sem nome que diga, a coluna livre com mais texto; sem texto, a primeira livre.
+/// A coluna da descricao: pelo nome; sem nome que diga, a coluna livre com mais texto; sem texto, nenhuma.
 fn coluna_de_descricao(
     dados: &[Registro],
     nomes: &[String],
@@ -434,7 +486,8 @@ fn coluna_de_descricao(
                 .sum();
             (total, c)
         })
-        // empate (inclusive nenhuma com texto): a da esquerda; quem usa confere o mapeamento antes de ler
+        // nenhuma coluna com texto: sem palpite (extrato sempre tem o historico); empate: a da esquerda
+        .filter(|&(total, _)| total > 0)
         .max_by_key(|&(total, c)| (total, std::cmp::Reverse(c)))
         .map(|(_, c)| c)
 }
@@ -523,11 +576,11 @@ mod testes {
         // achado da revisao: `1.500` (milhar) a esquerda tomava o lugar da coluna de centavos
         for meio in [["1.500", "2.000"], ["1001", "v2.1"]] {
             let texto = format!(
-                "01/12/2026;{};10,00\n02/12/2026;{};20,50\n",
+                "01/12/2026;LOJA;{};10,00\n02/12/2026;BAR;{};20,50\n",
                 meio[0], meio[1]
             );
             let s = adivinhar_molde(texto.as_bytes()).expect("molde");
-            assert_eq!(s.molde.valor, ColunaDeValor::Uma(2), "{meio:?}");
+            assert_eq!(s.molde.valor, ColunaDeValor::Uma(3), "{meio:?}");
             let leitura = crate::ler_csv(texto.as_bytes(), &s.molde).expect("le");
             let valores: Vec<i64> = leitura.contas[0]
                 .linhas
@@ -612,6 +665,58 @@ mod testes {
         assert!(adivinhar_molde(&texto).is_some());
         texto.push(b' ');
         assert_eq!(adivinhar_molde(&texto), None);
+    }
+
+    fn valores(texto: &str) -> (ColunaDeValor, Vec<i64>) {
+        let s = adivinhar_molde(texto.as_bytes()).expect("molde");
+        let leitura = crate::ler_csv(texto.as_bytes(), &s.molde).expect("le");
+        let centavos = leitura.contas[0]
+            .linhas
+            .iter()
+            .map(|l| l.valor.centavos())
+            .collect();
+        (s.molde.valor, centavos)
+    }
+
+    #[test]
+    fn saldo_que_acumula_o_movimento_nao_e_o_valor() {
+        // achado da revisao: o saldo `8.500,00` (com centavos) tomava o lugar do movimento `-1.500`
+        let crescente = "01/12/2026;PIX;-1.500;8.500,00\n02/12/2026;TED;-2.000;6.500,00\n";
+        assert_eq!(
+            valores(crescente),
+            (ColunaDeValor::Uma(2), vec![-150_000, -200_000])
+        );
+        let decrescente = "02/12/2026;TED;-2.000;6.500,00\n01/12/2026;PIX;-1.500;8.500,00\n";
+        assert_eq!(
+            valores(decrescente),
+            (ColunaDeValor::Uma(2), vec![-200_000, -150_000])
+        );
+        // uma linha contra desfaz o saldo
+        let quebra = "01/12/2026;A;-1.500;8.500,00\n02/12/2026;B;-2.000;6.500,00\n03/12/2026;C;-1.000;1.000,00\n";
+        assert_eq!(valores(quebra).0, ColunaDeValor::Uma(3));
+        let dados = regs("1,00;10,00\n2,00;12,00\n");
+        assert_eq!(colunas_de_saldo(&dados, &[0, 1], Decimal::Virgula), vec![1]);
+        assert_eq!(
+            colunas_de_saldo(&dados[..1], &[0, 1], Decimal::Virgula),
+            Vec::<usize>::new()
+        );
+    }
+
+    #[test]
+    fn centavos_sem_o_zero_da_frente() {
+        // achado da revisao: `,50` perdia a virgula no recorte e o milhar `1.500` virava o valor
+        assert!(tem_centavos(",50", ','));
+        assert!(tem_centavos("R$,50", ','));
+        assert!(tem_centavos("-,50", ','));
+        let texto = "01/12/2026;LOJA;1.500;,50\n02/12/2026;BAR;2.000;,75\n";
+        assert_eq!(valores(texto), (ColunaDeValor::Uma(3), vec![50, 75]));
+    }
+
+    #[test]
+    fn sem_coluna_de_texto_nao_ha_palpite() {
+        // achado da revisao: a descricao virava o numero do documento
+        let texto = "01/12/2026;12345678;10,00\n02/12/2026;12345679;20,00\n";
+        assert_eq!(adivinhar_molde(texto.as_bytes()), None);
     }
 
     #[test]
