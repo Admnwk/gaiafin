@@ -648,6 +648,18 @@ class _EstadoDoDialogoDoTeto extends State<_DialogoDoTeto> with UmaDeCadaVez {
             'Vale de ${mesDaFatura(mesIso(widget.sessao.dia))} em diante. Os meses que já passaram não mudam.',
             style: tema.textTheme.bodySmall,
           ),
+          // fora da fila de botoes: com tres, a fila nao cabe no bolso e empilha
+          if (widget.atual != null)
+            Padding(
+              padding: const .only(top: 8),
+              child: TextButton.icon(
+                key: const Key('tirar_teto'),
+                style: TextButton.styleFrom(padding: .zero),
+                onPressed: ocupado ? null : () => _gravar(null),
+                icon: const Icon(Icons.close),
+                label: const Text('Tirar o teto'),
+              ),
+            ),
           if (_erro != null)
             Padding(
               padding: const .only(top: 8),
@@ -660,12 +672,6 @@ class _EstadoDoDialogoDoTeto extends State<_DialogoDoTeto> with UmaDeCadaVez {
         ],
       ),
       actions: [
-        if (widget.atual != null)
-          TextButton(
-            key: const Key('tirar_teto'),
-            onPressed: ocupado ? null : () => _gravar(null),
-            child: const Text('Tirar o teto'),
-          ),
         TextButton(
           onPressed: ocupado ? null : sair,
           child: const Text('Cancelar'),
