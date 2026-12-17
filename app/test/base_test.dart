@@ -112,6 +112,11 @@ void main() {
         campo.formatEditUpdate(no('12,34', base: 0, fim: 5), no('1234,5')).text,
         '1.234,50',
       );
+      // so' digitos colados no fim do campo vazio: os zeros de `0,00` nao tomam o lugar dos ultimos digitos
+      expect(
+        campo.formatEditUpdate(no('0,00'), no('0,001234567890')).text,
+        '12.345.678,90',
+      );
       // apagar
       expect(campo.formatEditUpdate(no('12,34'), no('12,3')).text, '1,23');
       // digitar o 13o digito: recusado, nao corta

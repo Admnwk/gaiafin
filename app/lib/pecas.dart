@@ -301,7 +301,10 @@ const int digitosDoValor = 12;
 
 /// Os centavos escritos num texto, olhando so' os digitos: `1.234,56` e `123456` dao 123456.
 int centavosDoTexto(String texto) {
-  final digitos = texto.replaceAll(RegExp('[^0-9]'), '');
+  // os zeros da esquerda nao contam no limite: `0,00` + `1234567890` sao dez digitos, nao treze
+  final digitos = texto
+      .replaceAll(RegExp('[^0-9]'), '')
+      .replaceFirst(RegExp('^0+'), '');
   if (digitos.isEmpty) return 0;
   final cabem = digitos.length > digitosDoValor
       ? digitos.substring(0, digitosDoValor)
