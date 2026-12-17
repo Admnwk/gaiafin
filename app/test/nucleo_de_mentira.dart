@@ -1120,11 +1120,15 @@ class NucleoDeMentira implements Nucleo {
     var entradasPrevistas = 0;
     for (final p in await previstas(espaco, '1900-01-01', ate, hoje)) {
       final valor = p.fixa.dados.valor;
-      if (valor > 0) {
+      // como o lancamento que a confirmacao grava: pela natureza da categoria, sem ela pelo sinal
+      final mae = daMae(p.fixa.dados.categoria);
+      final renda = mae == null
+          ? valor > 0
+          : mae.dados.natureza == NaturezaDaCategoria.receita;
+      if (renda) {
         if (!p.atrasada) entradasPrevistas += valor;
       } else {
-        final mae = daMae(p.fixa.dados.categoria)?.id;
-        previsto[mae] = (previsto[mae] ?? 0) - valor;
+        previsto[mae?.id] = (previsto[mae?.id] ?? 0) - valor;
       }
     }
     final gastos = <GastoDeCategoria>[];

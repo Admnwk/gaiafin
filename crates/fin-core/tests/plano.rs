@@ -427,3 +427,58 @@ fn teto_e_meta_vao_para_outro_aparelho_pelas_operacoes() {
     assert_eq!(destino.banco.tetos(casa.id), origem.banco.tetos(casa.id));
     assert_eq!(destino.banco.metas(casa.id), origem.banco.metas(casa.id));
 }
+
+#[test]
+fn confirmar_a_fixa_nao_muda_o_plano_mesmo_com_o_sinal_contrario_a_categoria() {
+    let mut b = bancada();
+    let casa = espaco(&mut b.banco, "Casa");
+    let corrente = conta(&mut b.banco, casa.id, "Corrente");
+    let mercado = categoria(&mut b.banco, casa.id, "Mercado", None);
+    let salario = b
+        .banco
+        .criar(
+            casa.id,
+            campos_da_categoria("Salario", Natureza::Receita, None),
+        )
+        .expect("receita");
+    teto(&mut b, casa.id, None, Some(100_000), "2026-01");
+    // estorno previsto na despesa e desconto previsto na receita, os dois ainda por vencer no mes
+    fixa(
+        &mut b,
+        casa.id,
+        corrente.id,
+        Some(mercado.id),
+        5_000,
+        "2026-12-20",
+    );
+    fixa(
+        &mut b,
+        casa.id,
+        corrente.id,
+        Some(salario.id),
+        -5_000,
+        "2026-12-21",
+    );
+    let hoje = dia("2026-12-17");
+    let antes = b.banco.plano(casa.id, hoje).expect("antes");
+    for p in b
+        .banco
+        .previstas(casa.id, dia("2026-12-01"), dia("2026-12-31"), hoje)
+        .expect("previstas")
+    {
+        b.banco
+            .confirmar(p.recorrencia.id, p.competencia, Default::default())
+            .expect("confirmar");
+    }
+    let depois = b.banco.plano(casa.id, hoje).expect("depois");
+    assert_eq!(depois.sobra, antes.sobra);
+    assert_eq!(depois.renda_prevista, antes.renda_prevista);
+    let gasto = |p: &fin_core::tipos::PlanoDoMes| {
+        p.categorias
+            .iter()
+            .find(|c| c.categoria == Some(mercado.id))
+            .map(|c| c.gasto)
+    };
+    assert_eq!(gasto(&depois), gasto(&antes));
+    assert_eq!(gasto(&antes), Some(c(-5_000)));
+}

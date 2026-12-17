@@ -103,12 +103,18 @@ impl Banco {
         let desde_sempre = Data::nova(1900, 1, 1)?;
         for p in self.previstas(espaco, desde_sempre, ate, hoje)? {
             let valor = p.recorrencia.valor.centavos();
-            if valor > 0 {
+            // o mesmo balde do lancamento que a confirmacao vai gravar: pela natureza da categoria, sem ela pelo
+            // sinal; confirmar nao muda o plano
+            let (categoria, natureza) = mae(p.recorrencia.categoria);
+            let renda = match natureza {
+                Some(n) => n == Natureza::Receita,
+                None => valor > 0,
+            };
+            if renda {
                 if !p.atrasada {
                     entradas_previstas = soma(entradas_previstas, valor)?;
                 }
             } else {
-                let (categoria, _) = mae(p.recorrencia.categoria);
                 let previsto = &mut somas.entry(categoria).or_default().previsto;
                 *previsto = soma(*previsto, -valor)?;
             }
