@@ -6,6 +6,8 @@ import 'dart:typed_data';
 
 import 'ponte/api.dart' as ponte;
 import 'ponte/api.dart';
+import 'ponte/api/importacao.dart' as importacao;
+import 'ponte/api/importacao.dart';
 
 export 'ponte/api.dart'
     show
@@ -51,6 +53,24 @@ export 'ponte/api.dart'
         TipoDeRegistro,
         TipoDeSegredo,
         Totais;
+export 'ponte/api/importacao.dart'
+    show
+        AjusteDoItem,
+        ArquivoLido,
+        AvisoDaLeitura,
+        ContaNoArquivo,
+        DestinoDaConta,
+        FormatoDoArquivo,
+        ItemDaCaixa,
+        MoldeDaPlanilha,
+        MotivoDaNaoLida,
+        NaoLida,
+        OrigemDoMolde,
+        PlanilhaLida,
+        Regra,
+        ResumoDaImportacao,
+        TipoDeAviso,
+        TipoNoArquivo;
 
 /// O que as telas pedem ao nucleo. As telas so' conhecem esta lista: quem responde e' a ponte ([NucleoDaPonte]) ou,
 /// nos testes de tela, um nucleo de mentira.
@@ -144,6 +164,34 @@ abstract class Nucleo {
   );
   Future<List<Meta>> metas(String espaco);
   Future<Meta> salvarMeta(String espaco, String? id, DadosDaMeta dados);
+
+  /// Le o arquivo do banco sem gravar: as contas, o que nao leu, o molde da planilha e se ja' entrou.
+  Future<ArquivoLido> lerArquivo(
+    String espaco,
+    Uint8List bytes, {
+    MoldeDaPlanilha? molde,
+  });
+
+  /// Leva as linhas novas das contas escolhidas do arquivo para a caixa "A confirmar".
+  Future<List<ResumoDaImportacao>> importarArquivo(
+    String espaco,
+    Uint8List bytes,
+    MoldeDaPlanilha? molde,
+    List<DestinoDaConta> destinos,
+  );
+  Future<List<ItemDaCaixa>> caixa(String espaco);
+  Future<int> itensNaCaixa(String espaco);
+  Future<Movimento> confirmarItem(String item, AjusteDoItem ajuste);
+  Future<List<Movimento>> confirmarItens(List<String> itens);
+  Future<void> descartarItem(String item);
+  Future<Movimento> casarItem(String item, String lancamento);
+  Future<List<Regra>> regras(String espaco);
+  Future<Regra> salvarRegra(
+    String espaco,
+    String? id,
+    String contem,
+    String categoria,
+  );
 
   Future<Autoteste> autoteste();
 }
@@ -363,6 +411,67 @@ class NucleoDaPonte implements Nucleo {
   @override
   Future<Meta> salvarMeta(String espaco, String? id, DadosDaMeta dados) =>
       ponte.salvarMeta(espaco: espaco, id: id, dados: dados);
+
+  @override
+  Future<ArquivoLido> lerArquivo(
+    String espaco,
+    Uint8List bytes, {
+    MoldeDaPlanilha? molde,
+  }) => importacao.lerArquivo(espaco: espaco, bytes: bytes, molde: molde);
+
+  @override
+  Future<List<ResumoDaImportacao>> importarArquivo(
+    String espaco,
+    Uint8List bytes,
+    MoldeDaPlanilha? molde,
+    List<DestinoDaConta> destinos,
+  ) => importacao.importarArquivo(
+    espaco: espaco,
+    bytes: bytes,
+    molde: molde,
+    destinos: destinos,
+  );
+
+  @override
+  Future<List<ItemDaCaixa>> caixa(String espaco) =>
+      importacao.caixa(espaco: espaco);
+
+  @override
+  Future<int> itensNaCaixa(String espaco) =>
+      importacao.itensNaCaixa(espaco: espaco);
+
+  @override
+  Future<Movimento> confirmarItem(String item, AjusteDoItem ajuste) =>
+      importacao.confirmarItem(item: item, ajuste: ajuste);
+
+  @override
+  Future<List<Movimento>> confirmarItens(List<String> itens) =>
+      importacao.confirmarItens(itens: itens);
+
+  @override
+  Future<void> descartarItem(String item) =>
+      importacao.descartarItem(item: item);
+
+  @override
+  Future<Movimento> casarItem(String item, String lancamento) =>
+      importacao.casarItem(item: item, lancamento: lancamento);
+
+  @override
+  Future<List<Regra>> regras(String espaco) =>
+      importacao.regras(espaco: espaco);
+
+  @override
+  Future<Regra> salvarRegra(
+    String espaco,
+    String? id,
+    String contem,
+    String categoria,
+  ) => importacao.salvarRegra(
+    espaco: espaco,
+    id: id,
+    contem: contem,
+    categoria: categoria,
+  );
 
   @override
   Future<Autoteste> autoteste() => ponte.autoteste(pasta: pastaTemporaria);
