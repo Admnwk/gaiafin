@@ -275,7 +275,7 @@ class _EstadoDaImportacao extends State<TelaImportar> with UmaDeCadaVez {
             subtitle: Text(
               '${conta.linhas} ${conta.linhas == 1 ? 'linha' : 'linhas'}'
               '${conta.de != null && conta.ate != null ? ' · ${diaEMes(conta.de!)} a ${diaEMes(conta.ate!)}' : ''}\n'
-              '${_destinos[i] == null ? 'Não entra' : 'Entra em ${_sessao.conta(_destinos[i])?.dados.nome ?? ''}'}',
+              '${_destinos[i] == null ? 'Não entra' : 'Entra em ${_sessao.conta(_destinos[i])?.dados.nome ?? 'conta excluída'}'}',
             ),
             isThreeLine: true,
             trailing: const Icon(Icons.chevron_right),

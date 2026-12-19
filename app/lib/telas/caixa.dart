@@ -318,7 +318,7 @@ class _LinhaDaCaixa extends StatelessWidget {
       ),
       title: Text(item.descricao, maxLines: 2, overflow: .ellipsis),
       subtitle: Text(
-        '${conta?.dados.nome ?? ''} · ${diaCurto(item.data, sessao.dia)} · '
+        '${conta?.dados.nome ?? 'Conta excluída'} · ${diaCurto(item.data, sessao.dia)} · '
         '${categoria?.dados.nome ?? 'Sem categoria'}',
       ),
       trailing: Valor(item.valor, comCor: true),
@@ -439,7 +439,7 @@ class _EstadoDoAjuste extends State<TelaAjusteDoItem> with UmaDeCadaVez {
       context: context,
       builder: (_) => _OfertaDeRegra(
         descricao: _item.descricao,
-        categoria: _sessao.categoria(categoria)?.dados.nome ?? '',
+        categoria: _sessao.categoria(categoria)?.dados.nome ?? 'esta categoria',
       ),
     );
     if (regra == null || !mounted) return;
