@@ -1,0 +1,234 @@
+{
+  "_leia": "Conta pura da importacao, feita a mao. planejar: linhas do extrato (na ordem do arquivo) contra o que a conta ja viu (fitid/chave) e os lancamentos digitados sem identidade (manuais). Chave = AAAA-MM-DD|centavos|descricao dobrada; repetida no arquivo ganha #2, #3 (o FITID tambem); a nova cuja chave a conta ja viu ganha o proximo #N livre. destino: nova, repetida ou instavel (banco que troca o FITID). candidatos: os manuais do 'ja lancado?', o oferecido primeiro. regras: a categoria sugerida pela descricao.",
+  "planejar": [
+    {
+      "nome": "arquivo novo, nada visto: tudo nova, acento sai da chave",
+      "linhas": [
+        { "data": "2026-12-01", "valor": -1250, "descricao": "PADARIA SÃO JOÃO", "fitid": "F1" },
+        { "data": "2026-12-02", "valor": 350000, "descricao": "Salario", "fitid": "F2" }
+      ],
+      "vistas": [],
+      "manuais": [],
+      "espera": [
+        { "fitid": "F1", "chave": "2026-12-01|-1250|padaria sao joao", "destino": "nova", "candidatos": [] },
+        { "fitid": "F2", "chave": "2026-12-02|350000|salario", "destino": "nova", "candidatos": [] }
+      ]
+    },
+    {
+      "nome": "FITID ja visto e repetida",
+      "linhas": [
+        { "data": "2026-12-01", "valor": -1250, "descricao": "PADARIA SÃO JOÃO", "fitid": "F1" }
+      ],
+      "vistas": [ { "fitid": "F1", "chave": "2026-12-01|-1250|padaria sao joao" } ],
+      "manuais": [],
+      "espera": [
+        { "fitid": "F1", "chave": "2026-12-01|-1250|padaria sao joao", "destino": "repetida", "candidatos": [] }
+      ]
+    },
+    {
+      "nome": "FITID e chave repetidos no arquivo ganham #2 e as duas entram",
+      "linhas": [
+        { "data": "2026-12-03", "valor": -500, "descricao": "CAFE", "fitid": "F9" },
+        { "data": "2026-12-03", "valor": -500, "descricao": "CAFE", "fitid": "F9" },
+        { "data": "2026-12-03", "valor": -500, "descricao": "Café", "fitid": "F9" }
+      ],
+      "vistas": [],
+      "manuais": [],
+      "espera": [
+        { "fitid": "F9", "chave": "2026-12-03|-500|cafe", "destino": "nova", "candidatos": [] },
+        { "fitid": "F9#2", "chave": "2026-12-03|-500|cafe#2", "destino": "nova", "candidatos": [] },
+        { "fitid": "F9#3", "chave": "2026-12-03|-500|cafe#3", "destino": "nova", "candidatos": [] }
+      ]
+    },
+    {
+      "nome": "dois cafes iguais no dia, um ja importado: o outro entra",
+      "linhas": [
+        { "data": "2026-12-03", "valor": -500, "descricao": "CAFE", "fitid": "A" },
+        { "data": "2026-12-03", "valor": -500, "descricao": "CAFE", "fitid": "B" }
+      ],
+      "vistas": [ { "fitid": "A", "chave": "2026-12-03|-500|cafe" } ],
+      "manuais": [],
+      "espera": [
+        { "fitid": "A", "chave": "2026-12-03|-500|cafe", "destino": "repetida", "candidatos": [] },
+        { "fitid": "B", "chave": "2026-12-03|-500|cafe#2", "destino": "nova", "candidatos": [] }
+      ]
+    },
+    {
+      "nome": "banco que troca o FITID: chave vista com FITID fora do arquivo e instavel",
+      "linhas": [
+        { "data": "2026-12-04", "valor": -8990, "descricao": "MERCADO", "fitid": "NOVO1" }
+      ],
+      "vistas": [ { "fitid": "VELHO1", "chave": "2026-12-04|-8990|mercado" } ],
+      "manuais": [],
+      "espera": [
+        { "fitid": "NOVO1", "chave": "2026-12-04|-8990|mercado", "destino": "instavel", "candidatos": [] }
+      ]
+    },
+    {
+      "nome": "banco que muda a ordem: chave vista cujo FITID esta no arquivo e de outra linha",
+      "linhas": [
+        { "data": "2026-12-03", "valor": -500, "descricao": "CAFE", "fitid": "F2" },
+        { "data": "2026-12-03", "valor": -500, "descricao": "CAFE", "fitid": "F1" }
+      ],
+      "vistas": [ { "fitid": "F1", "chave": "2026-12-03|-500|cafe" } ],
+      "manuais": [],
+      "espera": [
+        { "fitid": "F2", "chave": "2026-12-03|-500|cafe#3", "destino": "nova", "candidatos": [] },
+        { "fitid": "F1", "chave": "2026-12-03|-500|cafe#2", "destino": "repetida", "candidatos": [] }
+      ]
+    },
+    {
+      "nome": "a nova nunca fica com chave ja vista: pula as do arquivo e as da conta ate a livre",
+      "linhas": [
+        { "data": "2026-12-03", "valor": -500, "descricao": "CAFE", "fitid": "F2" },
+        { "data": "2026-12-03", "valor": -500, "descricao": "CAFE", "fitid": "F1" }
+      ],
+      "vistas": [
+        { "fitid": "F1", "chave": "2026-12-03|-500|cafe" },
+        { "fitid": "F7", "chave": "2026-12-03|-500|cafe#3" }
+      ],
+      "manuais": [],
+      "espera": [
+        { "fitid": "F2", "chave": "2026-12-03|-500|cafe#4", "destino": "nova", "candidatos": [] },
+        { "fitid": "F1", "chave": "2026-12-03|-500|cafe#2", "destino": "repetida", "candidatos": [] }
+      ]
+    },
+    {
+      "nome": "planilha sem FITID: chave vista e repetida, a segunda igual entra",
+      "linhas": [
+        { "data": "2026-12-05", "valor": -2000, "descricao": "FARMACIA", "fitid": null },
+        { "data": "2026-12-05", "valor": -2000, "descricao": "FARMACIA", "fitid": null }
+      ],
+      "vistas": [ { "fitid": null, "chave": "2026-12-05|-2000|farmacia" } ],
+      "manuais": [],
+      "espera": [
+        { "fitid": null, "chave": "2026-12-05|-2000|farmacia", "destino": "repetida", "candidatos": [] },
+        { "fitid": null, "chave": "2026-12-05|-2000|farmacia#2", "destino": "nova", "candidatos": [] }
+      ]
+    },
+    {
+      "nome": "vista veio de planilha e a linha vem de OFX: repetida, nao instavel",
+      "linhas": [
+        { "data": "2026-12-05", "valor": -2000, "descricao": "Farmácia", "fitid": "X1" }
+      ],
+      "vistas": [ { "fitid": null, "chave": "2026-12-05|-2000|farmacia" } ],
+      "manuais": [],
+      "espera": [
+        { "fitid": "X1", "chave": "2026-12-05|-2000|farmacia", "destino": "repetida", "candidatos": [] }
+      ]
+    },
+    {
+      "nome": "ja lancado: valor exato com o sinal, ate 3 dias, o mais perto primeiro e no empate o de antes",
+      "linhas": [
+        { "data": "2026-12-10", "valor": -4500, "descricao": "POSTO", "fitid": "P1" }
+      ],
+      "vistas": [],
+      "manuais": [
+        { "id": "m1", "data": "2026-12-08", "valor": -4500 },
+        { "id": "m2", "data": "2026-12-12", "valor": -4500 },
+        { "id": "m3", "data": "2026-12-09", "valor": -4500 },
+        { "id": "m4", "data": "2026-12-10", "valor": -4400 },
+        { "id": "m5", "data": "2026-12-14", "valor": -4500 },
+        { "id": "m6", "data": "2026-12-10", "valor": 4500 },
+        { "id": "m7", "data": "2026-12-07", "valor": -4500 },
+        { "id": "m8", "data": "2026-12-13", "valor": -4500 }
+      ],
+      "espera": [
+        { "fitid": "P1", "chave": "2026-12-10|-4500|posto", "destino": "nova", "candidatos": ["m3", "m1", "m2", "m7", "m8"] }
+      ]
+    },
+    {
+      "nome": "o manual vai para a linha mais perto dele e nao aparece para as outras",
+      "linhas": [
+        { "data": "2026-12-10", "valor": -4500, "descricao": "POSTO", "fitid": "P1" },
+        { "data": "2026-12-11", "valor": -4500, "descricao": "POSTO", "fitid": "P2" }
+      ],
+      "vistas": [],
+      "manuais": [ { "id": "m1", "data": "2026-12-11", "valor": -4500 } ],
+      "espera": [
+        { "fitid": "P1", "chave": "2026-12-10|-4500|posto", "destino": "nova", "candidatos": [] },
+        { "fitid": "P2", "chave": "2026-12-11|-4500|posto", "destino": "nova", "candidatos": ["m1"] }
+      ]
+    },
+    {
+      "nome": "dois manuais e duas linhas: cada linha fica com o seu, e o que sobra ainda aparece como alternativa",
+      "linhas": [
+        { "data": "2026-12-10", "valor": -4500, "descricao": "POSTO", "fitid": "P1" },
+        { "data": "2026-12-12", "valor": -4500, "descricao": "POSTO", "fitid": "P2" }
+      ],
+      "vistas": [],
+      "manuais": [
+        { "id": "m1", "data": "2026-12-10", "valor": -4500 },
+        { "id": "m2", "data": "2026-12-13", "valor": -4500 },
+        { "id": "m3", "data": "2026-12-07", "valor": -4500 }
+      ],
+      "espera": [
+        { "fitid": "P1", "chave": "2026-12-10|-4500|posto", "destino": "nova", "candidatos": ["m1", "m3"] },
+        { "fitid": "P2", "chave": "2026-12-12|-4500|posto", "destino": "nova", "candidatos": ["m2"] }
+      ]
+    },
+    {
+      "nome": "linha repetida nao fica com candidato: o manual vai para a nova",
+      "linhas": [
+        { "data": "2026-12-10", "valor": -4500, "descricao": "POSTO", "fitid": "P1" },
+        { "data": "2026-12-12", "valor": -4500, "descricao": "POSTO", "fitid": "P2" }
+      ],
+      "vistas": [ { "fitid": "P1", "chave": "2026-12-10|-4500|posto" } ],
+      "manuais": [ { "id": "m1", "data": "2026-12-10", "valor": -4500 } ],
+      "espera": [
+        { "fitid": "P1", "chave": "2026-12-10|-4500|posto", "destino": "repetida", "candidatos": [] },
+        { "fitid": "P2", "chave": "2026-12-12|-4500|posto", "destino": "nova", "candidatos": ["m1"] }
+      ]
+    }
+  ],
+  "regras": [
+    {
+      "nome": "a regra mais longa vence",
+      "descricao": "COMPRA CARTAO - SUPERMERCADO BOM PRECO",
+      "regras": [
+        { "id": "r1", "contem": "supermercado", "categoria": "mercado", "alterado_em": 1 },
+        { "id": "r2", "contem": "supermercado bom", "categoria": "casa", "alterado_em": 1 }
+      ],
+      "espera": "casa"
+    },
+    {
+      "nome": "mesmo tamanho: vence a alterada por ultimo",
+      "descricao": "UBER TRIP",
+      "regras": [
+        { "id": "r1", "contem": "trip", "categoria": "viagem", "alterado_em": 5 },
+        { "id": "r2", "contem": "uber", "categoria": "transporte", "alterado_em": 2 }
+      ],
+      "espera": "viagem"
+    },
+    {
+      "nome": "mesmo tamanho e mesma alteracao: vence o maior id",
+      "descricao": "UBER TRIP",
+      "regras": [
+        { "id": "r1", "contem": "uber", "categoria": "transporte", "alterado_em": 2 },
+        { "id": "r2", "contem": "trip", "categoria": "viagem", "alterado_em": 2 }
+      ],
+      "espera": "viagem"
+    },
+    {
+      "nome": "acento e maiuscula da descricao nao atrapalham",
+      "descricao": "FARMÁCIA SÃO JOSÉ",
+      "regras": [ { "id": "r1", "contem": "farmacia", "categoria": "saude", "alterado_em": 1 } ],
+      "espera": "saude"
+    },
+    {
+      "nome": "o tamanho e em letras, nao em bytes",
+      "descricao": "BOLETO Nº 123 ENERGIA",
+      "regras": [
+        { "id": "r1", "contem": "nº 1", "categoria": "documento", "alterado_em": 9 },
+        { "id": "r2", "contem": "energ", "categoria": "contas", "alterado_em": 1 }
+      ],
+      "espera": "contas"
+    },
+    {
+      "nome": "nenhuma regra serve: sem categoria",
+      "descricao": "TED RECEBIDA",
+      "regras": [ { "id": "r1", "contem": "pix", "categoria": "outros", "alterado_em": 1 } ],
+      "espera": null
+    }
+  ]
+}

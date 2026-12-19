@@ -9,11 +9,11 @@ use fin_tipos::texto::{
     descricao, dobrar, nome, simbolo, DESCRICAO_MAXIMA, NOME_MAXIMO, SIMBOLO_MAXIMO,
 };
 use fin_tipos::{
-    Campos, CamposCategoria, CamposConta, CamposEspaco, CamposLancamento, CamposObjetivo,
-    CamposPulo, CamposRecorrencia, CamposTeto, CamposTransferencia, Categoria, Ciclo, Competencia,
-    Conta, Data, Dinheiro, Espaco, Frequencia, Id, Instante, Invalido, Lancamento, Mes, Mudanca,
-    Natureza, Objetivo, Operacao, Pulo, Recorrencia, Registro, Regra, Relogio, Teto, TipoConta,
-    TipoEspaco, Transferencia,
+    Campos, CamposCategoria, CamposConta, CamposEspaco, CamposLancamento, CamposMoldePlanilha,
+    CamposObjetivo, CamposPulo, CamposRecorrencia, CamposRegraDeCategoria, CamposTeto,
+    CamposTransferencia, Categoria, Ciclo, Competencia, Conta, Data, Dinheiro, Espaco, Frequencia,
+    Id, Instante, Invalido, Lancamento, Mes, Mudanca, Natureza, Objetivo, Operacao, Pulo,
+    Recorrencia, Registro, Regra, Relogio, Teto, TipoConta, TipoEspaco, Transferencia,
 };
 
 fn id(n: u8) -> Id {
@@ -199,6 +199,7 @@ fn conta_cria_com_saldo_zero_e_altera_so_o_que_veio() {
             dia_vencimento: None,
             limite: None,
             conta_pagamento: None,
+            ref_banco: None,
             criado_em: ANTES,
             alterado_em: ANTES,
             excluido: false,
@@ -418,6 +419,8 @@ fn lancamento_cria_sem_categoria_e_altera_so_o_que_veio() {
             parcelas: None,
             recorrencia: None,
             competencia: None,
+            fitid: None,
+            chave: None,
             criado_em: ANTES,
             alterado_em: ANTES,
             excluido: false,
@@ -1144,6 +1147,7 @@ fn cada_recusa_tem_o_seu_codigo() {
         (Invalido::Cartao, "cartao.campos"),
         (Invalido::Parcela, "lancamento.parcela"),
         (Invalido::Competencia, "lancamento.competencia"),
+        (Invalido::Identidade, "lancamento.identidade"),
     ];
     for (recusa, codigo) in codigos {
         assert_eq!(recusa.codigo(), codigo);
@@ -2010,4 +2014,276 @@ fn meta_cria_confere_altera_e_marca() {
 fn codigos_do_teto_e_da_meta() {
     assert_eq!(Invalido::Teto.codigo(), "teto.valor");
     assert_eq!(Invalido::Meta.codigo(), "meta.campos");
+}
+
+// ---------------------------------------------------------------- importacao de extrato
+
+#[test]
+fn lancamento_guarda_a_identidade_do_extrato_e_nao_a_perde() {
+    let campos = CamposLancamento {
+        fitid: Some("F1".to_string()),
+        chave: Some("2026-12-14|-8490|mercado".to_string()),
+        ..campos_do_lancamento()
+    }
+    .normalizar()
+    .expect("normalizar");
+    let criado = campos.sobre(None, id(5), id(1), ANTES).expect("criar");
+    assert_eq!(criado.fitid.as_deref(), Some("F1"));
+    assert_eq!(criado.chave.as_deref(), Some("2026-12-14|-8490|mercado"));
+    assert_eq!(criado.conferir(), Ok(()));
+    // alterar outra coisa nao apaga a identidade
+    let alterado = CamposLancamento {
+        descricao: Some("Mercado do bairro".to_string()),
+        ..Default::default()
+    }
+    .sobre(Some(&criado), id(9), id(9), DEPOIS)
+    .expect("alterar");
+    assert_eq!(alterado.fitid.as_deref(), Some("F1"));
+    assert_eq!(alterado.chave.as_deref(), Some("2026-12-14|-8490|mercado"));
+    // casar: o digitado ganha a identidade
+    let sem = campos_do_lancamento()
+        .sobre(None, id(6), id(1), ANTES)
+        .expect("criar");
+    let casado = CamposLancamento {
+        chave: Some("x".to_string()),
+        ..Default::default()
+    }
+    .sobre(Some(&sem), id(6), id(1), DEPOIS)
+    .expect("casar");
+    assert_eq!((casado.fitid, casado.chave.as_deref()), (None, Some("x")));
+}
+
+#[test]
+fn identidade_do_banco_sem_chave_e_recusada() {
+    let sem_chave = CamposLancamento {
+        fitid: Some("F1".to_string()),
+        ..campos_do_lancamento()
+    }
+    .sobre(None, id(5), id(1), ANTES)
+    .expect("criar");
+    assert_eq!(sem_chave.conferir(), Err(Invalido::Identidade));
+}
+
+#[test]
+fn identidade_vazia_longa_ou_com_controle_e_recusada_e_a_comprida_no_limite_passa() {
+    let no_limite = "x".repeat(fin_tipos::texto::IDENTIDADE_MAXIMA);
+    for (texto, aceita) in [
+        (String::new(), false),
+        ("F\n1".to_string(), false),
+        (format!("{no_limite}x"), false),
+        (no_limite.clone(), true),
+        (" F 1 ".to_string(), true),
+    ] {
+        let pelo_fitid = CamposLancamento {
+            fitid: Some(texto.clone()),
+            ..Default::default()
+        }
+        .normalizar();
+        let pela_chave = CamposLancamento {
+            chave: Some(texto.clone()),
+            ..Default::default()
+        }
+        .normalizar();
+        if aceita {
+            // a identidade e' comparada letra a letra: nada e' aparado
+            assert_eq!(pelo_fitid.expect("fitid").fitid, Some(texto.clone()));
+            assert_eq!(pela_chave.expect("chave").chave, Some(texto));
+        } else {
+            assert_eq!(pelo_fitid, Err(Invalido::Texto), "{texto:?}");
+            assert_eq!(pela_chave, Err(Invalido::Texto), "{texto:?}");
+        }
+    }
+}
+
+#[test]
+fn conta_lembra_e_esquece_o_numero_do_banco() {
+    let criada = CamposConta {
+        ref_banco: Some(Some("  12345-6 ".to_string())),
+        ..campos_da_conta()
+    }
+    .normalizar()
+    .expect("normalizar")
+    .sobre(None, id(2), id(1), ANTES)
+    .expect("criar");
+    assert_eq!(criada.ref_banco.as_deref(), Some("12345-6"));
+    let mantida = CamposConta {
+        nome: Some("Outra".to_string()),
+        ..Default::default()
+    }
+    .sobre(Some(&criada), id(2), id(1), DEPOIS)
+    .expect("alterar");
+    assert_eq!(mantida.ref_banco.as_deref(), Some("12345-6"));
+    let esquecida = CamposConta {
+        ref_banco: Some(None),
+        ..Default::default()
+    }
+    .sobre(Some(&mantida), id(2), id(1), DEPOIS)
+    .expect("esquecer");
+    assert_eq!(esquecida.ref_banco, None);
+    assert_eq!(
+        CamposConta {
+            ref_banco: Some(Some("   ".to_string())),
+            ..Default::default()
+        }
+        .normalizar(),
+        Err(Invalido::Texto)
+    );
+}
+
+#[test]
+fn regra_de_categoria_grava_o_texto_dobrado_e_recusa_o_curto() {
+    let campos = CamposRegraDeCategoria {
+        contem: Some("  Padaria São João ".to_string()),
+        categoria: Some(id(3)),
+        ..Default::default()
+    }
+    .normalizar()
+    .expect("normalizar");
+    assert_eq!(campos.contem.as_deref(), Some("padaria sao joao"));
+    let regra = campos.sobre(None, id(7), id(1), ANTES).expect("criar");
+    assert_eq!(
+        (regra.id, regra.espaco, regra.categoria, regra.excluido),
+        (id(7), id(1), id(3), false)
+    );
+    assert_eq!(regra.conferir(), Ok(()));
+    assert_eq!(
+        (regra.id(), regra.espaco(), regra.excluido()),
+        (id(7), id(1), false)
+    );
+    let excluida = CamposRegraDeCategoria::so_a_marca(true)
+        .sobre(Some(&regra), id(9), id(9), DEPOIS)
+        .expect("excluir");
+    assert!(excluida.excluido());
+    let curta = CamposRegraDeCategoria {
+        contem: Some(" ã ".to_string()),
+        ..Default::default()
+    };
+    assert_eq!(curta.normalizar(), Err(Invalido::Texto));
+    let duas = CamposRegraDeCategoria {
+        contem: Some("99".to_string()),
+        ..Default::default()
+    };
+    assert_eq!(
+        duas.normalizar().expect("duas").contem.as_deref(),
+        Some("99")
+    );
+    let longa = CamposRegraDeCategoria {
+        contem: Some("a".repeat(NOME_MAXIMO + 1)),
+        ..Default::default()
+    };
+    assert_eq!(longa.normalizar(), Err(Invalido::Texto));
+    assert_eq!(
+        CamposRegraDeCategoria::default().sobre(None, id(7), id(1), ANTES),
+        Err(Invalido::Incompleto)
+    );
+    // alterar a categoria mantem o texto e a criacao
+    let trocada = CamposRegraDeCategoria {
+        categoria: Some(id(4)),
+        ..Default::default()
+    }
+    .sobre(Some(&regra), id(9), id(9), DEPOIS)
+    .expect("alterar");
+    assert_eq!(
+        (
+            trocada.id,
+            trocada.contem.as_str(),
+            trocada.categoria,
+            trocada.criado_em,
+            trocada.alterado_em
+        ),
+        (id(7), "padaria sao joao", id(4), ANTES, DEPOIS)
+    );
+}
+
+#[test]
+fn molde_de_planilha_guarda_assinatura_e_molde_como_vieram() {
+    let campos = CamposMoldePlanilha {
+        assinatura: Some("data|historico|valor".to_string()),
+        molde: Some("{\"separador\":\"\t\"}".to_string()),
+        ..Default::default()
+    }
+    .normalizar()
+    .expect("tabulacao passa");
+    let molde = campos.sobre(None, id(8), id(1), ANTES).expect("criar");
+    assert_eq!(molde.assinatura, "data|historico|valor");
+    assert_eq!(molde.conferir(), Ok(()));
+    assert_eq!(
+        (molde.id(), molde.espaco(), molde.excluido()),
+        (id(8), id(1), false)
+    );
+    let excluido = CamposMoldePlanilha::so_a_marca(true)
+        .sobre(Some(&molde), id(9), id(9), DEPOIS)
+        .expect("excluir");
+    assert!(excluido.excluido());
+    assert_eq!(excluido.molde, molde.molde);
+    for ruim in [
+        String::new(),
+        "a\nb".to_string(),
+        "x".repeat(fin_tipos::MoldePlanilha::TEXTO_MAXIMO + 1),
+    ] {
+        assert_eq!(
+            CamposMoldePlanilha {
+                molde: Some(ruim.clone()),
+                ..Default::default()
+            }
+            .normalizar(),
+            Err(Invalido::Texto)
+        );
+        assert_eq!(
+            CamposMoldePlanilha {
+                assinatura: Some(ruim),
+                ..Default::default()
+            }
+            .normalizar(),
+            Err(Invalido::Texto)
+        );
+    }
+    let no_limite = "x".repeat(fin_tipos::MoldePlanilha::TEXTO_MAXIMO);
+    assert!(CamposMoldePlanilha {
+        molde: Some(no_limite),
+        ..Default::default()
+    }
+    .normalizar()
+    .is_ok());
+}
+
+#[test]
+fn regra_e_molde_marcam_e_viram_operacao() {
+    assert_eq!(CamposRegraDeCategoria::so_a_marca(true).marca(), Some(true));
+    assert_eq!(CamposMoldePlanilha::so_a_marca(false).marca(), Some(false));
+    assert_eq!(CamposRegraDeCategoria::default().marca(), None);
+    assert_eq!(CamposMoldePlanilha::default().marca(), None);
+    let regra = CamposRegraDeCategoria {
+        contem: Some("cafe".to_string()),
+        categoria: Some(id(3)),
+        excluido: None,
+    };
+    let operacao = Operacao {
+        aparelho: id(1),
+        seq: 1,
+        relogio: Relogio::novo(1, 0),
+        espaco: id(1),
+        alvo: id(7),
+        mudanca: regra.clone().mudanca(),
+    };
+    let json = serde_json::to_string(&operacao).expect("gravar");
+    assert!(
+        json.contains("\"entidade\":\"regra_de_categoria\""),
+        "{json}"
+    );
+    assert_eq!(
+        serde_json::from_str::<Operacao>(&json).expect("ler"),
+        operacao
+    );
+    let molde = CamposMoldePlanilha {
+        assinatura: Some("a|b".to_string()),
+        molde: Some("{}".to_string()),
+        excluido: Some(false),
+    };
+    let json = serde_json::to_string(&molde.clone().mudanca()).expect("gravar");
+    assert!(json.contains("\"entidade\":\"molde_planilha\""), "{json}");
+    assert_eq!(
+        serde_json::from_str::<Mudanca>(&json).expect("ler"),
+        Mudanca::MoldePlanilha(molde)
+    );
 }

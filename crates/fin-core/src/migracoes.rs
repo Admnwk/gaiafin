@@ -12,7 +12,7 @@ use fin_tipos::Relogio;
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 
 /// A versao do desenho das tabelas que este programa conhece.
-pub const ESQUEMA: u32 = 5;
+pub const ESQUEMA: u32 = 6;
 
 type Passo = fn(&Transaction<'_>) -> Result<(), Erro>;
 
@@ -23,6 +23,7 @@ const PASSOS: [Passo; ESQUEMA as usize] = [
     aparencia,
     cartao_e_fixas,
     plano_e_metas,
+    importacao,
 ];
 
 /// Leva o arquivo ate' o desenho de tabelas deste programa.
@@ -290,6 +291,89 @@ fn plano_e_metas(tx: &Transaction<'_>) -> Result<(), Erro> {
         ) STRICT, WITHOUT ROWID;
         CREATE INDEX objetivo_espaco ON objetivo (espaco_id);
         CREATE UNIQUE INDEX objetivo_conta ON objetivo (conta_id) WHERE excluido = 0;",
+    )?;
+    Ok(())
+}
+
+/// Versao 6: a importacao de extrato.
+///
+/// O lancamento ganha a identidade da linha do extrato (a do banco, `fitid`, e a `chave` da linha): entre os vivos
+/// de uma conta, cada uma e' de um lancamento so' -- conferido pelo nucleo na mesma transacao da escrita, e NAO por
+/// indice unico: dois aparelhos que confirmam a mesma linha antes de sincronizar gerariam operacoes que o indice
+/// recusaria, e o recebimento travaria; assim chegam os dois lancamentos, e quem usa exclui um. O mesmo vale para
+/// a assinatura do molde. A conta lembra o numero dela no banco (`ref_banco`). A
+/// `regra_categoria` e o `molde_planilha` entram no registro de operacoes (valem em todo aparelho); a `importacao`
+/// (o resumo de cada arquivo) e a `caixa` (as linhas "A confirmar") sao so' deste aparelho: o que sai da caixa vira
+/// lancamento, e o lancamento e' que viaja. O item da caixa nunca e' apagado: o resolvido (confirmado, casado ou
+/// descartado) guarda a identidade, e a mesma linha nao volta no proximo arquivo.
+fn importacao(tx: &Transaction<'_>) -> Result<(), Erro> {
+    tx.execute_batch(
+        "ALTER TABLE lancamento ADD COLUMN fitid TEXT;
+        ALTER TABLE lancamento ADD COLUMN chave TEXT;
+        CREATE INDEX lancamento_fitid ON lancamento (conta_id, fitid) WHERE fitid IS NOT NULL;
+        CREATE INDEX lancamento_chave ON lancamento (conta_id, chave) WHERE chave IS NOT NULL;
+
+        ALTER TABLE conta ADD COLUMN ref_banco TEXT;
+
+        CREATE TABLE regra_categoria (
+            id TEXT NOT NULL PRIMARY KEY,
+            espaco_id TEXT NOT NULL REFERENCES espaco (id),
+            contem TEXT NOT NULL CHECK (length(contem) >= 2),
+            categoria_id TEXT NOT NULL REFERENCES categoria (id),
+            criado_em INTEGER NOT NULL,
+            alterado_em INTEGER NOT NULL,
+            excluido INTEGER NOT NULL CHECK (excluido IN (0, 1))
+        ) STRICT, WITHOUT ROWID;
+        CREATE INDEX regra_categoria_espaco ON regra_categoria (espaco_id);
+
+        CREATE TABLE molde_planilha (
+            id TEXT NOT NULL PRIMARY KEY,
+            espaco_id TEXT NOT NULL REFERENCES espaco (id),
+            assinatura TEXT NOT NULL CHECK (assinatura <> ''),
+            molde TEXT NOT NULL,
+            criado_em INTEGER NOT NULL,
+            alterado_em INTEGER NOT NULL,
+            excluido INTEGER NOT NULL CHECK (excluido IN (0, 1))
+        ) STRICT, WITHOUT ROWID;
+        CREATE INDEX molde_planilha_assinatura ON molde_planilha (espaco_id, assinatura);
+
+        CREATE TABLE importacao (
+            id TEXT NOT NULL PRIMARY KEY,
+            espaco_id TEXT NOT NULL REFERENCES espaco (id),
+            conta_id TEXT NOT NULL REFERENCES conta (id),
+            arquivo TEXT NOT NULL,
+            formato TEXT NOT NULL CHECK (formato IN ('ofx', 'planilha')),
+            quando INTEGER NOT NULL,
+            lidas INTEGER NOT NULL CHECK (lidas >= 0),
+            novas INTEGER NOT NULL CHECK (novas >= 0),
+            repetidas INTEGER NOT NULL CHECK (repetidas >= 0),
+            instaveis INTEGER NOT NULL CHECK (instaveis >= 0),
+            nao_lidas TEXT NOT NULL
+        ) STRICT, WITHOUT ROWID;
+        CREATE INDEX importacao_arquivo ON importacao (espaco_id, arquivo);
+
+        CREATE TABLE caixa (
+            id TEXT NOT NULL PRIMARY KEY,
+            espaco_id TEXT NOT NULL REFERENCES espaco (id),
+            conta_id TEXT NOT NULL REFERENCES conta (id),
+            importacao_id TEXT NOT NULL REFERENCES importacao (id),
+            valor INTEGER NOT NULL CHECK (valor <> 0),
+            data TEXT NOT NULL CHECK (data IS date(data)),
+            descricao TEXT NOT NULL,
+            fitid TEXT,
+            chave TEXT NOT NULL,
+            candidatos TEXT NOT NULL,
+            situacao TEXT NOT NULL
+                CHECK (situacao IN ('pendente', 'confirmada', 'casada', 'descartada')),
+            lancamento_id TEXT REFERENCES lancamento (id),
+            criado_em INTEGER NOT NULL,
+            resolvido_em INTEGER,
+            CHECK ((situacao IN ('confirmada', 'casada')) = (lancamento_id IS NOT NULL)),
+            CHECK ((situacao = 'pendente') = (resolvido_em IS NULL))
+        ) STRICT, WITHOUT ROWID;
+        CREATE UNIQUE INDEX caixa_chave ON caixa (conta_id, chave);
+        CREATE UNIQUE INDEX caixa_fitid ON caixa (conta_id, fitid) WHERE fitid IS NOT NULL;
+        CREATE INDEX caixa_situacao ON caixa (espaco_id, situacao, data);",
     )?;
     Ok(())
 }

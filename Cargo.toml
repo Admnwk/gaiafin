@@ -17,6 +17,8 @@ aes-gcm = { version = "0.11.1", default-features = false, features = ["aes", "al
 argon2 = { version = "0.6.0", default-features = false, features = ["alloc", "zeroize"] }
 # A frase de recuperacao: a lista de 2048 palavras em portugues e a soma de verificacao dela.
 bip39 = { version = "3.0.0", default-features = false, features = ["portuguese"] }
+# A identidade do arquivo de extrato importado (o mesmo arquivo de novo e' reconhecido). Ja' vem com o Argon2.
+blake2 = { version = "0.11.0", default-features = false }
 getrandom = "0.4.3"
 # O SQLite e' o SQLCipher: o arquivo do banco inteiro fica cifrado. O OpenSSL vem embutido (sem ele o build pede um
 # OpenSSL instalado); para apontar um ja' compilado, defina OPENSSL_NO_VENDOR=1 e as variaveis OPENSSL_* do alvo.
@@ -26,6 +28,7 @@ serde_json = "1.0.157"
 thiserror = "2.0.21"
 zeroize = "1.9.2"
 fin-core = { path = "crates/fin-core" }
+fin-importa = { path = "crates/fin-importa" }
 fin-tipos = { path = "crates/fin-tipos" }
 
 # Derivar a chave do segredo e' caro de proposito; sem otimizacao cada teste da guarda levaria segundos.

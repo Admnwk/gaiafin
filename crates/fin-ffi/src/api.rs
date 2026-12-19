@@ -789,6 +789,8 @@ pub fn salvar_conta(
                 dia_vencimento: mudou(dados.dia_vencimento, &atual.dia_vencimento),
                 limite: mudou(limite, &atual.limite),
                 conta_pagamento: mudou(conta_pagamento, &atual.conta_pagamento),
+                // o numero no banco e' lembrado pela importacao, nao pela tela da conta
+                ref_banco: None,
                 excluido: None,
             };
             if campos == tipos::CamposConta::default() {
@@ -808,6 +810,7 @@ pub fn salvar_conta(
                 dia_vencimento: Some(dados.dia_vencimento),
                 limite: Some(limite),
                 conta_pagamento: Some(conta_pagamento),
+                ref_banco: None,
                 excluido: None,
             };
             banco.criar(id_de(&espaco)?, campos)?
