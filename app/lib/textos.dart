@@ -64,6 +64,14 @@ const Map<String, String> _erros = {
   'teto.valor':
       'O teto precisa ser maior que zero e ficar numa categoria de despesa.',
   'meta.campos': 'Confira a meta: valor maior que zero, prazo depois do início e uma conta que não seja cartão nem de outra meta.',
+  'importar.nao_e_extrato':
+      'Não reconheci esse arquivo. Use o extrato em OFX ou em planilha (CSV).',
+  'importar.grande': 'Esse arquivo é grande demais para um extrato.',
+  'importar.molde': 'Confira as colunas: escolha a data, a descrição e o valor (ou débito e crédito).',
+  'importar.destino': 'Escolha em que conta entra cada conta do arquivo.',
+  'importar.ja_importada': 'Essa linha do extrato já foi lançada nesta conta.',
+  'importar.nao_casa':
+      'Esse lançamento não pode ser esta linha: confira a conta e o valor.',
   'cofre.cancelado': 'A biometria foi cancelada.',
   'cofre.indisponivel': 'Este aparelho não tem biometria pronta para usar.',
   'cofre.invalidado':

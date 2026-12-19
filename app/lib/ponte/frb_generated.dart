@@ -8,6 +8,7 @@
 // ignore_for_file: unused_import, unused_element, unnecessary_import, duplicate_ignore, invalid_use_of_internal_member, annotate_overrides, non_constant_identifier_names, curly_braces_in_flow_control_structures, prefer_const_literals_to_create_immutables, unused_field
 
 import 'api.dart';
+import 'api/importacao.dart';
 
 import 'dart:async';
 import 'dart:convert';
@@ -73,7 +74,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.12.0';
 
   @override
-  int get rustContentHash => 962434033;
+  int get rustContentHash => 1394015172;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -99,7 +100,14 @@ abstract class RustLibApi extends BaseApi {
 
   Future<Autoteste> crateApiAutoteste({required String pasta});
 
+  Future<List<ItemDaCaixa>> crateApiImportacaoCaixa({required String espaco});
+
   Future<Cartao> crateApiCartao({required String conta, required String hoje});
+
+  Future<Movimento> crateApiImportacaoCasarItem({
+    required String item,
+    required String lancamento,
+  });
 
   Future<List<Categoria>> crateApiCategorias({required String espaco});
 
@@ -114,6 +122,15 @@ abstract class RustLibApi extends BaseApi {
     required String fixa,
     required String competencia,
     required AjusteDaPrevista ajuste,
+  });
+
+  Future<Movimento> crateApiImportacaoConfirmarItem({
+    required String item,
+    required AjusteDoItem ajuste,
+  });
+
+  Future<List<Movimento>> crateApiImportacaoConfirmarItens({
+    required List<String> itens,
   });
 
   Future<List<Conta>> crateApiContas({required String espaco});
@@ -138,6 +155,8 @@ abstract class RustLibApi extends BaseApi {
     required String desde,
   });
 
+  Future<void> crateApiImportacaoDescartarItem({required String item});
+
   Future<List<Espaco>> crateApiEspacos();
 
   EstadoDaSessao crateApiEstadoDaSessao();
@@ -155,6 +174,13 @@ abstract class RustLibApi extends BaseApi {
 
   Future<Habitos> crateApiHabitos({required String espaco});
 
+  Future<List<ResumoDaImportacao>> crateApiImportacaoImportarArquivo({
+    required String espaco,
+    required List<int> bytes,
+    MoldeDaPlanilha? molde,
+    required List<DestinoDaConta> destinos,
+  });
+
   Future<void> crateApiIniciar();
 
   Future<Rascunho> crateApiInterpretar({
@@ -162,9 +188,17 @@ abstract class RustLibApi extends BaseApi {
     required String linha,
   });
 
+  Future<int> crateApiImportacaoItensNaCaixa({required String espaco});
+
   Future<List<Movimento>> crateApiLancamentosDaFatura({
     required String conta,
     required String mes,
+  });
+
+  Future<ArquivoLido> crateApiImportacaoLerArquivo({
+    required String espaco,
+    required List<int> bytes,
+    MoldeDaPlanilha? molde,
   });
 
   Future<List<Meta>> crateApiMetas({required String espaco});
@@ -217,6 +251,8 @@ abstract class RustLibApi extends BaseApi {
     required TipoDeSegredo tipo,
   });
 
+  Future<List<Regra>> crateApiImportacaoRegras({required String espaco});
+
   Future<void> crateApiRestaurar({
     required TipoDeRegistro tipo,
     required String id,
@@ -252,6 +288,13 @@ abstract class RustLibApi extends BaseApi {
     required String espaco,
     String? id,
     required DadosDaMeta dados,
+  });
+
+  Future<Regra> crateApiImportacaoSalvarRegra({
+    required String espaco,
+    String? id,
+    required String contem,
+    required String categoria,
   });
 
   Future<Movimento> crateApiSalvarTransferencia({
@@ -421,6 +464,34 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "autoteste", argNames: ["pasta"]);
 
   @override
+  Future<List<ItemDaCaixa>> crateApiImportacaoCaixa({required String espaco}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(espaco, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 5,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_item_da_caixa,
+          decodeErrorData: sse_decode_falha,
+        ),
+        constMeta: kCrateApiImportacaoCaixaConstMeta,
+        argValues: [espaco],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiImportacaoCaixaConstMeta =>
+      const TaskConstMeta(debugName: "caixa", argNames: ["espaco"]);
+
+  @override
   Future<Cartao> crateApiCartao({required String conta, required String hoje}) {
     return handler.executeNormal(
       NormalTask(
@@ -431,7 +502,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 5,
+            funcId: 6,
             port: port_,
           );
         },
@@ -450,6 +521,41 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "cartao", argNames: ["conta", "hoje"]);
 
   @override
+  Future<Movimento> crateApiImportacaoCasarItem({
+    required String item,
+    required String lancamento,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(item, serializer);
+          sse_encode_String(lancamento, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 7,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_movimento,
+          decodeErrorData: sse_decode_falha,
+        ),
+        constMeta: kCrateApiImportacaoCasarItemConstMeta,
+        argValues: [item, lancamento],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiImportacaoCasarItemConstMeta =>
+      const TaskConstMeta(
+        debugName: "casar_item",
+        argNames: ["item", "lancamento"],
+      );
+
+  @override
   Future<List<Categoria>> crateApiCategorias({required String espaco}) {
     return handler.executeNormal(
       NormalTask(
@@ -459,7 +565,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 6,
+            funcId: 8,
             port: port_,
           );
         },
@@ -486,7 +592,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 7,
+            funcId: 9,
             port: port_,
           );
         },
@@ -515,7 +621,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(inicio, serializer);
           sse_encode_u_32(limite, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 8)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 10)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_String,
@@ -549,7 +655,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 9,
+            funcId: 11,
             port: port_,
           );
         },
@@ -570,6 +676,71 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   );
 
   @override
+  Future<Movimento> crateApiImportacaoConfirmarItem({
+    required String item,
+    required AjusteDoItem ajuste,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(item, serializer);
+          sse_encode_box_autoadd_ajuste_do_item(ajuste, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 12,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_movimento,
+          decodeErrorData: sse_decode_falha,
+        ),
+        constMeta: kCrateApiImportacaoConfirmarItemConstMeta,
+        argValues: [item, ajuste],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiImportacaoConfirmarItemConstMeta =>
+      const TaskConstMeta(
+        debugName: "confirmar_item",
+        argNames: ["item", "ajuste"],
+      );
+
+  @override
+  Future<List<Movimento>> crateApiImportacaoConfirmarItens({
+    required List<String> itens,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_list_String(itens, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 13,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_movimento,
+          decodeErrorData: sse_decode_falha,
+        ),
+        constMeta: kCrateApiImportacaoConfirmarItensConstMeta,
+        argValues: [itens],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiImportacaoConfirmarItensConstMeta =>
+      const TaskConstMeta(debugName: "confirmar_itens", argNames: ["itens"]);
+
+  @override
   Future<List<Conta>> crateApiContas({required String espaco}) {
     return handler.executeNormal(
       NormalTask(
@@ -579,7 +750,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 10,
+            funcId: 14,
             port: port_,
           );
         },
@@ -607,7 +778,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 11,
+            funcId: 15,
             port: port_,
           );
         },
@@ -639,7 +810,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 12,
+            funcId: 16,
             port: port_,
           );
         },
@@ -675,7 +846,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 13,
+            funcId: 17,
             port: port_,
           );
         },
@@ -713,7 +884,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 14,
+            funcId: 18,
             port: port_,
           );
         },
@@ -734,6 +905,34 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   );
 
   @override
+  Future<void> crateApiImportacaoDescartarItem({required String item}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(item, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 19,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_falha,
+        ),
+        constMeta: kCrateApiImportacaoDescartarItemConstMeta,
+        argValues: [item],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiImportacaoDescartarItemConstMeta =>
+      const TaskConstMeta(debugName: "descartar_item", argNames: ["item"]);
+
+  @override
   Future<List<Espaco>> crateApiEspacos() {
     return handler.executeNormal(
       NormalTask(
@@ -742,7 +941,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 15,
+            funcId: 20,
             port: port_,
           );
         },
@@ -766,7 +965,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 16)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 21)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_estado_da_sessao,
@@ -796,7 +995,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 17,
+            funcId: 22,
             port: port_,
           );
         },
@@ -824,7 +1023,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 18,
+            funcId: 23,
             port: port_,
           );
         },
@@ -851,7 +1050,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 19,
+            funcId: 24,
             port: port_,
           );
         },
@@ -878,7 +1077,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 20,
+            funcId: 25,
             port: port_,
           );
         },
@@ -909,7 +1108,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 21,
+            funcId: 26,
             port: port_,
           );
         },
@@ -928,6 +1127,45 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "habitos", argNames: ["espaco"]);
 
   @override
+  Future<List<ResumoDaImportacao>> crateApiImportacaoImportarArquivo({
+    required String espaco,
+    required List<int> bytes,
+    MoldeDaPlanilha? molde,
+    required List<DestinoDaConta> destinos,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(espaco, serializer);
+          sse_encode_list_prim_u_8_loose(bytes, serializer);
+          sse_encode_opt_box_autoadd_molde_da_planilha(molde, serializer);
+          sse_encode_list_destino_da_conta(destinos, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 27,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_resumo_da_importacao,
+          decodeErrorData: sse_decode_falha,
+        ),
+        constMeta: kCrateApiImportacaoImportarArquivoConstMeta,
+        argValues: [espaco, bytes, molde, destinos],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiImportacaoImportarArquivoConstMeta =>
+      const TaskConstMeta(
+        debugName: "importar_arquivo",
+        argNames: ["espaco", "bytes", "molde", "destinos"],
+      );
+
+  @override
   Future<void> crateApiIniciar() {
     return handler.executeNormal(
       NormalTask(
@@ -936,7 +1174,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 22,
+            funcId: 28,
             port: port_,
           );
         },
@@ -968,7 +1206,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 23,
+            funcId: 29,
             port: port_,
           );
         },
@@ -989,6 +1227,34 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   );
 
   @override
+  Future<int> crateApiImportacaoItensNaCaixa({required String espaco}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(espaco, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 30,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_u_32,
+          decodeErrorData: sse_decode_falha,
+        ),
+        constMeta: kCrateApiImportacaoItensNaCaixaConstMeta,
+        argValues: [espaco],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiImportacaoItensNaCaixaConstMeta =>
+      const TaskConstMeta(debugName: "itens_na_caixa", argNames: ["espaco"]);
+
+  @override
   Future<List<Movimento>> crateApiLancamentosDaFatura({
     required String conta,
     required String mes,
@@ -1002,7 +1268,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 24,
+            funcId: 31,
             port: port_,
           );
         },
@@ -1024,6 +1290,43 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<ArquivoLido> crateApiImportacaoLerArquivo({
+    required String espaco,
+    required List<int> bytes,
+    MoldeDaPlanilha? molde,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(espaco, serializer);
+          sse_encode_list_prim_u_8_loose(bytes, serializer);
+          sse_encode_opt_box_autoadd_molde_da_planilha(molde, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 32,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_arquivo_lido,
+          decodeErrorData: sse_decode_falha,
+        ),
+        constMeta: kCrateApiImportacaoLerArquivoConstMeta,
+        argValues: [espaco, bytes, molde],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiImportacaoLerArquivoConstMeta =>
+      const TaskConstMeta(
+        debugName: "ler_arquivo",
+        argNames: ["espaco", "bytes", "molde"],
+      );
+
+  @override
   Future<List<Meta>> crateApiMetas({required String espaco}) {
     return handler.executeNormal(
       NormalTask(
@@ -1033,7 +1336,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 25,
+            funcId: 33,
             port: port_,
           );
         },
@@ -1065,7 +1368,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 26,
+            funcId: 34,
             port: port_,
           );
         },
@@ -1099,7 +1402,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 27,
+            funcId: 35,
             port: port_,
           );
         },
@@ -1135,7 +1438,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 28,
+            funcId: 36,
             port: port_,
           );
         },
@@ -1169,7 +1472,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 29,
+            funcId: 37,
             port: port_,
           );
         },
@@ -1198,7 +1501,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 30,
+            funcId: 38,
             port: port_,
           );
         },
@@ -1234,7 +1537,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 31,
+            funcId: 39,
             port: port_,
           );
         },
@@ -1270,7 +1573,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 32,
+            funcId: 40,
             port: port_,
           );
         },
@@ -1304,7 +1607,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 33,
+            funcId: 41,
             port: port_,
           );
         },
@@ -1342,7 +1645,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 34,
+            funcId: 42,
             port: port_,
           );
         },
@@ -1363,6 +1666,34 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   );
 
   @override
+  Future<List<Regra>> crateApiImportacaoRegras({required String espaco}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(espaco, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 43,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_regra,
+          decodeErrorData: sse_decode_falha,
+        ),
+        constMeta: kCrateApiImportacaoRegrasConstMeta,
+        argValues: [espaco],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiImportacaoRegrasConstMeta =>
+      const TaskConstMeta(debugName: "regras", argNames: ["espaco"]);
+
+  @override
   Future<void> crateApiRestaurar({
     required TipoDeRegistro tipo,
     required String id,
@@ -1376,7 +1707,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 35,
+            funcId: 44,
             port: port_,
           );
         },
@@ -1404,7 +1735,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 36,
+            funcId: 45,
             port: port_,
           );
         },
@@ -1440,7 +1771,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 37,
+            funcId: 46,
             port: port_,
           );
         },
@@ -1476,7 +1807,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 38,
+            funcId: 47,
             port: port_,
           );
         },
@@ -1512,7 +1843,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 39,
+            funcId: 48,
             port: port_,
           );
         },
@@ -1548,7 +1879,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 40,
+            funcId: 49,
             port: port_,
           );
         },
@@ -1584,7 +1915,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 41,
+            funcId: 50,
             port: port_,
           );
         },
@@ -1605,6 +1936,45 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   );
 
   @override
+  Future<Regra> crateApiImportacaoSalvarRegra({
+    required String espaco,
+    String? id,
+    required String contem,
+    required String categoria,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(espaco, serializer);
+          sse_encode_opt_String(id, serializer);
+          sse_encode_String(contem, serializer);
+          sse_encode_String(categoria, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 51,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_regra,
+          decodeErrorData: sse_decode_falha,
+        ),
+        constMeta: kCrateApiImportacaoSalvarRegraConstMeta,
+        argValues: [espaco, id, contem, categoria],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiImportacaoSalvarRegraConstMeta =>
+      const TaskConstMeta(
+        debugName: "salvar_regra",
+        argNames: ["espaco", "id", "contem", "categoria"],
+      );
+
+  @override
   Future<Movimento> crateApiSalvarTransferencia({
     required String espaco,
     String? id,
@@ -1620,7 +1990,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 42,
+            funcId: 52,
             port: port_,
           );
         },
@@ -1652,7 +2022,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(segredo, serializer);
           sse_encode_tipo_de_segredo(tipo, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 43)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 53)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_bool,
@@ -1680,7 +2050,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 44,
+            funcId: 54,
             port: port_,
           );
         },
@@ -1712,7 +2082,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 45,
+            funcId: 55,
             port: port_,
           );
         },
@@ -1742,7 +2112,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 46,
+            funcId: 56,
             port: port_,
           );
         },
@@ -1776,7 +2146,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 47,
+            funcId: 57,
             port: port_,
           );
         },
@@ -1814,7 +2184,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 48,
+            funcId: 58,
             port: port_,
           );
         },
@@ -1854,6 +2224,37 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  AjusteDoItem dco_decode_ajuste_do_item(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    return AjusteDoItem(
+      categoria: dco_decode_opt_String(arr[0]),
+      valor: dco_decode_opt_box_autoadd_i_64(arr[1]),
+      data: dco_decode_opt_String(arr[2]),
+      descricao: dco_decode_opt_String(arr[3]),
+      fatura: dco_decode_opt_String(arr[4]),
+    );
+  }
+
+  @protected
+  ArquivoLido dco_decode_arquivo_lido(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    return ArquivoLido(
+      formato: dco_decode_formato_do_arquivo(arr[0]),
+      contas: dco_decode_list_conta_no_arquivo(arr[1]),
+      naoLidas: dco_decode_list_nao_lida(arr[2]),
+      avisos: dco_decode_list_aviso_da_leitura(arr[3]),
+      planilha: dco_decode_opt_box_autoadd_planilha_lida(arr[4]),
+      jaImportado: dco_decode_list_resumo_da_importacao(arr[5]),
+    );
+  }
+
+  @protected
   Autoteste dco_decode_autoteste(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -1871,6 +2272,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  AvisoDaLeitura dco_decode_aviso_da_leitura(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return AvisoDaLeitura(
+      tipo: dco_decode_tipo_de_aviso(arr[0]),
+      quantas: dco_decode_u_32(arr[1]),
+    );
+  }
+
+  @protected
   bool dco_decode_bool(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as bool;
@@ -1880,6 +2293,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   AjusteDaPrevista dco_decode_box_autoadd_ajuste_da_prevista(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_ajuste_da_prevista(raw);
+  }
+
+  @protected
+  AjusteDoItem dco_decode_box_autoadd_ajuste_do_item(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_ajuste_do_item(raw);
   }
 
   @protected
@@ -1933,9 +2352,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  MoldeDaPlanilha dco_decode_box_autoadd_molde_da_planilha(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_molde_da_planilha(raw);
+  }
+
+  @protected
   Origem dco_decode_box_autoadd_origem(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_origem(raw);
+  }
+
+  @protected
+  PlanilhaLida dco_decode_box_autoadd_planilha_lida(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_planilha_lida(raw);
   }
 
   @protected
@@ -1952,6 +2383,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   @protected
   int dco_decode_box_autoadd_u_16(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as int;
+  }
+
+  @protected
+  int dco_decode_box_autoadd_u_32(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as int;
   }
@@ -2026,6 +2463,25 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return ContaFixa(
       id: dco_decode_String(arr[0]),
       dados: dco_decode_dados_da_conta_fixa(arr[1]),
+    );
+  }
+
+  @protected
+  ContaNoArquivo dco_decode_conta_no_arquivo(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 9)
+      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
+    return ContaNoArquivo(
+      banco: dco_decode_opt_String(arr[0]),
+      numero: dco_decode_opt_String(arr[1]),
+      tipo: dco_decode_tipo_no_arquivo(arr[2]),
+      saldo: dco_decode_opt_box_autoadd_i_64(arr[3]),
+      saldoEm: dco_decode_opt_String(arr[4]),
+      linhas: dco_decode_u_32(arr[5]),
+      de: dco_decode_opt_String(arr[6]),
+      ate: dco_decode_opt_String(arr[7]),
+      contaLembrada: dco_decode_opt_String(arr[8]),
     );
   }
 
@@ -2132,6 +2588,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  DestinoDaConta dco_decode_destino_da_conta(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return DestinoDaConta(
+      indice: dco_decode_u_32(arr[0]),
+      conta: dco_decode_String(arr[1]),
+    );
+  }
+
+  @protected
   DiaProjetado dco_decode_dia_projetado(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -2213,6 +2681,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  FormatoDoArquivo dco_decode_formato_do_arquivo(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return FormatoDoArquivo.values[raw as int];
+  }
+
+  @protected
   Frequencia dco_decode_frequencia(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return Frequencia.values[raw as int];
@@ -2244,9 +2718,33 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  ItemDaCaixa dco_decode_item_da_caixa(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 8)
+      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
+    return ItemDaCaixa(
+      id: dco_decode_String(arr[0]),
+      conta: dco_decode_String(arr[1]),
+      importacao: dco_decode_String(arr[2]),
+      data: dco_decode_String(arr[3]),
+      valor: dco_decode_i_64(arr[4]),
+      descricao: dco_decode_String(arr[5]),
+      categoria: dco_decode_opt_String(arr[6]),
+      candidatos: dco_decode_list_movimento(arr[7]),
+    );
+  }
+
+  @protected
   List<String> dco_decode_list_String(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_String).toList();
+  }
+
+  @protected
+  List<AvisoDaLeitura> dco_decode_list_aviso_da_leitura(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_aviso_da_leitura).toList();
   }
 
   @protected
@@ -2274,6 +2772,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<ContaNoArquivo> dco_decode_list_conta_no_arquivo(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_conta_no_arquivo).toList();
+  }
+
+  @protected
+  List<DestinoDaConta> dco_decode_list_destino_da_conta(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_destino_da_conta).toList();
+  }
+
+  @protected
   List<DiaProjetado> dco_decode_list_dia_projetado(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_dia_projetado).toList();
@@ -2289,6 +2799,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   List<Fatura> dco_decode_list_fatura(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_fatura).toList();
+  }
+
+  @protected
+  List<ItemDaCaixa> dco_decode_list_item_da_caixa(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_item_da_caixa).toList();
+  }
+
+  @protected
+  List<List<String>> dco_decode_list_list_String(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_list_String).toList();
   }
 
   @protected
@@ -2310,9 +2832,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<NaoLida> dco_decode_list_nao_lida(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_nao_lida).toList();
+  }
+
+  @protected
   List<Prevista> dco_decode_list_prevista(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_prevista).toList();
+  }
+
+  @protected
+  Uint32List dco_decode_list_prim_u_32_strict(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as Uint32List;
   }
 
   @protected
@@ -2325,6 +2859,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as Uint8List;
+  }
+
+  @protected
+  List<Regra> dco_decode_list_regra(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_regra).toList();
+  }
+
+  @protected
+  List<ResumoDaImportacao> dco_decode_list_resumo_da_importacao(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_resumo_da_importacao).toList();
   }
 
   @protected
@@ -2374,6 +2920,34 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  MoldeDaPlanilha dco_decode_molde_da_planilha(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 12)
+      throw Exception('unexpected arr length: expect 12 but see ${arr.length}');
+    return MoldeDaPlanilha(
+      separador: dco_decode_String(arr[0]),
+      decimalVirgula: dco_decode_bool(arr[1]),
+      dataAnoPrimeiro: dco_decode_bool(arr[2]),
+      cabecalho: dco_decode_opt_box_autoadd_u_32(arr[3]),
+      colunaData: dco_decode_u_32(arr[4]),
+      colunasDescricao: dco_decode_list_prim_u_32_strict(arr[5]),
+      colunaValor: dco_decode_opt_box_autoadd_u_32(arr[6]),
+      colunaDebito: dco_decode_opt_box_autoadd_u_32(arr[7]),
+      colunaCredito: dco_decode_opt_box_autoadd_u_32(arr[8]),
+      colunaNumero: dco_decode_opt_box_autoadd_u_32(arr[9]),
+      colunaFitid: dco_decode_opt_box_autoadd_u_32(arr[10]),
+      inverter: dco_decode_bool(arr[11]),
+    );
+  }
+
+  @protected
+  MotivoDaNaoLida dco_decode_motivo_da_nao_lida(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return MotivoDaNaoLida.values[raw as int];
+  }
+
+  @protected
   Movimento dco_decode_movimento(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -2397,6 +2971,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  NaoLida dco_decode_nao_lida(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return NaoLida(
+      onde: dco_decode_u_32(arr[0]),
+      motivo: dco_decode_motivo_da_nao_lida(arr[1]),
+      texto: dco_decode_String(arr[2]),
+    );
+  }
+
+  @protected
   NaturezaDaCategoria dco_decode_natureza_da_categoria(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return NaturezaDaCategoria.values[raw as int];
@@ -2415,9 +3002,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  MoldeDaPlanilha? dco_decode_opt_box_autoadd_molde_da_planilha(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_molde_da_planilha(raw);
+  }
+
+  @protected
   Origem? dco_decode_opt_box_autoadd_origem(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_origem(raw);
+  }
+
+  @protected
+  PlanilhaLida? dco_decode_opt_box_autoadd_planilha_lida(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_planilha_lida(raw);
   }
 
   @protected
@@ -2443,6 +3042,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  int? dco_decode_opt_box_autoadd_u_32(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_u_32(raw);
+  }
+
+  @protected
   int? dco_decode_opt_box_autoadd_u_8(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_u_8(raw);
@@ -2452,6 +3057,27 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   Origem dco_decode_origem(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return Origem.values[raw as int];
+  }
+
+  @protected
+  OrigemDoMolde dco_decode_origem_do_molde(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return OrigemDoMolde.values[raw as int];
+  }
+
+  @protected
+  PlanilhaLida dco_decode_planilha_lida(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    return PlanilhaLida(
+      assinatura: dco_decode_String(arr[0]),
+      campos: dco_decode_list_String(arr[1]),
+      amostra: dco_decode_list_list_String(arr[2]),
+      molde: dco_decode_molde_da_planilha(arr[3]),
+      origem: dco_decode_origem_do_molde(arr[4]),
+    );
   }
 
   @protected
@@ -2510,6 +3136,38 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       conta: dco_decode_opt_String(arr[1]),
       categoria: dco_decode_opt_String(arr[2]),
       descricao: dco_decode_String(arr[3]),
+    );
+  }
+
+  @protected
+  Regra dco_decode_regra(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return Regra(
+      id: dco_decode_String(arr[0]),
+      contem: dco_decode_String(arr[1]),
+      categoria: dco_decode_String(arr[2]),
+    );
+  }
+
+  @protected
+  ResumoDaImportacao dco_decode_resumo_da_importacao(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 9)
+      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
+    return ResumoDaImportacao(
+      id: dco_decode_String(arr[0]),
+      conta: dco_decode_String(arr[1]),
+      formato: dco_decode_formato_do_arquivo(arr[2]),
+      quandoMs: dco_decode_i_64(arr[3]),
+      lidas: dco_decode_u_32(arr[4]),
+      novas: dco_decode_u_32(arr[5]),
+      repetidas: dco_decode_u_32(arr[6]),
+      instaveis: dco_decode_u_32(arr[7]),
+      naoLidas: dco_decode_list_nao_lida(arr[8]),
     );
   }
 
@@ -2594,6 +3252,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  TipoDeAviso dco_decode_tipo_de_aviso(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return TipoDeAviso.values[raw as int];
+  }
+
+  @protected
   TipoDeConta dco_decode_tipo_de_conta(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return TipoDeConta.values[raw as int];
@@ -2615,6 +3279,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TipoDeSegredo dco_decode_tipo_de_segredo(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return TipoDeSegredo.values[raw as int];
+  }
+
+  @protected
+  TipoNoArquivo dco_decode_tipo_no_arquivo(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return TipoNoArquivo.values[raw as int];
   }
 
   @protected
@@ -2670,6 +3340,42 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  AjusteDoItem sse_decode_ajuste_do_item(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_categoria = sse_decode_opt_String(deserializer);
+    var var_valor = sse_decode_opt_box_autoadd_i_64(deserializer);
+    var var_data = sse_decode_opt_String(deserializer);
+    var var_descricao = sse_decode_opt_String(deserializer);
+    var var_fatura = sse_decode_opt_String(deserializer);
+    return AjusteDoItem(
+      categoria: var_categoria,
+      valor: var_valor,
+      data: var_data,
+      descricao: var_descricao,
+      fatura: var_fatura,
+    );
+  }
+
+  @protected
+  ArquivoLido sse_decode_arquivo_lido(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_formato = sse_decode_formato_do_arquivo(deserializer);
+    var var_contas = sse_decode_list_conta_no_arquivo(deserializer);
+    var var_naoLidas = sse_decode_list_nao_lida(deserializer);
+    var var_avisos = sse_decode_list_aviso_da_leitura(deserializer);
+    var var_planilha = sse_decode_opt_box_autoadd_planilha_lida(deserializer);
+    var var_jaImportado = sse_decode_list_resumo_da_importacao(deserializer);
+    return ArquivoLido(
+      formato: var_formato,
+      contas: var_contas,
+      naoLidas: var_naoLidas,
+      avisos: var_avisos,
+      planilha: var_planilha,
+      jaImportado: var_jaImportado,
+    );
+  }
+
+  @protected
   Autoteste sse_decode_autoteste(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_versao = sse_decode_String(deserializer);
@@ -2691,6 +3397,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  AvisoDaLeitura sse_decode_aviso_da_leitura(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_tipo = sse_decode_tipo_de_aviso(deserializer);
+    var var_quantas = sse_decode_u_32(deserializer);
+    return AvisoDaLeitura(tipo: var_tipo, quantas: var_quantas);
+  }
+
+  @protected
   bool sse_decode_bool(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return deserializer.buffer.getUint8() != 0;
@@ -2702,6 +3416,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_ajuste_da_prevista(deserializer));
+  }
+
+  @protected
+  AjusteDoItem sse_decode_box_autoadd_ajuste_do_item(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_ajuste_do_item(deserializer));
   }
 
   @protected
@@ -2767,9 +3489,25 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  MoldeDaPlanilha sse_decode_box_autoadd_molde_da_planilha(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_molde_da_planilha(deserializer));
+  }
+
+  @protected
   Origem sse_decode_box_autoadd_origem(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_origem(deserializer));
+  }
+
+  @protected
+  PlanilhaLida sse_decode_box_autoadd_planilha_lida(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_planilha_lida(deserializer));
   }
 
   @protected
@@ -2792,6 +3530,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   int sse_decode_box_autoadd_u_16(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_u_16(deserializer));
+  }
+
+  @protected
+  int sse_decode_box_autoadd_u_32(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_u_32(deserializer));
   }
 
   @protected
@@ -2856,6 +3600,31 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_id = sse_decode_String(deserializer);
     var var_dados = sse_decode_dados_da_conta_fixa(deserializer);
     return ContaFixa(id: var_id, dados: var_dados);
+  }
+
+  @protected
+  ContaNoArquivo sse_decode_conta_no_arquivo(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_banco = sse_decode_opt_String(deserializer);
+    var var_numero = sse_decode_opt_String(deserializer);
+    var var_tipo = sse_decode_tipo_no_arquivo(deserializer);
+    var var_saldo = sse_decode_opt_box_autoadd_i_64(deserializer);
+    var var_saldoEm = sse_decode_opt_String(deserializer);
+    var var_linhas = sse_decode_u_32(deserializer);
+    var var_de = sse_decode_opt_String(deserializer);
+    var var_ate = sse_decode_opt_String(deserializer);
+    var var_contaLembrada = sse_decode_opt_String(deserializer);
+    return ContaNoArquivo(
+      banco: var_banco,
+      numero: var_numero,
+      tipo: var_tipo,
+      saldo: var_saldo,
+      saldoEm: var_saldoEm,
+      linhas: var_linhas,
+      de: var_de,
+      ate: var_ate,
+      contaLembrada: var_contaLembrada,
+    );
   }
 
   @protected
@@ -2991,6 +3760,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  DestinoDaConta sse_decode_destino_da_conta(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_indice = sse_decode_u_32(deserializer);
+    var var_conta = sse_decode_String(deserializer);
+    return DestinoDaConta(indice: var_indice, conta: var_conta);
+  }
+
+  @protected
   DiaProjetado sse_decode_dia_projetado(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_data = sse_decode_String(deserializer);
@@ -3080,6 +3857,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  FormatoDoArquivo sse_decode_formato_do_arquivo(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return FormatoDoArquivo.values[inner];
+  }
+
+  @protected
   Frequencia sse_decode_frequencia(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var inner = sse_decode_i_32(deserializer);
@@ -3112,6 +3896,29 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  ItemDaCaixa sse_decode_item_da_caixa(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_id = sse_decode_String(deserializer);
+    var var_conta = sse_decode_String(deserializer);
+    var var_importacao = sse_decode_String(deserializer);
+    var var_data = sse_decode_String(deserializer);
+    var var_valor = sse_decode_i_64(deserializer);
+    var var_descricao = sse_decode_String(deserializer);
+    var var_categoria = sse_decode_opt_String(deserializer);
+    var var_candidatos = sse_decode_list_movimento(deserializer);
+    return ItemDaCaixa(
+      id: var_id,
+      conta: var_conta,
+      importacao: var_importacao,
+      data: var_data,
+      valor: var_valor,
+      descricao: var_descricao,
+      categoria: var_categoria,
+      candidatos: var_candidatos,
+    );
+  }
+
+  @protected
   List<String> sse_decode_list_String(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -3119,6 +3926,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var ans_ = <String>[];
     for (var idx_ = 0; idx_ < len_; ++idx_) {
       ans_.add(sse_decode_String(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<AvisoDaLeitura> sse_decode_list_aviso_da_leitura(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <AvisoDaLeitura>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_aviso_da_leitura(deserializer));
     }
     return ans_;
   }
@@ -3174,6 +3995,34 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<ContaNoArquivo> sse_decode_list_conta_no_arquivo(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <ContaNoArquivo>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_conta_no_arquivo(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<DestinoDaConta> sse_decode_list_destino_da_conta(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <DestinoDaConta>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_destino_da_conta(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
   List<DiaProjetado> sse_decode_list_dia_projetado(
     SseDeserializer deserializer,
   ) {
@@ -3207,6 +4056,32 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var ans_ = <Fatura>[];
     for (var idx_ = 0; idx_ < len_; ++idx_) {
       ans_.add(sse_decode_fatura(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<ItemDaCaixa> sse_decode_list_item_da_caixa(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <ItemDaCaixa>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_item_da_caixa(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<List<String>> sse_decode_list_list_String(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <List<String>>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_list_String(deserializer));
     }
     return ans_;
   }
@@ -3250,6 +4125,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<NaoLida> sse_decode_list_nao_lida(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <NaoLida>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_nao_lida(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
   List<Prevista> sse_decode_list_prevista(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -3259,6 +4146,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       ans_.add(sse_decode_prevista(deserializer));
     }
     return ans_;
+  }
+
+  @protected
+  Uint32List sse_decode_list_prim_u_32_strict(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var len_ = sse_decode_i_32(deserializer);
+    return deserializer.buffer.getUint32List(len_);
   }
 
   @protected
@@ -3273,6 +4167,32 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var len_ = sse_decode_i_32(deserializer);
     return deserializer.buffer.getUint8List(len_);
+  }
+
+  @protected
+  List<Regra> sse_decode_list_regra(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <Regra>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_regra(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<ResumoDaImportacao> sse_decode_list_resumo_da_importacao(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <ResumoDaImportacao>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_resumo_da_importacao(deserializer));
+    }
+    return ans_;
   }
 
   @protected
@@ -3343,6 +4263,44 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  MoldeDaPlanilha sse_decode_molde_da_planilha(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_separador = sse_decode_String(deserializer);
+    var var_decimalVirgula = sse_decode_bool(deserializer);
+    var var_dataAnoPrimeiro = sse_decode_bool(deserializer);
+    var var_cabecalho = sse_decode_opt_box_autoadd_u_32(deserializer);
+    var var_colunaData = sse_decode_u_32(deserializer);
+    var var_colunasDescricao = sse_decode_list_prim_u_32_strict(deserializer);
+    var var_colunaValor = sse_decode_opt_box_autoadd_u_32(deserializer);
+    var var_colunaDebito = sse_decode_opt_box_autoadd_u_32(deserializer);
+    var var_colunaCredito = sse_decode_opt_box_autoadd_u_32(deserializer);
+    var var_colunaNumero = sse_decode_opt_box_autoadd_u_32(deserializer);
+    var var_colunaFitid = sse_decode_opt_box_autoadd_u_32(deserializer);
+    var var_inverter = sse_decode_bool(deserializer);
+    return MoldeDaPlanilha(
+      separador: var_separador,
+      decimalVirgula: var_decimalVirgula,
+      dataAnoPrimeiro: var_dataAnoPrimeiro,
+      cabecalho: var_cabecalho,
+      colunaData: var_colunaData,
+      colunasDescricao: var_colunasDescricao,
+      colunaValor: var_colunaValor,
+      colunaDebito: var_colunaDebito,
+      colunaCredito: var_colunaCredito,
+      colunaNumero: var_colunaNumero,
+      colunaFitid: var_colunaFitid,
+      inverter: var_inverter,
+    );
+  }
+
+  @protected
+  MotivoDaNaoLida sse_decode_motivo_da_nao_lida(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return MotivoDaNaoLida.values[inner];
+  }
+
+  @protected
   Movimento sse_decode_movimento(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_id = sse_decode_String(deserializer);
@@ -3373,6 +4331,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       parcelas: var_parcelas,
       recorrencia: var_recorrencia,
     );
+  }
+
+  @protected
+  NaoLida sse_decode_nao_lida(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_onde = sse_decode_u_32(deserializer);
+    var var_motivo = sse_decode_motivo_da_nao_lida(deserializer);
+    var var_texto = sse_decode_String(deserializer);
+    return NaoLida(onde: var_onde, motivo: var_motivo, texto: var_texto);
   }
 
   @protected
@@ -3407,11 +4374,37 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  MoldeDaPlanilha? sse_decode_opt_box_autoadd_molde_da_planilha(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_molde_da_planilha(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   Origem? sse_decode_opt_box_autoadd_origem(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
     if (sse_decode_bool(deserializer)) {
       return (sse_decode_box_autoadd_origem(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  PlanilhaLida? sse_decode_opt_box_autoadd_planilha_lida(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_planilha_lida(deserializer));
     } else {
       return null;
     }
@@ -3455,6 +4448,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  int? sse_decode_opt_box_autoadd_u_32(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_u_32(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   int? sse_decode_opt_box_autoadd_u_8(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -3470,6 +4474,30 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var inner = sse_decode_i_32(deserializer);
     return Origem.values[inner];
+  }
+
+  @protected
+  OrigemDoMolde sse_decode_origem_do_molde(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return OrigemDoMolde.values[inner];
+  }
+
+  @protected
+  PlanilhaLida sse_decode_planilha_lida(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_assinatura = sse_decode_String(deserializer);
+    var var_campos = sse_decode_list_String(deserializer);
+    var var_amostra = sse_decode_list_list_String(deserializer);
+    var var_molde = sse_decode_molde_da_planilha(deserializer);
+    var var_origem = sse_decode_origem_do_molde(deserializer);
+    return PlanilhaLida(
+      assinatura: var_assinatura,
+      campos: var_campos,
+      amostra: var_amostra,
+      molde: var_molde,
+      origem: var_origem,
+    );
   }
 
   @protected
@@ -3532,6 +4560,42 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       conta: var_conta,
       categoria: var_categoria,
       descricao: var_descricao,
+    );
+  }
+
+  @protected
+  Regra sse_decode_regra(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_id = sse_decode_String(deserializer);
+    var var_contem = sse_decode_String(deserializer);
+    var var_categoria = sse_decode_String(deserializer);
+    return Regra(id: var_id, contem: var_contem, categoria: var_categoria);
+  }
+
+  @protected
+  ResumoDaImportacao sse_decode_resumo_da_importacao(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_id = sse_decode_String(deserializer);
+    var var_conta = sse_decode_String(deserializer);
+    var var_formato = sse_decode_formato_do_arquivo(deserializer);
+    var var_quandoMs = sse_decode_i_64(deserializer);
+    var var_lidas = sse_decode_u_32(deserializer);
+    var var_novas = sse_decode_u_32(deserializer);
+    var var_repetidas = sse_decode_u_32(deserializer);
+    var var_instaveis = sse_decode_u_32(deserializer);
+    var var_naoLidas = sse_decode_list_nao_lida(deserializer);
+    return ResumoDaImportacao(
+      id: var_id,
+      conta: var_conta,
+      formato: var_formato,
+      quandoMs: var_quandoMs,
+      lidas: var_lidas,
+      novas: var_novas,
+      repetidas: var_repetidas,
+      instaveis: var_instaveis,
+      naoLidas: var_naoLidas,
     );
   }
 
@@ -3625,6 +4689,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  TipoDeAviso sse_decode_tipo_de_aviso(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return TipoDeAviso.values[inner];
+  }
+
+  @protected
   TipoDeConta sse_decode_tipo_de_conta(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var inner = sse_decode_i_32(deserializer);
@@ -3650,6 +4721,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var inner = sse_decode_i_32(deserializer);
     return TipoDeSegredo.values[inner];
+  }
+
+  @protected
+  TipoNoArquivo sse_decode_tipo_no_arquivo(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return TipoNoArquivo.values[inner];
   }
 
   @protected
@@ -3701,6 +4779,27 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_ajuste_do_item(AjusteDoItem self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_opt_String(self.categoria, serializer);
+    sse_encode_opt_box_autoadd_i_64(self.valor, serializer);
+    sse_encode_opt_String(self.data, serializer);
+    sse_encode_opt_String(self.descricao, serializer);
+    sse_encode_opt_String(self.fatura, serializer);
+  }
+
+  @protected
+  void sse_encode_arquivo_lido(ArquivoLido self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_formato_do_arquivo(self.formato, serializer);
+    sse_encode_list_conta_no_arquivo(self.contas, serializer);
+    sse_encode_list_nao_lida(self.naoLidas, serializer);
+    sse_encode_list_aviso_da_leitura(self.avisos, serializer);
+    sse_encode_opt_box_autoadd_planilha_lida(self.planilha, serializer);
+    sse_encode_list_resumo_da_importacao(self.jaImportado, serializer);
+  }
+
+  @protected
   void sse_encode_autoteste(Autoteste self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_String(self.versao, serializer);
@@ -3710,6 +4809,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self.arquivoIlegivel, serializer);
     sse_encode_bool(self.outraChaveRecusada, serializer);
     sse_encode_bool(self.passou, serializer);
+  }
+
+  @protected
+  void sse_encode_aviso_da_leitura(
+    AvisoDaLeitura self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_tipo_de_aviso(self.tipo, serializer);
+    sse_encode_u_32(self.quantas, serializer);
   }
 
   @protected
@@ -3725,6 +4834,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_ajuste_da_prevista(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_ajuste_do_item(
+    AjusteDoItem self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_ajuste_do_item(self, serializer);
   }
 
   @protected
@@ -3800,9 +4918,27 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_molde_da_planilha(
+    MoldeDaPlanilha self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_molde_da_planilha(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_origem(Origem self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_origem(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_planilha_lida(
+    PlanilhaLida self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_planilha_lida(self, serializer);
   }
 
   @protected
@@ -3827,6 +4963,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   void sse_encode_box_autoadd_u_16(int self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_u_16(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_u_32(int self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_u_32(self, serializer);
   }
 
   @protected
@@ -3878,6 +5020,23 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_String(self.id, serializer);
     sse_encode_dados_da_conta_fixa(self.dados, serializer);
+  }
+
+  @protected
+  void sse_encode_conta_no_arquivo(
+    ContaNoArquivo self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_opt_String(self.banco, serializer);
+    sse_encode_opt_String(self.numero, serializer);
+    sse_encode_tipo_no_arquivo(self.tipo, serializer);
+    sse_encode_opt_box_autoadd_i_64(self.saldo, serializer);
+    sse_encode_opt_String(self.saldoEm, serializer);
+    sse_encode_u_32(self.linhas, serializer);
+    sse_encode_opt_String(self.de, serializer);
+    sse_encode_opt_String(self.ate, serializer);
+    sse_encode_opt_String(self.contaLembrada, serializer);
   }
 
   @protected
@@ -3965,6 +5124,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_destino_da_conta(
+    DestinoDaConta self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_u_32(self.indice, serializer);
+    sse_encode_String(self.conta, serializer);
+  }
+
+  @protected
   void sse_encode_dia_projetado(DiaProjetado self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_String(self.data, serializer);
@@ -4027,6 +5196,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_formato_do_arquivo(
+    FormatoDoArquivo self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
   void sse_encode_frequencia(Frequencia self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_32(self.index, serializer);
@@ -4053,11 +5231,36 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_item_da_caixa(ItemDaCaixa self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.id, serializer);
+    sse_encode_String(self.conta, serializer);
+    sse_encode_String(self.importacao, serializer);
+    sse_encode_String(self.data, serializer);
+    sse_encode_i_64(self.valor, serializer);
+    sse_encode_String(self.descricao, serializer);
+    sse_encode_opt_String(self.categoria, serializer);
+    sse_encode_list_movimento(self.candidatos, serializer);
+  }
+
+  @protected
   void sse_encode_list_String(List<String> self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_32(self.length, serializer);
     for (final item in self) {
       sse_encode_String(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_aviso_da_leitura(
+    List<AvisoDaLeitura> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_aviso_da_leitura(item, serializer);
     }
   }
 
@@ -4107,6 +5310,30 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_list_conta_no_arquivo(
+    List<ContaNoArquivo> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_conta_no_arquivo(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_destino_da_conta(
+    List<DestinoDaConta> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_destino_da_conta(item, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_list_dia_projetado(
     List<DiaProjetado> self,
     SseSerializer serializer,
@@ -4133,6 +5360,30 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_i_32(self.length, serializer);
     for (final item in self) {
       sse_encode_fatura(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_item_da_caixa(
+    List<ItemDaCaixa> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_item_da_caixa(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_list_String(
+    List<List<String>> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_list_String(item, serializer);
     }
   }
 
@@ -4170,12 +5421,31 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_list_nao_lida(List<NaoLida> self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_nao_lida(item, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_list_prevista(List<Prevista> self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_32(self.length, serializer);
     for (final item in self) {
       sse_encode_prevista(item, serializer);
     }
+  }
+
+  @protected
+  void sse_encode_list_prim_u_32_strict(
+    Uint32List self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    serializer.buffer.putUint32List(self);
   }
 
   @protected
@@ -4198,6 +5468,27 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_32(self.length, serializer);
     serializer.buffer.putUint8List(self);
+  }
+
+  @protected
+  void sse_encode_list_regra(List<Regra> self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_regra(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_resumo_da_importacao(
+    List<ResumoDaImportacao> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_resumo_da_importacao(item, serializer);
+    }
   }
 
   @protected
@@ -4252,6 +5543,35 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_molde_da_planilha(
+    MoldeDaPlanilha self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.separador, serializer);
+    sse_encode_bool(self.decimalVirgula, serializer);
+    sse_encode_bool(self.dataAnoPrimeiro, serializer);
+    sse_encode_opt_box_autoadd_u_32(self.cabecalho, serializer);
+    sse_encode_u_32(self.colunaData, serializer);
+    sse_encode_list_prim_u_32_strict(self.colunasDescricao, serializer);
+    sse_encode_opt_box_autoadd_u_32(self.colunaValor, serializer);
+    sse_encode_opt_box_autoadd_u_32(self.colunaDebito, serializer);
+    sse_encode_opt_box_autoadd_u_32(self.colunaCredito, serializer);
+    sse_encode_opt_box_autoadd_u_32(self.colunaNumero, serializer);
+    sse_encode_opt_box_autoadd_u_32(self.colunaFitid, serializer);
+    sse_encode_bool(self.inverter, serializer);
+  }
+
+  @protected
+  void sse_encode_motivo_da_nao_lida(
+    MotivoDaNaoLida self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
   void sse_encode_movimento(Movimento self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_String(self.id, serializer);
@@ -4267,6 +5587,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_box_autoadd_u_16(self.parcela, serializer);
     sse_encode_opt_box_autoadd_u_16(self.parcelas, serializer);
     sse_encode_opt_String(self.recorrencia, serializer);
+  }
+
+  @protected
+  void sse_encode_nao_lida(NaoLida self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_u_32(self.onde, serializer);
+    sse_encode_motivo_da_nao_lida(self.motivo, serializer);
+    sse_encode_String(self.texto, serializer);
   }
 
   @protected
@@ -4302,6 +5630,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_opt_box_autoadd_molde_da_planilha(
+    MoldeDaPlanilha? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_molde_da_planilha(self, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_opt_box_autoadd_origem(
     Origem? self,
     SseSerializer serializer,
@@ -4311,6 +5652,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self != null, serializer);
     if (self != null) {
       sse_encode_box_autoadd_origem(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_planilha_lida(
+    PlanilhaLida? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_planilha_lida(self, serializer);
     }
   }
 
@@ -4351,6 +5705,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_opt_box_autoadd_u_32(int? self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_u_32(self, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_opt_box_autoadd_u_8(int? self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -4364,6 +5728,25 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   void sse_encode_origem(Origem self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_origem_do_molde(
+    OrigemDoMolde self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_planilha_lida(PlanilhaLida self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.assinatura, serializer);
+    sse_encode_list_String(self.campos, serializer);
+    sse_encode_list_list_String(self.amostra, serializer);
+    sse_encode_molde_da_planilha(self.molde, serializer);
+    sse_encode_origem_do_molde(self.origem, serializer);
   }
 
   @protected
@@ -4403,6 +5786,31 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_String(self.conta, serializer);
     sse_encode_opt_String(self.categoria, serializer);
     sse_encode_String(self.descricao, serializer);
+  }
+
+  @protected
+  void sse_encode_regra(Regra self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.id, serializer);
+    sse_encode_String(self.contem, serializer);
+    sse_encode_String(self.categoria, serializer);
+  }
+
+  @protected
+  void sse_encode_resumo_da_importacao(
+    ResumoDaImportacao self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.id, serializer);
+    sse_encode_String(self.conta, serializer);
+    sse_encode_formato_do_arquivo(self.formato, serializer);
+    sse_encode_i_64(self.quandoMs, serializer);
+    sse_encode_u_32(self.lidas, serializer);
+    sse_encode_u_32(self.novas, serializer);
+    sse_encode_u_32(self.repetidas, serializer);
+    sse_encode_u_32(self.instaveis, serializer);
+    sse_encode_list_nao_lida(self.naoLidas, serializer);
   }
 
   @protected
@@ -4484,6 +5892,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_tipo_de_aviso(TipoDeAviso self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
   void sse_encode_tipo_de_conta(TipoDeConta self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_32(self.index, serializer);
@@ -4507,6 +5921,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @protected
   void sse_encode_tipo_de_segredo(
     TipoDeSegredo self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_tipo_no_arquivo(
+    TipoNoArquivo self,
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs

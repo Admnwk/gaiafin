@@ -16,6 +16,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use zeroize::Zeroize;
 
+pub mod importacao;
+
 /// O arquivo do banco de quem usa, dentro da pasta do aplicativo.
 const BANCO: &str = "gaiafin.db";
 /// O arquivo do banco do modo de demonstracao; nasce vazio a cada entrada e e' apagado na saida.
@@ -99,11 +101,16 @@ fn trocar_sessao(abrir: impl FnOnce() -> Result<Sessao, Falha>) -> Result<(), Fa
 }
 
 fn com_banco<T>(usar: impl FnOnce(&mut Banco) -> Result<T, Erro>) -> Result<T, Falha> {
+    com_a_sessao(|banco| Ok(usar(banco)?))
+}
+
+/// Como [`com_banco`], para quem tambem devolve codigo da propria ponte.
+fn com_a_sessao<T>(usar: impl FnOnce(&mut Banco) -> Result<T, Falha>) -> Result<T, Falha> {
     let mut sessao = sessao();
     let sessao = sessao
         .as_mut()
         .ok_or_else(|| Falha::da_ponte("sessao.fechada"))?;
-    Ok(usar(&mut sessao.banco)?)
+    usar(&mut sessao.banco)
 }
 
 fn guarda_da(pasta: &str) -> Guarda {
@@ -435,6 +442,8 @@ pub enum TipoDeRegistro {
     Teto,
     /// Uma meta.
     Meta,
+    /// Uma regra de categoria da importacao.
+    Regra,
 }
 
 /// Liga cada opcao da ponte a opcao do nucleo com o mesmo nome, nos dois sentidos.
@@ -988,6 +997,7 @@ pub fn excluir(tipo: TipoDeRegistro, id: String) -> Result<(), Falha> {
                 banco.excluir::<tipos::Teto>(id)?;
             }
             TipoDeRegistro::Meta => drop(banco.excluir::<tipos::Objetivo>(id)?),
+            TipoDeRegistro::Regra => drop(banco.excluir::<tipos::RegraDeCategoria>(id)?),
         }
         Ok(())
     })
@@ -1013,6 +1023,7 @@ pub fn restaurar(tipo: TipoDeRegistro, id: String) -> Result<(), Falha> {
                 banco.restaurar::<tipos::Teto>(id)?;
             }
             TipoDeRegistro::Meta => drop(banco.restaurar::<tipos::Objetivo>(id)?),
+            TipoDeRegistro::Regra => drop(banco.restaurar::<tipos::RegraDeCategoria>(id)?),
         }
         Ok(())
     })

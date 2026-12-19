@@ -430,6 +430,7 @@ name = "fin-ffi"
 version = "0.0.1"
 dependencies = [
  "fin-core",
+ "fin-importa",
  "flutter_rust_bridge",
  "tempfile",
  "zeroize",

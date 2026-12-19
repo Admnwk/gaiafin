@@ -179,6 +179,31 @@
         { "fitid": "P1", "chave": "2026-12-10|-4500|posto", "destino": "repetida", "candidatos": [] },
         { "fitid": "P2", "chave": "2026-12-12|-4500|posto", "destino": "nova", "candidatos": ["m1"] }
       ]
+    },
+    {
+      "nome": "chave vista de outra linha e #2 livre: a nova fica com #2 (o acento escrito separado tambem sai)",
+      "linhas": [
+        { "data": "2026-12-06", "valor": -700, "descricao": "PAO", "fitid": "A1" },
+        { "data": "2026-12-05", "valor": -700, "descricao": "PA\u0300O", "fitid": "A2" }
+      ],
+      "vistas": [ { "fitid": "A1", "chave": "2026-12-05|-700|pao" } ],
+      "manuais": [],
+      "espera": [
+        { "fitid": "A1", "chave": "2026-12-06|-700|pao", "destino": "repetida", "candidatos": [] },
+        { "fitid": "A2", "chave": "2026-12-05|-700|pao#2", "destino": "nova", "candidatos": [] }
+      ]
+    },
+    {
+      "nome": "ja lancado: mesma distancia e mesmo dia, vem primeiro o digitado antes (menor id)",
+      "linhas": [ { "data": "2026-12-10", "valor": -3000, "descricao": "FEIRA", "fitid": "F1" } ],
+      "vistas": [],
+      "manuais": [
+        { "id": "m1", "data": "2026-12-09", "valor": -3000 },
+        { "id": "m2", "data": "2026-12-09", "valor": -3000 }
+      ],
+      "espera": [
+        { "fitid": "F1", "chave": "2026-12-10|-3000|feira", "destino": "nova", "candidatos": ["m1", "m2"] }
+      ]
     }
   ],
   "regras": [

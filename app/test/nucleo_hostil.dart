@@ -229,5 +229,54 @@ class NucleoHostil implements Nucleo {
       _vez(() => _n.salvarMeta(espaco, id, dados));
 
   @override
+  Future<ArquivoLido> lerArquivo(
+    String espaco,
+    Uint8List bytes, {
+    MoldeDaPlanilha? molde,
+  }) => _vez(() => _n.lerArquivo(espaco, bytes, molde: molde));
+
+  @override
+  Future<List<ResumoDaImportacao>> importarArquivo(
+    String espaco,
+    Uint8List bytes,
+    MoldeDaPlanilha? molde,
+    List<DestinoDaConta> destinos,
+  ) => _vez(() => _n.importarArquivo(espaco, bytes, molde, destinos));
+
+  @override
+  Future<List<ItemDaCaixa>> caixa(String espaco) =>
+      _vez(() => _n.caixa(espaco));
+
+  @override
+  Future<int> itensNaCaixa(String espaco) =>
+      _vez(() => _n.itensNaCaixa(espaco));
+
+  @override
+  Future<Movimento> confirmarItem(String item, AjusteDoItem ajuste) =>
+      _vez(() => _n.confirmarItem(item, ajuste));
+
+  @override
+  Future<List<Movimento>> confirmarItens(List<String> itens) =>
+      _vez(() => _n.confirmarItens(itens));
+
+  @override
+  Future<void> descartarItem(String item) => _vez(() => _n.descartarItem(item));
+
+  @override
+  Future<Movimento> casarItem(String item, String lancamento) =>
+      _vez(() => _n.casarItem(item, lancamento));
+
+  @override
+  Future<List<Regra>> regras(String espaco) => _vez(() => _n.regras(espaco));
+
+  @override
+  Future<Regra> salvarRegra(
+    String espaco,
+    String? id,
+    String contem,
+    String categoria,
+  ) => _vez(() => _n.salvarRegra(espaco, id, contem, categoria));
+
+  @override
   Future<Autoteste> autoteste() => _vez(() => _n.autoteste());
 }

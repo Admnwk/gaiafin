@@ -244,6 +244,12 @@ void main() {
         'transferencia.mesma_conta',
         'cofre.cancelado',
         'cofre.invalidado',
+        'importar.nao_e_extrato',
+        'importar.grande',
+        'importar.molde',
+        'importar.destino',
+        'importar.ja_importada',
+        'importar.nao_casa',
       ]) {
         final texto = textoDoErro(codigo);
         expect(texto, isNot(contains(codigo)), reason: codigo);

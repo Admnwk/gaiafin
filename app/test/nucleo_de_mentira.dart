@@ -2,13 +2,17 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:gaiafin/cofre.dart';
 import 'package:gaiafin/nucleo.dart';
 import 'package:gaiafin/preferencias.dart';
 
+import 'importar_de_mentira.dart';
 import 'plano_de_mentira.dart';
+
+part 'nucleo_de_mentira_importar.dart';
 
 /// A frase que o nucleo de mentira entrega: 24 palavras diferentes.
 const String fraseDeMentira =
@@ -26,6 +30,7 @@ class _Dados {
   final fixas = <ContaFixa>[];
   final tetos = <Teto>[];
   final metas = <Meta>[];
+  final importados = _Importados();
 
   /// Competencias ja' resolvidas por conta fixa: confirmadas (pelo lancamento) ou puladas (pelo id do pulo).
   final resolvidas = <String, Map<String, String>>{};
@@ -89,7 +94,7 @@ String _dobra(String texto) {
 
 /// Um nucleo que mora na memoria, para os testes de tela. Segue as regras do nucleo de verdade no que as telas
 /// enxergam: a guarda com atraso, as listas, a busca, as somas e o lancar numa linha.
-class NucleoDeMentira implements Nucleo {
+class NucleoDeMentira with _Importacao implements Nucleo {
   String? segredo;
   TipoDeSegredo tipo = TipoDeSegredo.pin;
   String frase = fraseDeMentira;
@@ -106,11 +111,13 @@ class NucleoDeMentira implements Nucleo {
   final _meus = _Dados();
   var _deExemplo = _Dados();
 
+  @override
   _Dados get _dados {
     if (!aberto) throw _fechada;
     return exemplo ? _deExemplo : _meus;
   }
 
+  @override
   String _novoId() => 'id${(++_serie).toString().padLeft(6, '0')}';
 
   /// Quantas gravacoes foram pedidas (as que falharam contam): o toque duplo aparece aqui.
@@ -154,6 +161,7 @@ class NucleoDeMentira implements Nucleo {
     throw excecao;
   }
 
+  @override
   void _gravar() {
     gravacoes++;
     final falha = falhaAoGravar;
@@ -367,6 +375,7 @@ class NucleoDeMentira implements Nucleo {
     return categoria;
   }
 
+  @override
   Movimento _guardar(Movimento movimento) {
     final i = _dados.movimentos.indexWhere((m) => m.id == movimento.id);
     i < 0 ? _dados.movimentos.add(movimento) : _dados.movimentos[i] = movimento;
@@ -397,6 +406,7 @@ class NucleoDeMentira implements Nucleo {
     );
   }
 
+  @override
   _Ciclo? _cicloDe(String conta) {
     final dados = _dados.contas.where((c) => c.id == conta).firstOrNull?.dados;
     final fecha = dados?.diaFechamento;
