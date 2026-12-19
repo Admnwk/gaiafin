@@ -412,6 +412,8 @@ dependencies = [
  "aes-gcm",
  "argon2",
  "bip39",
+ "blake2",
+ "fin-importa",
  "fin-tipos",
  "getrandom",
  "regex",

@@ -203,8 +203,8 @@ fn banco_da_versao_anterior_e_atualizado_sem_perder_nada() {
     }
     let chave = Chave::de_bytes([9u8; 32]);
     let mut banco = Banco::abrir(&caminho, &chave).expect("atualizar");
-    assert_eq!(ESQUEMA, 5);
-    assert_eq!(banco.esquema(), Ok(5));
+    assert_eq!(ESQUEMA, 6);
+    assert_eq!(banco.esquema(), Ok(6));
     assert_eq!(banco.ler_meta("saudacao"), Ok(Some("bom dia".to_string())));
     let aparelho = banco.aparelho().expect("aparelho");
     let casa = banco.criar_espaco(espaco_de_teste()).expect("criar");
@@ -212,7 +212,7 @@ fn banco_da_versao_anterior_e_atualizado_sem_perder_nada() {
 
     // abrir de novo nao refaz nada: o aparelho e os dados sao os mesmos
     let banco = Banco::abrir(&caminho, &chave).expect("reabrir");
-    assert_eq!(banco.esquema(), Ok(5));
+    assert_eq!(banco.esquema(), Ok(6));
     assert_eq!(banco.aparelho(), Ok(aparelho));
     assert_eq!(banco.espacos(), Ok(vec![casa]));
     assert_eq!(banco.ler_meta("saudacao"), Ok(Some("bom dia".to_string())));
@@ -487,6 +487,18 @@ fn as_tabelas_tambem_recusam_valor_e_data_que_o_programa_recusa() {
 }
 
 /// Leva um banco do desenho atual ao da versao 3: tira o que as versoes 5 e 4 puseram.
+/// Leva um banco da versao 6 de volta a' 5: sem a importacao de extrato.
+const DESFAZ_A_VERSAO_6: &str = "DROP TABLE caixa;
+     DROP TABLE importacao;
+     DROP TABLE molde_planilha;
+     DROP TABLE regra_categoria;
+     DROP INDEX lancamento_fitid;
+     DROP INDEX lancamento_chave;
+     ALTER TABLE lancamento DROP COLUMN fitid;
+     ALTER TABLE lancamento DROP COLUMN chave;
+     ALTER TABLE conta DROP COLUMN ref_banco;
+     PRAGMA user_version = 5;";
+
 const DESFAZ_A_VERSAO_4: &str = "DROP TABLE objetivo;
      DROP TABLE teto;
      DROP INDEX lancamento_competencia;
@@ -507,6 +519,59 @@ const DESFAZ_A_VERSAO_4: &str = "DROP TABLE objetivo;
      PRAGMA user_version = 3;";
 
 #[test]
+fn banco_da_versao_5_ganha_a_importacao_sem_perder_o_que_tinha() {
+    let pasta = pasta();
+    let caminho = pasta.path().join("banco.db");
+    let chave = [8u8; 32];
+    let (casa, conta, compra) = {
+        let mut banco = Banco::abrir(&caminho, &Chave::de_bytes(chave)).expect("criar");
+        let casa = banco.criar_espaco(espaco_de_teste()).expect("espaco");
+        let conta: fin_core::tipos::Conta = banco
+            .criar(
+                casa.id,
+                fin_core::tipos::CamposConta {
+                    nome: Some("Banco".to_string()),
+                    tipo: Some(fin_core::tipos::TipoConta::Corrente),
+                    ..Default::default()
+                },
+            )
+            .expect("conta");
+        let compra: fin_core::tipos::Lancamento = banco
+            .criar(
+                casa.id,
+                fin_core::tipos::CamposLancamento {
+                    conta: Some(conta.id),
+                    valor: Some(fin_core::tipos::Dinheiro::de_centavos(-5000)),
+                    data: Some(fin_core::tipos::Data::de_iso("2026-12-10").expect("data")),
+                    ..Default::default()
+                },
+            )
+            .expect("compra");
+        (casa, conta, compra)
+    };
+    {
+        let con = abrir_cru(&caminho, chave);
+        con.execute_batch(DESFAZ_A_VERSAO_6)
+            .expect("voltar para a versao 5");
+    }
+    let mut banco = Banco::abrir(&caminho, &Chave::de_bytes(chave)).expect("atualizar");
+    assert_eq!(banco.esquema(), Ok(6));
+    assert_eq!(banco.contas(casa.id), Ok(vec![conta.clone()]));
+    assert_eq!(
+        banco.obter::<fin_core::tipos::Lancamento>(compra.id),
+        Ok(compra.clone())
+    );
+    assert_eq!(
+        (conta.ref_banco, compra.fitid, compra.chave),
+        (None, None, None)
+    );
+    assert_eq!(banco.itens_na_caixa(casa.id), Ok(0));
+    assert_eq!(banco.regras(casa.id), Ok(vec![]));
+    let lembrada = banco.lembrar_conta(conta.id, "1234-5").expect("lembrar");
+    assert_eq!(lembrada.ref_banco.as_deref(), Some("1234-5"));
+}
+
+#[test]
 fn banco_da_versao_4_ganha_teto_e_meta_sem_perder_o_que_tinha() {
     let pasta = pasta();
     let caminho = pasta.path().join("banco.db");
@@ -517,11 +582,13 @@ fn banco_da_versao_4_ganha_teto_e_meta_sem_perder_o_que_tinha() {
     };
     {
         let con = abrir_cru(&caminho, chave);
+        con.execute_batch(DESFAZ_A_VERSAO_6)
+            .expect("voltar para a versao 5");
         con.execute_batch("DROP TABLE objetivo; DROP TABLE teto; PRAGMA user_version = 4;")
             .expect("voltar para a versao 4");
     }
     let mut banco = Banco::abrir(&caminho, &Chave::de_bytes(chave)).expect("atualizar");
-    assert_eq!(banco.esquema(), Ok(5));
+    assert_eq!(banco.esquema(), Ok(6));
     assert_eq!(banco.espacos(), Ok(vec![casa.clone()]));
     let teto: fin_core::tipos::Teto = banco
         .criar(
@@ -570,6 +637,8 @@ fn banco_da_versao_3_ganha_cartao_e_fixas_sem_perder_o_que_tinha() {
     };
     {
         let con = abrir_cru(&caminho, chave);
+        con.execute_batch(DESFAZ_A_VERSAO_6)
+            .expect("desfazer a versao 6");
         con.execute_batch(DESFAZ_A_VERSAO_4)
             .expect("voltar para a versao 3");
         let colunas: i64 = con
@@ -583,7 +652,7 @@ fn banco_da_versao_3_ganha_cartao_e_fixas_sem_perder_o_que_tinha() {
     }
 
     let mut banco = Banco::abrir(&caminho, &Chave::de_bytes(chave)).expect("atualizar");
-    assert_eq!(banco.esquema(), Ok(5));
+    assert_eq!(banco.esquema(), Ok(6));
     assert_eq!(banco.contas(casa.id), Ok(vec![cartao.clone()]));
     assert_eq!(
         banco.obter::<fin_core::tipos::Lancamento>(compra.id),
@@ -643,6 +712,8 @@ fn banco_da_versao_2_ganha_cor_e_icone_sem_perder_o_que_tinha() {
     };
     {
         let con = abrir_cru(&caminho, chave);
+        con.execute_batch(DESFAZ_A_VERSAO_6)
+            .expect("desfazer a versao 6");
         con.execute_batch(DESFAZ_A_VERSAO_4)
             .expect("desfazer a versao 4");
         con.execute_batch(

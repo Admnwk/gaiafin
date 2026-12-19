@@ -7,8 +7,8 @@
 use crate::Erro;
 use fin_tipos::{
     CamposLancamento, Categoria, Competencia, Conta, Data, Dinheiro, Espaco, Frequencia, Id,
-    Instante, Invalido, Lancamento, Mes, Natureza, Objetivo, Pulo, Recorrencia, Registro, Teto,
-    TipoConta, TipoEspaco, Transferencia,
+    Instante, Invalido, Lancamento, Mes, MoldePlanilha, Natureza, Objetivo, Pulo, Recorrencia,
+    Registro, RegraDeCategoria, Teto, TipoConta, TipoEspaco, Transferencia,
 };
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Params, Row};
@@ -227,7 +227,7 @@ impl Tabela for Espaco {
 impl Tabela for Conta {
     const SELECAO: &'static str = "SELECT id, espaco_id, nome, tipo, saldo_inicial, arquivada, \
          criado_em, alterado_em, excluido, cor, icone, dia_fechamento, dia_vencimento, limite, \
-         conta_pagamento_id FROM conta";
+         conta_pagamento_id, ref_banco FROM conta";
 
     fn da_linha(l: &Row<'_>) -> rusqlite::Result<Self> {
         Ok(Self {
@@ -246,6 +246,7 @@ impl Tabela for Conta {
             dia_vencimento: l.get(12)?,
             limite: l.get::<_, Option<i64>>(13)?.map(Dinheiro::de_centavos),
             conta_pagamento: id_opcional(l, 14)?,
+            ref_banco: l.get(15)?,
         })
     }
 
@@ -253,14 +254,15 @@ impl Tabela for Conta {
         con.execute(
             "INSERT INTO conta
                 (id, espaco_id, nome, tipo, saldo_inicial, arquivada, criado_em, alterado_em, excluido,
-                 cor, icone, dia_fechamento, dia_vencimento, limite, conta_pagamento_id)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
+                 cor, icone, dia_fechamento, dia_vencimento, limite, conta_pagamento_id, ref_banco)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
              ON CONFLICT (id) DO UPDATE SET
                 nome = excluded.nome, tipo = excluded.tipo, saldo_inicial = excluded.saldo_inicial,
                 arquivada = excluded.arquivada, alterado_em = excluded.alterado_em,
                 excluido = excluded.excluido, cor = excluded.cor, icone = excluded.icone,
                 dia_fechamento = excluded.dia_fechamento, dia_vencimento = excluded.dia_vencimento,
-                limite = excluded.limite, conta_pagamento_id = excluded.conta_pagamento_id",
+                limite = excluded.limite, conta_pagamento_id = excluded.conta_pagamento_id,
+                ref_banco = excluded.ref_banco",
             (
                 self.id.to_string(),
                 self.espaco.to_string(),
@@ -277,6 +279,7 @@ impl Tabela for Conta {
                 self.dia_vencimento,
                 self.limite.map(Dinheiro::centavos),
                 self.conta_pagamento.map(|c| c.to_string()),
+                &self.ref_banco,
             ),
         )
     }
@@ -411,7 +414,7 @@ impl Tabela for Lancamento {
     const SELECAO: &'static str =
         "SELECT id, espaco_id, conta_id, categoria_id, valor, data, descricao, \
          criado_em, alterado_em, excluido, fatura, grupo_id, parcela, parcelas, recorrencia_id, \
-         competencia FROM lancamento";
+         competencia, fitid, chave FROM lancamento";
 
     fn da_linha(l: &Row<'_>) -> rusqlite::Result<Self> {
         Ok(Self {
@@ -431,6 +434,8 @@ impl Tabela for Lancamento {
             parcelas: l.get(13)?,
             recorrencia: id_opcional(l, 14)?,
             competencia: competencia_opcional(l, 15)?,
+            fitid: l.get(16)?,
+            chave: l.get(17)?,
         })
     }
 
@@ -439,16 +444,16 @@ impl Tabela for Lancamento {
             "INSERT INTO lancamento
                 (id, espaco_id, conta_id, categoria_id, valor, data, descricao,
                  criado_em, alterado_em, excluido, fatura, grupo_id, parcela, parcelas,
-                 recorrencia_id, competencia)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
+                 recorrencia_id, competencia, fitid, chave)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
              ON CONFLICT (id) DO UPDATE SET
                 conta_id = excluded.conta_id, categoria_id = excluded.categoria_id,
                 valor = excluded.valor, data = excluded.data, descricao = excluded.descricao,
                 alterado_em = excluded.alterado_em, excluido = excluded.excluido,
                 fatura = excluded.fatura, grupo_id = excluded.grupo_id, parcela = excluded.parcela,
                 parcelas = excluded.parcelas, recorrencia_id = excluded.recorrencia_id,
-                competencia = excluded.competencia",
-            (
+                competencia = excluded.competencia, fitid = excluded.fitid, chave = excluded.chave",
+            rusqlite::params![
                 self.id.to_string(),
                 self.espaco.to_string(),
                 self.conta.to_string(),
@@ -465,7 +470,9 @@ impl Tabela for Lancamento {
                 self.parcelas,
                 self.recorrencia.map(|r| r.to_string()),
                 self.competencia.map(|c| c.to_string()),
-            ),
+                &self.fitid,
+                &self.chave,
+            ],
         )
     }
 
@@ -473,7 +480,8 @@ impl Tabela for Lancamento {
         Ok(false)
     }
 
-    /// Fatura so' em cartao. A conta fixa citada existe no espaco (excluida tambem: o que ja' foi confirmado
+    /// Fatura so' em cartao. A identidade do extrato (do banco ou a chave da linha) e' de um lancamento vivo so' na
+    /// conta. A conta fixa citada existe no espaco (excluida tambem: o que ja' foi confirmado
     /// continua valendo) e nenhum outro lancamento vivo confirma a mesma competencia, nem ha' pulo vivo dela. Que
     /// a competencia e' uma das da regra e' conferido ao confirmar: a regra pode mudar depois, e o lancamento
     /// antigo continua podendo ser editado.
@@ -482,6 +490,9 @@ impl Tabela for Lancamento {
         let conta: Conta = vivo_no_espaco(con, self.conta, self.espaco)?;
         if self.fatura.is_some() && conta.tipo != TipoConta::Cartao {
             return Err(Erro::Fatura);
+        }
+        if !self.excluido && identidade_em_uso(con, self)? {
+            return Err(Erro::JaImportada);
         }
         if let Some(categoria) = self.categoria {
             vivo_no_espaco::<Categoria>(con, categoria, self.espaco)?;
@@ -542,6 +553,20 @@ impl Tabela for Lancamento {
         }
         Ok(campos)
     }
+}
+
+/// Outro lancamento vivo da mesma conta ja' tem a identidade do extrato deste.
+fn identidade_em_uso(con: &Connection, l: &Lancamento) -> Result<bool, Erro> {
+    if l.fitid.is_none() && l.chave.is_none() {
+        return Ok(false);
+    }
+    existe(
+        con,
+        "SELECT 1 FROM lancamento
+         WHERE conta_id = ?1 AND excluido = 0 AND id <> ?2
+           AND (fitid = ?3 OR chave = ?4)",
+        (l.conta.to_string(), l.id.to_string(), &l.fitid, &l.chave),
+    )
 }
 
 // ---------------------------------------------------------------- transferencia
@@ -884,6 +909,121 @@ impl Tabela for Objetivo {
         )?;
         if de_outra {
             Err(Erro::EmUso)
+        } else {
+            Ok(())
+        }
+    }
+}
+
+// ---------------------------------------------------------------- regra de categoria
+
+impl Tabela for RegraDeCategoria {
+    const SELECAO: &'static str = "SELECT id, espaco_id, contem, categoria_id, criado_em, \
+         alterado_em, excluido FROM regra_categoria";
+
+    fn da_linha(l: &Row<'_>) -> rusqlite::Result<Self> {
+        Ok(Self {
+            id: id(l, 0)?,
+            espaco: id(l, 1)?,
+            contem: l.get(2)?,
+            categoria: id(l, 3)?,
+            criado_em: instante(l, 4)?,
+            alterado_em: instante(l, 5)?,
+            excluido: l.get(6)?,
+        })
+    }
+
+    fn gravar(&self, con: &Connection) -> rusqlite::Result<usize> {
+        con.execute(
+            "INSERT INTO regra_categoria
+                (id, espaco_id, contem, categoria_id, criado_em, alterado_em, excluido)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             ON CONFLICT (id) DO UPDATE SET
+                contem = excluded.contem, categoria_id = excluded.categoria_id,
+                alterado_em = excluded.alterado_em, excluido = excluded.excluido",
+            (
+                self.id.to_string(),
+                self.espaco.to_string(),
+                &self.contem,
+                self.categoria.to_string(),
+                self.criado_em.ms(),
+                self.alterado_em.ms(),
+                self.excluido,
+            ),
+        )
+    }
+
+    fn em_uso(&self, _con: &Connection) -> Result<bool, Erro> {
+        Ok(false)
+    }
+
+    /// A categoria e' viva no espaco.
+    fn validar(&self, con: &Connection) -> Result<(), Erro> {
+        espaco_vivo(con, self.espaco)?;
+        vivo_no_espaco::<Categoria>(con, self.categoria, self.espaco)?;
+        Ok(())
+    }
+}
+
+// ---------------------------------------------------------------- molde de planilha
+
+impl Tabela for MoldePlanilha {
+    const SELECAO: &'static str = "SELECT id, espaco_id, assinatura, molde, criado_em, \
+         alterado_em, excluido FROM molde_planilha";
+
+    fn da_linha(l: &Row<'_>) -> rusqlite::Result<Self> {
+        Ok(Self {
+            id: id(l, 0)?,
+            espaco: id(l, 1)?,
+            assinatura: l.get(2)?,
+            molde: l.get(3)?,
+            criado_em: instante(l, 4)?,
+            alterado_em: instante(l, 5)?,
+            excluido: l.get(6)?,
+        })
+    }
+
+    fn gravar(&self, con: &Connection) -> rusqlite::Result<usize> {
+        con.execute(
+            "INSERT INTO molde_planilha
+                (id, espaco_id, assinatura, molde, criado_em, alterado_em, excluido)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             ON CONFLICT (id) DO UPDATE SET
+                assinatura = excluded.assinatura, molde = excluded.molde,
+                alterado_em = excluded.alterado_em, excluido = excluded.excluido",
+            (
+                self.id.to_string(),
+                self.espaco.to_string(),
+                &self.assinatura,
+                &self.molde,
+                self.criado_em.ms(),
+                self.alterado_em.ms(),
+                self.excluido,
+            ),
+        )
+    }
+
+    fn em_uso(&self, _con: &Connection) -> Result<bool, Erro> {
+        Ok(false)
+    }
+
+    /// O molde e' um molde que o leitor aceita, e a assinatura e' de um molde vivo so' no espaco.
+    fn validar(&self, con: &Connection) -> Result<(), Erro> {
+        espaco_vivo(con, self.espaco)?;
+        serde_json::from_str::<fin_importa::Molde>(&self.molde).map_err(|_| Erro::MoldeInvalido)?;
+        let repetida = !self.excluido
+            && existe(
+                con,
+                "SELECT 1 FROM molde_planilha
+                 WHERE espaco_id = ?1 AND assinatura = ?2 AND excluido = 0 AND id <> ?3",
+                (
+                    self.espaco.to_string(),
+                    &self.assinatura,
+                    self.id.to_string(),
+                ),
+            )?;
+        if repetida {
+            Err(Erro::MoldeInvalido)
         } else {
             Ok(())
         }

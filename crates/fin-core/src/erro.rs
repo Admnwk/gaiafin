@@ -92,6 +92,15 @@ pub enum Erro {
     /// A competencia da conta fixa ja' foi confirmada ou pulada.
     #[error("essa competencia da conta fixa ja' foi confirmada ou pulada")]
     JaResolvida,
+    /// A linha do extrato ja' e' de outro lancamento vivo da conta.
+    #[error("a linha do extrato ja' e' de outro lancamento da conta")]
+    JaImportada,
+    /// O lancamento escolhido nao pode ser a linha do extrato: outra conta, outro valor ou ja' veio de extrato.
+    #[error("o lancamento nao pode ser esta linha do extrato")]
+    NaoCasa,
+    /// O molde da planilha nao e' um molde que o leitor aceita, ou ja' ha' outro para o mesmo cabecalho.
+    #[error("molde de planilha recusado")]
+    MoldeInvalido,
 }
 
 impl Erro {
@@ -126,6 +135,9 @@ impl Erro {
             Self::Fatura => "cartao.fatura",
             Self::Competencia => "recorrencia.competencia",
             Self::JaResolvida => "recorrencia.ja_resolvida",
+            Self::JaImportada => "importar.ja_importada",
+            Self::NaoCasa => "importar.nao_casa",
+            Self::MoldeInvalido => "importar.molde",
         }
     }
 }

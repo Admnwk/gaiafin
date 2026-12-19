@@ -10,6 +10,9 @@
 //! restaurados pelo [`banco::Banco`]. Toda escrita e' uma operacao anotada no registro de operacoes do aparelho;
 //! as leituras (listas, saldo, totais, a linha do tempo com busca) so' veem os registros vivos.
 //!
+//! O extrato importado (OFX ou planilha, lido pelo `fin-importa`) vira itens da caixa "A confirmar": nada e'
+//! lancado sem quem usa confirmar, e a linha que a conta ja' viu nao entra de novo.
+//!
 //! A chave do banco mora na [`guarda`]: embrulhada pelo PIN ou pela senha de quem usa e pela frase de recuperacao.
 
 pub mod banco;
@@ -20,6 +23,7 @@ mod erro;
 mod fixas;
 mod futuro;
 pub mod guarda;
+mod importacao;
 mod migracoes;
 mod movimentos;
 mod operacoes;
@@ -36,6 +40,7 @@ pub use consultas::{Habitos, Posicao, Totais};
 pub use erro::Erro;
 pub use fixas::{Prevista, Sugestao};
 pub use futuro::{DiaProjetado, PROJECAO_MAXIMA_DIAS};
+pub use importacao::{identidade_do_arquivo, Formato, Importacao, ItemDaCaixa};
 pub use movimentos::{Filtro, Movimento, Sentido, PAGINA_MAXIMA, PALAVRAS_DA_BUSCA};
 pub use operacoes::TOLERANCIA_DO_RELOGIO_MS;
 pub use rascunho::Rascunho;

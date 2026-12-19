@@ -1,0 +1,853 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! A importacao de extrato no banco: a caixa "A confirmar", confirmar, casar, descartar, as regras de categoria,
+//! o molde da planilha e a conta lembrada pelo numero do banco. A conta de cada linha (repetida, instavel, "ja'
+//! lancado?") e' a dos vetores do `fin-tipos`; aqui se confere que o banco a usa e guarda o que ela pede.
+
+mod comum;
+
+use comum::{bancada, c, cartao, categoria, conta, dia, espaco, id_que_nao_existe, lancamento};
+use fin_core::tipos::{
+    CamposCategoria, CamposLancamento, CamposMoldePlanilha, CamposRegraDeCategoria, Id, Lancamento,
+    MoldePlanilha, Mudanca, RegraDeCategoria,
+};
+use fin_core::{identidade_do_arquivo, Erro, Formato};
+use fin_importa::{ColunaDeValor, Decimal, FormatoDeData, Linha, Molde, Motivo, NaoLida};
+
+const ARQUIVO: &[u8] = b"<OFX>extrato de dezembro</OFX>";
+
+fn linha(data: &str, centavos: i64, descricao: &str, fitid: Option<&str>) -> Linha {
+    Linha {
+        data: dia(data),
+        valor: c(centavos),
+        descricao: descricao.to_string(),
+        fitid: fitid.map(str::to_string),
+        numero: None,
+    }
+}
+
+fn extrato() -> Vec<Linha> {
+    vec![
+        linha("2026-12-01", -1250, "PADARIA SAO JOAO", Some("F1")),
+        linha("2026-12-02", 350_000, "SALARIO", Some("F2")),
+        linha("2026-12-03", -8990, "SUPERMERCADO BOM PRECO", Some("F3")),
+    ]
+}
+
+fn regra(
+    banco: &mut fin_core::banco::Banco,
+    espaco: Id,
+    contem: &str,
+    categoria: Id,
+) -> RegraDeCategoria {
+    banco
+        .criar(
+            espaco,
+            CamposRegraDeCategoria {
+                contem: Some(contem.to_string()),
+                categoria: Some(categoria),
+                excluido: None,
+            },
+        )
+        .expect("criar regra")
+}
+
+fn molde() -> Molde {
+    Molde {
+        separador: ';',
+        decimal: Decimal::Virgula,
+        data: FormatoDeData::DiaMesAno,
+        cabecalho: Some(0),
+        coluna_data: 0,
+        colunas_descricao: vec![1],
+        valor: ColunaDeValor::Uma(2),
+        coluna_numero: None,
+        coluna_fitid: None,
+        inverter: false,
+    }
+}
+
+#[test]
+fn as_novas_vao_para_a_caixa_e_o_mesmo_arquivo_de_novo_so_conta_repetidas() {
+    let mut b = bancada();
+    let casa = espaco(&mut b.banco, "Casa");
+    let banco_x = conta(&mut b.banco, casa.id, "Banco X");
+    let nao_lida = NaoLida {
+        onde: 4,
+        motivo: Motivo::Valor,
+        texto: "<STMTTRN><TRNAMT>dez reais".to_string(),
+    };
+
+    let primeira = b
+        .banco
+        .importar(
+            casa.id,
+            banco_x.id,
+            Formato::Ofx,
+            ARQUIVO,
+            &extrato(),
+            &[nao_lida.clone()],
+        )
+        .expect("importar");
+    assert_eq!(
+        (
+            primeira.lidas,
+            primeira.novas,
+            primeira.repetidas,
+            primeira.instaveis
+        ),
+        (3, 3, 0, 0)
+    );
+    assert_eq!(primeira.formato, Formato::Ofx);
+    assert_eq!(primeira.arquivo, identidade_do_arquivo(ARQUIVO));
+    assert_eq!(primeira.arquivo.len(), 64);
+    assert_eq!(primeira.nao_lidas, vec![nao_lida.clone()]);
+    assert_eq!(b.banco.itens_na_caixa(casa.id), Ok(3));
+    let caixa = b.banco.caixa(casa.id).expect("caixa");
+    // do dia mais novo para o mais antigo, com o texto e o valor do banco
+    let vistos: Vec<(String, i64, &str)> = caixa
+        .iter()
+        .map(|i| (i.data.to_string(), i.valor.centavos(), i.descricao.as_str()))
+        .collect();
+    assert_eq!(
+        vistos,
+        [
+            ("2026-12-03".to_string(), -8990, "SUPERMERCADO BOM PRECO"),
+            ("2026-12-02".to_string(), 350_000, "SALARIO"),
+            ("2026-12-01".to_string(), -1250, "PADARIA SAO JOAO"),
+        ]
+    );
+    assert!(caixa
+        .iter()
+        .all(|i| i.conta == banco_x.id && i.importacao == primeira.id));
+    // nada foi lancado: a caixa nao e' lancamento nem operacao
+    assert!(b
+        .banco
+        .lancamentos(casa.id, dia("2026-12-01"), dia("2026-12-31"))
+        .expect("lancamentos")
+        .is_empty());
+    let operacoes_antes = b.banco.operacoes().expect("operacoes").len();
+
+    let segunda = b
+        .banco
+        .importar(casa.id, banco_x.id, Formato::Ofx, ARQUIVO, &extrato(), &[])
+        .expect("importar de novo");
+    assert_eq!(
+        (
+            segunda.lidas,
+            segunda.novas,
+            segunda.repetidas,
+            segunda.instaveis
+        ),
+        (3, 0, 3, 0)
+    );
+    assert_eq!(b.banco.itens_na_caixa(casa.id), Ok(3));
+    assert_eq!(
+        b.banco.operacoes().expect("operacoes").len(),
+        operacoes_antes
+    );
+    // o mesmo arquivo e' reconhecido, da importacao mais nova para a mais antiga
+    let do_arquivo = b
+        .banco
+        .importacoes_do_arquivo(casa.id, ARQUIVO)
+        .expect("do arquivo");
+    // no mesmo milissegundo as duas sao igualmente novas: a ordem entre elas nao importa
+    assert_eq!(do_arquivo.len(), 2);
+    assert!(do_arquivo.contains(&primeira) && do_arquivo.contains(&segunda));
+    assert!(do_arquivo[0].quando >= do_arquivo[1].quando);
+    assert!(b
+        .banco
+        .importacoes_do_arquivo(casa.id, b"outro arquivo")
+        .expect("outro")
+        .is_empty());
+
+    // fechar e abrir de novo: a caixa e o resumo continuam la'
+    let b = b.reabrir();
+    assert_eq!(b.banco.itens_na_caixa(casa.id), Ok(3));
+    let relida = b
+        .banco
+        .importacoes_do_arquivo(casa.id, ARQUIVO)
+        .expect("do arquivo")
+        .into_iter()
+        .find(|i| i.id == primeira.id)
+        .expect("a primeira");
+    assert_eq!(relida, primeira);
+    assert_eq!(relida.nao_lidas, vec![nao_lida]);
+}
+
+#[test]
+fn confirmar_lanca_com_a_identidade_e_a_categoria_da_regra_e_a_linha_nao_volta() {
+    let mut b = bancada();
+    let casa = espaco(&mut b.banco, "Casa");
+    let banco_x = conta(&mut b.banco, casa.id, "Banco X");
+    let mercado = categoria(&mut b.banco, casa.id, "Mercado", None);
+    regra(&mut b.banco, casa.id, "Supermercado", mercado.id);
+    b.banco
+        .importar(casa.id, banco_x.id, Formato::Ofx, ARQUIVO, &extrato(), &[])
+        .expect("importar");
+    let caixa = b.banco.caixa(casa.id).expect("caixa");
+    let compra = &caixa[0];
+    assert_eq!(compra.categoria, Some(mercado.id));
+    assert_eq!(caixa[1].categoria, None);
+
+    let lancado = b
+        .banco
+        .confirmar_item(compra.id, CamposLancamento::default())
+        .expect("confirmar");
+    assert_eq!(
+        (
+            lancado.conta,
+            lancado.valor,
+            lancado.data,
+            lancado.categoria
+        ),
+        (banco_x.id, c(-8990), dia("2026-12-03"), Some(mercado.id))
+    );
+    assert_eq!(lancado.descricao, "SUPERMERCADO BOM PRECO");
+    assert_eq!(lancado.fitid.as_deref(), Some("F3"));
+    assert_eq!(
+        lancado.chave.as_deref(),
+        Some("2026-12-03|-8990|supermercado bom preco")
+    );
+    assert_eq!(b.banco.itens_na_caixa(casa.id), Ok(2));
+    // so' o lancamento entra no registro de operacoes, com a identidade
+    let ultima = b
+        .banco
+        .operacoes()
+        .expect("operacoes")
+        .pop()
+        .expect("ultima");
+    match ultima.mudanca {
+        Mudanca::Lancamento(campos) => assert_eq!(campos.fitid.as_deref(), Some("F3")),
+        outra => panic!("{outra:?}"),
+    }
+    // confirmar de novo o mesmo item: ele ja' saiu da caixa
+    assert_eq!(
+        b.banco
+            .confirmar_item(compra.id, CamposLancamento::default()),
+        Err(Erro::NaoEncontrado)
+    );
+    // o proximo arquivo com a mesma linha so' conta repetida
+    let outra = b
+        .banco
+        .importar(
+            casa.id,
+            banco_x.id,
+            Formato::Ofx,
+            b"de novo",
+            &extrato(),
+            &[],
+        )
+        .expect("importar de novo");
+    assert_eq!((outra.novas, outra.repetidas), (0, 3));
+}
+
+#[test]
+fn confirmar_aceita_ajuste_e_sem_categoria_mas_mantem_a_conta_do_item() {
+    let mut b = bancada();
+    let casa = espaco(&mut b.banco, "Casa");
+    let banco_x = conta(&mut b.banco, casa.id, "Banco X");
+    let outra = conta(&mut b.banco, casa.id, "Outra");
+    let mercado = categoria(&mut b.banco, casa.id, "Mercado", None);
+    regra(&mut b.banco, casa.id, "supermercado", mercado.id);
+    b.banco
+        .importar(casa.id, banco_x.id, Formato::Ofx, ARQUIVO, &extrato(), &[])
+        .expect("importar");
+    let compra = b.banco.caixa(casa.id).expect("caixa")[0].clone();
+    let lancado = b
+        .banco
+        .confirmar_item(
+            compra.id,
+            CamposLancamento {
+                conta: Some(outra.id),
+                categoria: Some(None),
+                descricao: Some("Compra do mes".to_string()),
+                data: Some(dia("2026-12-04")),
+                ..CamposLancamento::default()
+            },
+        )
+        .expect("confirmar");
+    assert_eq!(
+        (
+            lancado.conta,
+            lancado.categoria,
+            lancado.descricao.as_str(),
+            lancado.data
+        ),
+        (banco_x.id, None, "Compra do mes", dia("2026-12-04"))
+    );
+    // a chave e' a da linha do banco, nao a do que foi ajustado
+    assert_eq!(
+        lancado.chave.as_deref(),
+        Some("2026-12-03|-8990|supermercado bom preco")
+    );
+}
+
+#[test]
+fn descartar_tira_da_caixa_e_a_linha_nao_volta() {
+    let mut b = bancada();
+    let casa = espaco(&mut b.banco, "Casa");
+    let banco_x = conta(&mut b.banco, casa.id, "Banco X");
+    b.banco
+        .importar(casa.id, banco_x.id, Formato::Ofx, ARQUIVO, &extrato(), &[])
+        .expect("importar");
+    let item = b.banco.caixa(casa.id).expect("caixa")[2].id;
+    let operacoes_antes = b.banco.operacoes().expect("operacoes").len();
+    assert_eq!(b.banco.descartar_item(item), Ok(()));
+    assert_eq!(b.banco.itens_na_caixa(casa.id), Ok(2));
+    assert_eq!(
+        b.banco.operacoes().expect("operacoes").len(),
+        operacoes_antes
+    );
+    assert_eq!(b.banco.descartar_item(item), Err(Erro::NaoEncontrado));
+    assert_eq!(
+        b.banco.descartar_item(id_que_nao_existe()),
+        Err(Erro::NaoEncontrado)
+    );
+    let de_novo = b
+        .banco
+        .importar(casa.id, banco_x.id, Formato::Ofx, ARQUIVO, &extrato(), &[])
+        .expect("importar de novo");
+    assert_eq!((de_novo.novas, de_novo.repetidas), (0, 3));
+}
+
+#[test]
+fn lancamento_importado_e_excluido_nao_volta_no_proximo_arquivo() {
+    let mut b = bancada();
+    let casa = espaco(&mut b.banco, "Casa");
+    let banco_x = conta(&mut b.banco, casa.id, "Banco X");
+    b.banco
+        .importar(casa.id, banco_x.id, Formato::Ofx, ARQUIVO, &extrato(), &[])
+        .expect("importar");
+    let itens: Vec<Id> = b
+        .banco
+        .caixa(casa.id)
+        .expect("caixa")
+        .iter()
+        .map(|i| i.id)
+        .collect();
+    let lancados = b.banco.confirmar_itens(&itens).expect("confirmar todos");
+    assert_eq!(lancados.len(), 3);
+    b.banco
+        .excluir::<Lancamento>(lancados[0].id)
+        .expect("excluir");
+    let de_novo = b
+        .banco
+        .importar(casa.id, banco_x.id, Formato::Ofx, ARQUIVO, &extrato(), &[])
+        .expect("importar de novo");
+    assert_eq!((de_novo.novas, de_novo.repetidas), (0, 3));
+    // restaurar traz o excluido de volta, com a identidade
+    let restaurado: Lancamento = b.banco.restaurar(lancados[0].id).expect("restaurar");
+    assert_eq!(restaurado.chave, lancados[0].chave);
+}
+
+#[test]
+fn banco_que_troca_o_fitid_conta_instavel_e_nao_duplica() {
+    let mut b = bancada();
+    let casa = espaco(&mut b.banco, "Casa");
+    let banco_x = conta(&mut b.banco, casa.id, "Banco X");
+    b.banco
+        .importar(casa.id, banco_x.id, Formato::Ofx, ARQUIVO, &extrato(), &[])
+        .expect("importar");
+    let trocado: Vec<Linha> = extrato()
+        .into_iter()
+        .map(|mut l| {
+            l.fitid = l.fitid.map(|f| format!("{f}-novo"));
+            l
+        })
+        .collect();
+    let segunda = b
+        .banco
+        .importar(
+            casa.id,
+            banco_x.id,
+            Formato::Ofx,
+            b"segundo download",
+            &trocado,
+            &[],
+        )
+        .expect("importar");
+    assert_eq!(
+        (segunda.novas, segunda.repetidas, segunda.instaveis),
+        (0, 0, 3)
+    );
+    assert_eq!(b.banco.itens_na_caixa(casa.id), Ok(3));
+}
+
+#[test]
+fn ja_lancado_oferece_o_digitado_e_casar_da_a_ele_a_identidade() {
+    let mut b = bancada();
+    let casa = espaco(&mut b.banco, "Casa");
+    let banco_x = conta(&mut b.banco, casa.id, "Banco X");
+    let outra = conta(&mut b.banco, casa.id, "Outra");
+    let padaria = lancamento(&mut b.banco, casa.id, banco_x.id, -1250, "2026-12-02");
+    let longe = lancamento(&mut b.banco, casa.id, banco_x.id, -1250, "2026-11-20");
+    let na_outra = lancamento(&mut b.banco, casa.id, outra.id, -1250, "2026-12-01");
+    b.banco
+        .importar(casa.id, banco_x.id, Formato::Ofx, ARQUIVO, &extrato(), &[])
+        .expect("importar");
+    let caixa = b.banco.caixa(casa.id).expect("caixa");
+    let item = caixa.iter().find(|i| i.valor == c(-1250)).expect("padaria");
+    assert_eq!(item.candidatos, vec![padaria.id]);
+    assert!(caixa
+        .iter()
+        .filter(|i| i.id != item.id)
+        .all(|i| i.candidatos.is_empty()));
+
+    // casar com o que nao serve: outra conta, outro valor, excluido ou inexistente
+    let salario = caixa
+        .iter()
+        .find(|i| i.valor == c(350_000))
+        .expect("salario");
+    assert_eq!(b.banco.casar_item(item.id, na_outra.id), Err(Erro::NaoCasa));
+    assert_eq!(
+        b.banco.casar_item(salario.id, padaria.id),
+        Err(Erro::NaoCasa)
+    );
+    assert_eq!(
+        b.banco.casar_item(item.id, id_que_nao_existe()),
+        Err(Erro::NaoEncontrado)
+    );
+
+    let casado = b.banco.casar_item(item.id, padaria.id).expect("casar");
+    assert_eq!(casado.id, padaria.id);
+    assert_eq!(
+        (casado.valor, casado.data, casado.descricao.as_str()),
+        (padaria.valor, padaria.data, padaria.descricao.as_str())
+    );
+    assert_eq!(casado.fitid.as_deref(), Some("F1"));
+    assert_eq!(
+        casado.chave.as_deref(),
+        Some("2026-12-01|-1250|padaria sao joao")
+    );
+    assert_eq!(b.banco.itens_na_caixa(casa.id), Ok(2));
+    // nenhum lancamento novo: o digitado ficou
+    let do_mes = b
+        .banco
+        .lancamentos(casa.id, dia("2026-11-01"), dia("2026-12-31"))
+        .expect("lancamentos");
+    assert_eq!(do_mes.len(), 3);
+    // o digitado que ja' tem identidade nao casa de novo, e o item resolvido tambem nao
+    assert_eq!(
+        b.banco.casar_item(item.id, longe.id),
+        Err(Erro::NaoEncontrado)
+    );
+    let excluido = lancamento(&mut b.banco, casa.id, banco_x.id, 350_000, "2026-12-02");
+    b.banco.excluir::<Lancamento>(excluido.id).expect("excluir");
+    assert_eq!(
+        b.banco.casar_item(salario.id, excluido.id),
+        Err(Erro::NaoCasa)
+    );
+    assert_eq!(
+        b.banco.casar_item(salario.id, casado.id),
+        Err(Erro::NaoCasa)
+    );
+    // a linha casada nao volta
+    let de_novo = b
+        .banco
+        .importar(casa.id, banco_x.id, Formato::Ofx, ARQUIVO, &extrato(), &[])
+        .expect("importar de novo");
+    assert_eq!((de_novo.novas, de_novo.repetidas), (0, 3));
+}
+
+#[test]
+fn candidato_que_deixou_de_servir_sai_da_lista_ao_ler() {
+    let mut b = bancada();
+    let casa = espaco(&mut b.banco, "Casa");
+    let banco_x = conta(&mut b.banco, casa.id, "Banco X");
+    let padaria = lancamento(&mut b.banco, casa.id, banco_x.id, -1250, "2026-12-02");
+    b.banco
+        .importar(casa.id, banco_x.id, Formato::Ofx, ARQUIVO, &extrato(), &[])
+        .expect("importar");
+    b.banco
+        .alterar(
+            padaria.id,
+            CamposLancamento {
+                valor: Some(c(-1300)),
+                ..CamposLancamento::default()
+            },
+        )
+        .expect("mudar o valor");
+    let caixa = b.banco.caixa(casa.id).expect("caixa");
+    assert!(caixa.iter().all(|i| i.candidatos.is_empty()));
+}
+
+#[test]
+fn confirmar_em_lote_e_tudo_ou_nada() {
+    let mut b = bancada();
+    let casa = espaco(&mut b.banco, "Casa");
+    let banco_x = conta(&mut b.banco, casa.id, "Banco X");
+    b.banco
+        .importar(casa.id, banco_x.id, Formato::Ofx, ARQUIVO, &extrato(), &[])
+        .expect("importar");
+    let mut itens: Vec<Id> = b
+        .banco
+        .caixa(casa.id)
+        .expect("caixa")
+        .iter()
+        .map(|i| i.id)
+        .collect();
+    itens.push(id_que_nao_existe());
+    assert_eq!(b.banco.confirmar_itens(&itens), Err(Erro::NaoEncontrado));
+    assert_eq!(b.banco.itens_na_caixa(casa.id), Ok(3));
+    assert!(b
+        .banco
+        .lancamentos(casa.id, dia("2026-12-01"), dia("2026-12-31"))
+        .expect("lancamentos")
+        .is_empty());
+    // o mesmo item duas vezes no lote tambem nao passa
+    let um = itens[0];
+    assert_eq!(b.banco.confirmar_itens(&[um, um]), Err(Erro::NaoEncontrado));
+    assert_eq!(b.banco.itens_na_caixa(casa.id), Ok(3));
+    itens.pop();
+    assert_eq!(b.banco.confirmar_itens(&itens).expect("lote").len(), 3);
+    assert_eq!(b.banco.itens_na_caixa(casa.id), Ok(0));
+}
+
+#[test]
+fn identidade_ja_usada_por_outro_lancamento_e_recusada_e_o_item_fica() {
+    let mut b = bancada();
+    let casa = espaco(&mut b.banco, "Casa");
+    let banco_x = conta(&mut b.banco, casa.id, "Banco X");
+    b.banco
+        .importar(casa.id, banco_x.id, Formato::Ofx, ARQUIVO, &extrato(), &[])
+        .expect("importar");
+    let item = b.banco.caixa(casa.id).expect("caixa")[2].clone();
+    // o mesmo lancamento chega de outro aparelho antes de confirmar aqui
+    let chegou: Lancamento = b
+        .banco
+        .criar(
+            casa.id,
+            CamposLancamento {
+                conta: Some(banco_x.id),
+                valor: Some(item.valor),
+                data: Some(item.data),
+                fitid: Some("F1".to_string()),
+                chave: Some("2026-12-01|-1250|padaria sao joao".to_string()),
+                ..CamposLancamento::default()
+            },
+        )
+        .expect("criar com a identidade");
+    assert_eq!(
+        b.banco.confirmar_item(item.id, CamposLancamento::default()),
+        Err(Erro::JaImportada)
+    );
+    assert_eq!(b.banco.itens_na_caixa(casa.id), Ok(3));
+    // um segundo lancamento com a mesma identidade tambem nao entra
+    let mesma_chave = CamposLancamento {
+        conta: Some(banco_x.id),
+        valor: Some(c(-1)),
+        data: Some(dia("2026-12-01")),
+        chave: chegou.chave.clone(),
+        ..CamposLancamento::default()
+    };
+    assert_eq!(
+        b.banco.criar(casa.id, mesma_chave.clone()),
+        Err::<Lancamento, _>(Erro::JaImportada)
+    );
+    // em outra conta a mesma identidade passa
+    let outra = conta(&mut b.banco, casa.id, "Outra");
+    let na_outra: Lancamento = b
+        .banco
+        .criar(
+            casa.id,
+            CamposLancamento {
+                conta: Some(outra.id),
+                ..mesma_chave
+            },
+        )
+        .expect("outra conta");
+    assert_eq!(na_outra.chave, chegou.chave);
+    // excluido o primeiro, o item pode ser confirmado
+    b.banco.excluir::<Lancamento>(chegou.id).expect("excluir");
+    assert!(b
+        .banco
+        .confirmar_item(item.id, CamposLancamento::default())
+        .is_ok());
+    // e o excluido nao volta com a mesma identidade de um vivo
+    assert_eq!(
+        b.banco.restaurar::<Lancamento>(chegou.id),
+        Err(Erro::JaImportada)
+    );
+}
+
+#[test]
+fn linha_importada_no_cartao_cai_na_fatura() {
+    let mut b = bancada();
+    let casa = espaco(&mut b.banco, "Casa");
+    let cartao = cartao(&mut b.banco, casa.id, 5, 12, None);
+    let compras = vec![linha("2026-12-10", -5000, "LOJA", Some("C1"))];
+    b.banco
+        .importar(casa.id, cartao.id, Formato::Ofx, ARQUIVO, &compras, &[])
+        .expect("importar");
+    let item = b.banco.caixa(casa.id).expect("caixa")[0].id;
+    let lancado = b
+        .banco
+        .confirmar_item(item, CamposLancamento::default())
+        .expect("confirmar");
+    assert_eq!(
+        lancado.fatura.map(|f| f.to_string()).as_deref(),
+        Some("2027-01")
+    );
+}
+
+#[test]
+fn importar_recusa_conta_de_fora_e_linha_que_nao_pode_ser_gravada() {
+    let mut b = bancada();
+    let casa = espaco(&mut b.banco, "Casa");
+    let outro = espaco(&mut b.banco, "Outro");
+    let de_fora = conta(&mut b.banco, outro.id, "De fora");
+    assert_eq!(
+        b.banco
+            .importar(casa.id, de_fora.id, Formato::Ofx, ARQUIVO, &extrato(), &[]),
+        Err(Erro::Referencia)
+    );
+    let banco_x = conta(&mut b.banco, casa.id, "Banco X");
+    let zero = vec![linha("2026-12-01", 0, "ZERO", None)];
+    assert!(matches!(
+        b.banco
+            .importar(casa.id, banco_x.id, Formato::Planilha, ARQUIVO, &zero, &[]),
+        Err(Erro::Invalido(_))
+    ));
+    let quebrada = vec![linha("2026-12-01", -1, "a\nb", None)];
+    assert!(matches!(
+        b.banco.importar(
+            casa.id,
+            banco_x.id,
+            Formato::Planilha,
+            ARQUIVO,
+            &quebrada,
+            &[]
+        ),
+        Err(Erro::Invalido(_))
+    ));
+    // nada ficou pela metade
+    assert_eq!(b.banco.itens_na_caixa(casa.id), Ok(0));
+    assert!(b
+        .banco
+        .importacoes_do_arquivo(casa.id, ARQUIVO)
+        .expect("do arquivo")
+        .is_empty());
+    // arquivo sem linhas: so' o resumo
+    let vazio = b
+        .banco
+        .importar(casa.id, banco_x.id, Formato::Planilha, ARQUIVO, &[], &[])
+        .expect("vazio");
+    assert_eq!(
+        (vazio.lidas, vazio.novas, vazio.formato),
+        (0, 0, Formato::Planilha)
+    );
+}
+
+#[test]
+fn a_regra_aprendida_depois_vale_para_o_que_esta_na_caixa() {
+    let mut b = bancada();
+    let casa = espaco(&mut b.banco, "Casa");
+    let banco_x = conta(&mut b.banco, casa.id, "Banco X");
+    let padaria = categoria(&mut b.banco, casa.id, "Padaria", None);
+    let mercado = categoria(&mut b.banco, casa.id, "Mercado", None);
+    b.banco
+        .importar(casa.id, banco_x.id, Formato::Ofx, ARQUIVO, &extrato(), &[])
+        .expect("importar");
+    assert!(b
+        .banco
+        .caixa(casa.id)
+        .expect("caixa")
+        .iter()
+        .all(|i| i.categoria.is_none()));
+    let aprendida = regra(&mut b.banco, casa.id, "padaria", padaria.id);
+    let curta = regra(&mut b.banco, casa.id, "preco", mercado.id);
+    assert_eq!(
+        b.banco.categoria_sugerida(casa.id, "Padaria São João"),
+        Ok(Some(padaria.id))
+    );
+    let caixa = b.banco.caixa(casa.id).expect("caixa");
+    assert_eq!(caixa[2].categoria, Some(padaria.id));
+    assert_eq!(caixa[0].categoria, Some(mercado.id));
+    assert_eq!(
+        b.banco.regras(casa.id),
+        Ok(vec![aprendida.clone(), curta.clone()])
+    );
+    // regra excluida e regra de categoria excluida nao sugerem
+    b.banco
+        .excluir::<RegraDeCategoria>(aprendida.id)
+        .expect("excluir regra");
+    assert_eq!(b.banco.categoria_sugerida(casa.id, "PADARIA"), Ok(None));
+    b.banco
+        .excluir::<fin_core::tipos::Categoria>(mercado.id)
+        .expect("excluir categoria");
+    assert_eq!(b.banco.categoria_sugerida(casa.id, "BOM PRECO"), Ok(None));
+    assert_eq!(b.banco.caixa(casa.id).expect("caixa")[0].categoria, None);
+}
+
+#[test]
+fn regra_pede_categoria_viva_do_mesmo_espaco() {
+    let mut b = bancada();
+    let casa = espaco(&mut b.banco, "Casa");
+    let outro = espaco(&mut b.banco, "Outro");
+    let de_fora = categoria(&mut b.banco, outro.id, "De fora", None);
+    let sem: Result<RegraDeCategoria, _> = b.banco.criar(
+        casa.id,
+        CamposRegraDeCategoria {
+            contem: Some("cafe".to_string()),
+            categoria: Some(de_fora.id),
+            excluido: None,
+        },
+    );
+    assert_eq!(sem, Err(Erro::Referencia));
+    let curta: Result<RegraDeCategoria, _> = b.banco.criar(
+        casa.id,
+        CamposRegraDeCategoria {
+            contem: Some("a".to_string()),
+            categoria: Some(de_fora.id),
+            excluido: None,
+        },
+    );
+    assert!(matches!(curta, Err(Erro::Invalido(_))));
+    let lazer = b
+        .banco
+        .criar::<CamposCategoria>(
+            casa.id,
+            comum::campos_da_categoria("Lazer", fin_core::tipos::Natureza::Despesa, None),
+        )
+        .expect("categoria");
+    let feita = regra(&mut b.banco, casa.id, " Cinema ", lazer.id);
+    assert_eq!(feita.contem, "cinema");
+}
+
+#[test]
+fn o_molde_e_lembrado_pela_assinatura_e_trocado_sem_duplicar() {
+    let mut b = bancada();
+    let casa = espaco(&mut b.banco, "Casa");
+    let outro = espaco(&mut b.banco, "Outro");
+    let assinatura = fin_importa::assinatura(&[
+        "Data".to_string(),
+        "Histórico".to_string(),
+        "Valor".to_string(),
+    ]);
+    assert_eq!(b.banco.molde_da_planilha(casa.id, &assinatura), Ok(None));
+    let guardado = b
+        .banco
+        .guardar_molde(casa.id, &assinatura, &molde())
+        .expect("guardar");
+    assert_eq!(guardado.assinatura, "data|historico|valor");
+    assert_eq!(
+        b.banco.molde_da_planilha(casa.id, &assinatura),
+        Ok(Some(molde()))
+    );
+    assert_eq!(b.banco.molde_da_planilha(outro.id, &assinatura), Ok(None));
+    let trocado = Molde {
+        inverter: true,
+        ..molde()
+    };
+    let de_novo = b
+        .banco
+        .guardar_molde(casa.id, &assinatura, &trocado)
+        .expect("trocar");
+    assert_eq!(de_novo.id, guardado.id);
+    assert_eq!(
+        b.banco.molde_da_planilha(casa.id, &assinatura),
+        Ok(Some(trocado))
+    );
+    // o molde entra no registro de operacoes (vale no outro aparelho)
+    let moldes = b
+        .banco
+        .operacoes()
+        .expect("operacoes")
+        .into_iter()
+        .filter(|o| matches!(o.mudanca, Mudanca::MoldePlanilha(_)))
+        .count();
+    assert_eq!(moldes, 2);
+    // molde que o leitor nao aceita, ou outro para a mesma assinatura, e' recusado
+    let ruim: Result<MoldePlanilha, _> = b.banco.criar(
+        casa.id,
+        CamposMoldePlanilha {
+            assinatura: Some("x|y".to_string()),
+            molde: Some("{\"separador\":\";\"}".to_string()),
+            excluido: None,
+        },
+    );
+    assert_eq!(ruim, Err(Erro::MoldeInvalido));
+    let repetido: Result<MoldePlanilha, _> = b.banco.criar(
+        casa.id,
+        CamposMoldePlanilha {
+            assinatura: Some(assinatura.clone()),
+            molde: Some(serde_json::to_string(&molde()).expect("json")),
+            excluido: None,
+        },
+    );
+    assert_eq!(repetido, Err(Erro::MoldeInvalido));
+    // excluido, a assinatura fica livre
+    b.banco
+        .excluir::<MoldePlanilha>(guardado.id)
+        .expect("excluir");
+    assert_eq!(b.banco.molde_da_planilha(casa.id, &assinatura), Ok(None));
+    let novo = b
+        .banco
+        .guardar_molde(casa.id, &assinatura, &molde())
+        .expect("guardar de novo");
+    assert_ne!(novo.id, guardado.id);
+}
+
+#[test]
+fn a_conta_lembra_o_numero_do_banco_e_so_uma_fica_com_ele() {
+    let mut b = bancada();
+    let casa = espaco(&mut b.banco, "Casa");
+    let primeira = conta(&mut b.banco, casa.id, "Primeira");
+    let segunda = conta(&mut b.banco, casa.id, "Segunda");
+    assert_eq!(b.banco.conta_do_banco(casa.id, "1234-5"), Ok(None));
+    let lembrada = b
+        .banco
+        .lembrar_conta(primeira.id, " 1234-5 ")
+        .expect("lembrar");
+    assert_eq!(lembrada.ref_banco.as_deref(), Some("1234-5"));
+    assert_eq!(
+        b.banco
+            .conta_do_banco(casa.id, "1234-5")
+            .expect("achar")
+            .map(|c| c.id),
+        Some(primeira.id)
+    );
+    b.banco
+        .lembrar_conta(segunda.id, "1234-5")
+        .expect("mudar de conta");
+    assert_eq!(
+        b.banco
+            .conta_do_banco(casa.id, "1234-5")
+            .expect("achar")
+            .map(|c| c.id),
+        Some(segunda.id)
+    );
+    let esquecida: fin_core::tipos::Conta = b.banco.obter(primeira.id).expect("primeira");
+    assert_eq!(esquecida.ref_banco, None);
+    assert!(matches!(
+        b.banco.lembrar_conta(primeira.id, "  "),
+        Err(Erro::Invalido(_))
+    ));
+    assert_eq!(
+        b.banco.lembrar_conta(id_que_nao_existe(), "1"),
+        Err(Erro::NaoEncontrado)
+    );
+}
+
+#[test]
+fn regra_e_molde_viajam_para_outro_aparelho() {
+    let mut origem = bancada();
+    let casa = espaco(&mut origem.banco, "Casa");
+    let mercado = categoria(&mut origem.banco, casa.id, "Mercado", None);
+    let feita = regra(&mut origem.banco, casa.id, "mercado", mercado.id);
+    origem
+        .banco
+        .guardar_molde(casa.id, "data|valor", &molde())
+        .expect("molde");
+    let mut destino = bancada();
+    let operacoes = origem.banco.operacoes().expect("operacoes");
+    destino.banco.receber(&operacoes).expect("receber");
+    assert_eq!(destino.banco.regras(casa.id), Ok(vec![feita]));
+    assert_eq!(
+        destino.banco.molde_da_planilha(casa.id, "data|valor"),
+        Ok(Some(molde()))
+    );
+}
