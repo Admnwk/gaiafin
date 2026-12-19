@@ -131,13 +131,17 @@ class _EstadoDaCaixa extends State<TelaCaixa> with UmaDeCadaVez {
     );
   }
 
-  Future<void> _confirmarSemDuvida(List<ItemDaCaixa> itens) async {
+  Future<void> _confirmarSemDuvida(
+    List<ItemDaCaixa> itens, {
+    required bool ficamComDuvida,
+  }) async {
     final sim = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text('Confirmar ${itens.length} lançamentos?'),
-        content: const Text(
-          'Cada um entra com a categoria sugerida (ou sem categoria). Os que parecem já lançados ficam.',
+        content: Text(
+          'Cada um entra com a categoria sugerida (ou sem categoria).'
+          '${ficamComDuvida ? ' Os que parecem já lançados ficam para você decidir.' : ''}',
         ),
         actions: [
           TextButton(
@@ -207,7 +211,12 @@ class _EstadoDaCaixa extends State<TelaCaixa> with UmaDeCadaVez {
             padding: const .fromLTRB(16, 8, 16, 8),
             child: FilledButton.tonalIcon(
               key: const Key('confirmar_lote'),
-              onPressed: ocupado ? null : () => _confirmarSemDuvida(semDuvida),
+              onPressed: ocupado
+                  ? null
+                  : () => _confirmarSemDuvida(
+                      semDuvida,
+                      ficamComDuvida: semDuvida.length < itens.length,
+                    ),
               icon: const Icon(Icons.done_all),
               label: Text('Confirmar os ${semDuvida.length} sem dúvida'),
             ),
@@ -472,6 +481,7 @@ class _EstadoDoAjuste extends State<TelaAjusteDoItem> with UmaDeCadaVez {
                 _item.valor < 0 ? 'Saída' : 'Entrada',
                 style: tema.textTheme.labelLarge,
               ),
+              const SizedBox(height: 12),
               CampoDeValor(
                 key: const Key('valor'),
                 centavos: _centavos,
