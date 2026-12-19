@@ -1,0 +1,730 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import 'package:material_ui/material_ui.dart';
+
+import '../formatos.dart';
+import '../nucleo.dart';
+import '../pecas.dart';
+import '../sessao.dart';
+import '../tema.dart';
+import '../textos.dart';
+import '../uma_vez.dart';
+import 'escolhas.dart';
+import 'importar.dart';
+
+/// Abre a caixa "A confirmar".
+Future<void> abrirCaixa(BuildContext context, Sessao sessao) => Navigator.of(
+  context,
+).push<void>(MaterialPageRoute(builder: (_) => TelaCaixa(sessao: sessao)));
+
+/// A caixa "A confirmar": as linhas importadas esperando quem usa. Deslizar para a direita confirma com a categoria
+/// sugerida; para a esquerda, descarta. Tocar abre o ajuste. A linha que parece ja' lancada pede Casar ou Novo.
+class TelaCaixa extends StatefulWidget {
+  const TelaCaixa({super.key, required this.sessao});
+
+  final Sessao sessao;
+
+  @override
+  State<TelaCaixa> createState() => _EstadoDaCaixa();
+}
+
+class _EstadoDaCaixa extends State<TelaCaixa> with UmaDeCadaVez {
+  List<ItemDaCaixa>? _itens;
+  Object? _erro;
+  int _pedido = 0;
+  int _versao = -1;
+
+  Sessao get _sessao => widget.sessao;
+
+  @override
+  void initState() {
+    super.initState();
+    _sessao.addListener(_aoMudarASessao);
+    _aoMudarASessao();
+  }
+
+  @override
+  void dispose() {
+    _sessao.removeListener(_aoMudarASessao);
+    super.dispose();
+  }
+
+  void _aoMudarASessao() {
+    if (_sessao.fase != .aberta || _sessao.versao == _versao) return;
+    _versao = _sessao.versao;
+    _ler();
+  }
+
+  Future<void> _ler() async {
+    final pedido = ++_pedido;
+    try {
+      final itens = await _sessao.nucleo.caixa(_sessao.espaco);
+      if (!mounted || pedido != _pedido) return;
+      setState(() {
+        _itens = itens;
+        _erro = null;
+      });
+    } on Object catch (erro) {
+      if (!mounted || pedido != _pedido) return;
+      setState(() => _erro = erro);
+    }
+  }
+
+  void _tirar(ItemDaCaixa item) =>
+      setState(() => _itens = _itens?.where((i) => i.id != item.id).toList());
+
+  Future<void> _gravar(
+    ItemDaCaixa item,
+    Future<void> Function() acao,
+    String aviso,
+  ) {
+    final avisos = ScaffoldMessenger.of(context);
+    return umaVezPor(
+      item.id,
+      () async {
+        _tirar(item);
+        await acao();
+        await _sessao.depoisDeGravar();
+        avisos
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(content: Text(aviso)));
+      },
+      aoFalhar: (erro) {
+        mostrarFalha(context, erro);
+        _ler();
+      },
+    );
+  }
+
+  Future<void> _confirmar(ItemDaCaixa item) => _gravar(
+    item,
+    () => _sessao.nucleo.confirmarItem(
+      item.id,
+      AjusteDoItem(categoria: item.categoria),
+    ),
+    'Lançado.',
+  );
+
+  Future<void> _descartar(ItemDaCaixa item) => _gravar(
+    item,
+    () => _sessao.nucleo.descartarItem(item.id),
+    'Descartado. Não volta nas próximas importações.',
+  );
+
+  Future<void> _casar(ItemDaCaixa item) async {
+    var candidato = item.candidatos.first;
+    if (item.candidatos.length > 1) {
+      final hoje = _sessao.dia;
+      final i = await escolherOpcao(context, 'Qual já foi lançado?', [
+        for (final m in item.candidatos)
+          '${m.descricao} · ${diaCurto(m.data, hoje)} · ${dinheiro(m.valor)}',
+      ]);
+      if (i == null || !mounted) return;
+      candidato = item.candidatos[i];
+    }
+    await _gravar(
+      item,
+      () => _sessao.nucleo.casarItem(item.id, candidato.id),
+      'Juntado com o que já estava lançado.',
+    );
+  }
+
+  Future<void> _confirmarSemDuvida(List<ItemDaCaixa> itens) async {
+    final sim = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Confirmar ${itens.length} lançamentos?'),
+        content: const Text(
+          'Cada um entra com a categoria sugerida (ou sem categoria). Os que parecem já lançados ficam.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Voltar'),
+          ),
+          FilledButton(
+            key: const Key('confirmar_lote_sim'),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Confirmar'),
+          ),
+        ],
+      ),
+    );
+    if (sim != true || !mounted) return;
+    final avisos = ScaffoldMessenger.of(context);
+    await umaVez(
+      () async {
+        await _sessao.nucleo.confirmarItens([for (final i in itens) i.id]);
+        await _sessao.depoisDeGravar();
+        avisos.showSnackBar(
+          SnackBar(content: Text('${itens.length} lançamentos confirmados.')),
+        );
+      },
+      aoFalhar: (erro) {
+        mostrarFalha(context, erro);
+        _ler();
+      },
+    );
+  }
+
+  Future<void> _ajustar(ItemDaCaixa item) async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => TelaAjusteDoItem(sessao: _sessao, item: item),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final itens = _itens;
+    final semDuvida = [
+      for (final i in itens ?? const <ItemDaCaixa>[])
+        if (i.candidatos.isEmpty) i,
+    ];
+    final linhas = <Widget>[];
+    if (_erro != null) {
+      linhas.add(_Recado(texto: textoDaFalha(_erro!)));
+    } else if (itens == null) {
+      linhas.add(
+        const Padding(
+          padding: .all(32),
+          child: Center(child: CircularProgressIndicator()),
+        ),
+      );
+    } else if (itens.isEmpty) {
+      linhas.add(
+        const _Recado(
+          texto: 'Nada a confirmar.\nImporte um extrato do banco e as linhas novas aparecem aqui.',
+        ),
+      );
+    } else {
+      if (semDuvida.length > 1) {
+        linhas.add(
+          Padding(
+            padding: const .fromLTRB(16, 8, 16, 8),
+            child: FilledButton.tonalIcon(
+              key: const Key('confirmar_lote'),
+              onPressed: ocupado ? null : () => _confirmarSemDuvida(semDuvida),
+              icon: const Icon(Icons.done_all),
+              label: Text('Confirmar os ${semDuvida.length} sem dúvida'),
+            ),
+          ),
+        );
+      }
+      for (final item in itens) {
+        linhas.add(
+          _LinhaDaCaixa(
+            key: ValueKey(item.id),
+            sessao: _sessao,
+            item: item,
+            aoConfirmar: () => _confirmar(item),
+            aoDescartar: () => _descartar(item),
+            aoCasar: () => _casar(item),
+            aoAjustar: () => _ajustar(item),
+          ),
+        );
+      }
+    }
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('A confirmar'),
+        actions: [
+          IconButton(
+            key: const Key('importar_da_caixa'),
+            tooltip: 'Importar extrato',
+            icon: const Icon(Icons.upload_file),
+            onPressed: () => abrirImportar(context, _sessao),
+          ),
+        ],
+      ),
+      body: SafeArea(
+        child: Coluna(
+          largura: 720,
+          child: ListView(
+            key: const Key('tela_caixa'),
+            padding: const .only(bottom: 24),
+            children: linhas,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Recado extends StatelessWidget {
+  const _Recado({required this.texto});
+
+  final String texto;
+
+  @override
+  Widget build(BuildContext context) {
+    final tema = Theme.of(context);
+    return Padding(
+      padding: const .symmetric(horizontal: 32, vertical: 48),
+      child: Text(
+        texto,
+        key: const Key('recado_da_caixa'),
+        textAlign: .center,
+        style: tema.textTheme.bodyLarge?.copyWith(
+          color: tema.colorScheme.onSurfaceVariant,
+        ),
+      ),
+    );
+  }
+}
+
+class _LinhaDaCaixa extends StatelessWidget {
+  const _LinhaDaCaixa({
+    super.key,
+    required this.sessao,
+    required this.item,
+    required this.aoConfirmar,
+    required this.aoDescartar,
+    required this.aoCasar,
+    required this.aoAjustar,
+  });
+
+  final Sessao sessao;
+  final ItemDaCaixa item;
+  final VoidCallback aoConfirmar;
+  final VoidCallback aoDescartar;
+  final VoidCallback aoCasar;
+  final VoidCallback aoAjustar;
+
+  @override
+  Widget build(BuildContext context) {
+    final tema = Theme.of(context);
+    final aparencia = Aparencia.de(context);
+    final categoria = sessao.categoria(item.categoria);
+    final conta = sessao.conta(item.conta);
+    final duvida = item.candidatos.isNotEmpty;
+    final candidato = item.candidatos.firstOrNull;
+    final linha = ListTile(
+      leading: Marca(
+        cor: categoria?.dados.cor,
+        icone: categoria?.dados.icone ?? 'ponto',
+      ),
+      title: Text(item.descricao, maxLines: 2, overflow: .ellipsis),
+      subtitle: Text(
+        '${conta?.dados.nome ?? ''} · ${diaCurto(item.data, sessao.dia)} · '
+        '${categoria?.dados.nome ?? 'Sem categoria'}',
+      ),
+      trailing: Valor(item.valor, comCor: true),
+      onTap: aoAjustar,
+    );
+    final corpo = Column(
+      crossAxisAlignment: .stretch,
+      children: [
+        linha,
+        if (candidato != null)
+          Padding(
+            padding: const .fromLTRB(72, 0, 16, 8),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Já lançado? "${candidato.descricao}" em ${diaCurto(candidato.data, sessao.dia)}'
+                    '${item.candidatos.length > 1 ? ' (e mais ${item.candidatos.length - 1})' : ''}',
+                    style: tema.textTheme.bodySmall,
+                  ),
+                ),
+                TextButton(
+                  key: Key('casar_${item.id}'),
+                  onPressed: aoCasar,
+                  child: const Text('Casar'),
+                ),
+                TextButton(
+                  key: Key('novo_${item.id}'),
+                  onPressed: aoConfirmar,
+                  child: const Text('Novo'),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+    return Dismissible(
+      key: ValueKey('deslizar_${item.id}'),
+      // a linha que parece ja' lancada nao confirma no deslize: pede a decisao (Casar ou Novo)
+      direction: duvida ? .endToStart : .horizontal,
+      background: Container(
+        color: aparencia.entrada.withValues(alpha: 0.2),
+        alignment: .centerLeft,
+        padding: const .only(left: 24),
+        child: Icon(Icons.check, color: aparencia.entrada),
+      ),
+      secondaryBackground: Container(
+        color: tema.colorScheme.errorContainer,
+        alignment: .centerRight,
+        padding: const .only(right: 24),
+        child: Icon(
+          Icons.delete_outline,
+          color: tema.colorScheme.onErrorContainer,
+        ),
+      ),
+      onDismissed: (sentido) =>
+          sentido == .startToEnd ? aoConfirmar() : aoDescartar(),
+      child: corpo,
+    );
+  }
+}
+
+/// Ajustar uma linha da caixa antes de confirmar: categoria, valor, dia, descricao e, no cartao, a fatura.
+class TelaAjusteDoItem extends StatefulWidget {
+  const TelaAjusteDoItem({super.key, required this.sessao, required this.item});
+
+  final Sessao sessao;
+  final ItemDaCaixa item;
+
+  @override
+  State<TelaAjusteDoItem> createState() => _EstadoDoAjuste();
+}
+
+class _EstadoDoAjuste extends State<TelaAjusteDoItem> with UmaDeCadaVez {
+  late final _descricao = TextEditingController(text: widget.item.descricao);
+  late String? _categoria = widget.item.categoria;
+  late int _centavos = widget.item.valor.abs();
+  late String _data = widget.item.data;
+  String? _fatura;
+  String? _erro;
+
+  Sessao get _sessao => widget.sessao;
+  ItemDaCaixa get _item => widget.item;
+  bool get _noCartao =>
+      _sessao.conta(_item.conta)?.dados.tipo == TipoDeConta.cartao;
+
+  @override
+  void dispose() {
+    _descricao.dispose();
+    super.dispose();
+  }
+
+  Future<void> _confirmar() => umaVez(() async {
+    setState(() => _erro = null);
+    final valor = _item.valor < 0 ? -_centavos : _centavos;
+    final descricao = _descricao.text.trim();
+    await _sessao.nucleo.confirmarItem(
+      _item.id,
+      AjusteDoItem(
+        categoria: _categoria,
+        valor: valor == _item.valor ? null : valor,
+        data: _data == _item.data ? null : _data,
+        descricao: descricao == _item.descricao ? null : descricao,
+        fatura: _fatura,
+      ),
+    );
+    await _sessao.depoisDeGravar();
+    final categoria = _categoria;
+    if (categoria != null && categoria != _item.categoria && mounted) {
+      // a oferta e' depois de gravar: recusar ou falhar nao desfaz o lancamento
+      await _oferecerRegra(categoria);
+    }
+    sair();
+  }, aoFalhar: (erro) => setState(() => _erro = textoDaFalha(erro)));
+
+  Future<void> _oferecerRegra(String categoria) async {
+    final regra = await showDialog<String>(
+      context: context,
+      builder: (_) => _OfertaDeRegra(
+        descricao: _item.descricao,
+        categoria: _sessao.categoria(categoria)?.dados.nome ?? '',
+      ),
+    );
+    if (regra == null || !mounted) return;
+    try {
+      // uma vez: _EstadoDoAjuste._confirmar (a oferta roda dentro dele)
+      await _sessao.nucleo.salvarRegra(_sessao.espaco, null, regra, categoria);
+    } on Object catch (erro) {
+      if (mounted) mostrarFalha(context, erro);
+    }
+  }
+
+  Future<void> _escolherFatura() async {
+    final dia = deIso(_data);
+    final meses = [
+      for (var i = 0; i < 4; i++) mesIso(DateTime(dia.year, dia.month + i)),
+    ];
+    final i = await escolherOpcao(context, 'Fatura', [
+      'A da data da compra',
+      for (final m in meses) mesDaFatura(m),
+    ]);
+    if (i == null || !mounted) return;
+    setState(() => _fatura = i == 0 ? null : meses[i - 1]);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tema = Theme.of(context);
+    final hoje = _sessao.dia;
+    final categoria = _sessao.categoria(_categoria);
+    return Scaffold(
+      appBar: AppBar(title: const Text('Conferir antes de lançar')),
+      body: SafeArea(
+        child: Coluna(
+          child: ListView(
+            key: const Key('tela_ajuste'),
+            padding: const .fromLTRB(20, 8, 20, 24),
+            children: [
+              Text(
+                _item.valor < 0 ? 'Saída' : 'Entrada',
+                style: tema.textTheme.labelLarge,
+              ),
+              CampoDeValor(
+                key: const Key('valor'),
+                centavos: _centavos,
+                rotulo: 'Valor',
+                aoMudar: (c) => _centavos = c,
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                key: const Key('descricao'),
+                controller: _descricao,
+                maxLength: 120,
+                decoration: const InputDecoration(
+                  labelText: 'Descrição',
+                  counterText: '',
+                ),
+              ),
+              ListTile(
+                key: const Key('categoria'),
+                contentPadding: .zero,
+                leading: Marca(
+                  cor: categoria?.dados.cor,
+                  icone: categoria?.dados.icone ?? 'ponto',
+                ),
+                title: Text(categoria?.dados.nome ?? 'Sem categoria'),
+                subtitle: Text(
+                  _item.categoria != null && _categoria == _item.categoria
+                      ? 'Sugerida pelas suas regras'
+                      : 'Categoria',
+                ),
+                trailing: _categoria == null
+                    ? null
+                    : IconButton(
+                        key: const Key('sem_categoria'),
+                        tooltip: 'Sem categoria',
+                        icon: const Icon(Icons.close),
+                        onPressed: () => setState(() => _categoria = null),
+                      ),
+                onTap: () async {
+                  final id = await escolherCategoria(
+                    context,
+                    _sessao,
+                    natureza: _item.valor < 0
+                        ? NaturezaDaCategoria.despesa
+                        : NaturezaDaCategoria.receita,
+                  );
+                  if (id != null && mounted) setState(() => _categoria = id);
+                },
+              ),
+              ListTile(
+                key: const Key('dia'),
+                contentPadding: .zero,
+                leading: const Icon(Icons.event),
+                title: Text(diaDaLista(_data, hoje)),
+                subtitle: const Text('Dia'),
+                onTap: () async {
+                  final dia = await escolherData(
+                    context,
+                    inicial: deIso(_data),
+                    primeiro: DateTime(hoje.year - 5),
+                    ultimo: DateTime(hoje.year + 1, 12, 31),
+                  );
+                  if (dia != null && mounted) {
+                    setState(() => _data = paraIso(dia));
+                  }
+                },
+              ),
+              if (_noCartao)
+                ListTile(
+                  key: const Key('fatura'),
+                  contentPadding: .zero,
+                  leading: const Icon(Icons.credit_card),
+                  title: Text(
+                    _fatura == null
+                        ? 'A da data da compra'
+                        : mesDaFatura(_fatura!),
+                  ),
+                  subtitle: const Text('Fatura'),
+                  onTap: _escolherFatura,
+                ),
+            ],
+          ),
+        ),
+      ),
+      bottomNavigationBar: SafeArea(
+        child: Coluna(
+          justa: true,
+          child: Padding(
+            padding: const .fromLTRB(20, 8, 20, 12),
+            child: Column(
+              mainAxisSize: .min,
+              crossAxisAlignment: .stretch,
+              children: [
+                if (_erro != null)
+                  Padding(
+                    padding: const .only(bottom: 8),
+                    child: Text(
+                      _erro!,
+                      key: const Key('erro'),
+                      style: TextStyle(color: tema.colorScheme.error),
+                    ),
+                  ),
+                FilledButton(
+                  key: const Key('confirmar'),
+                  onPressed: ocupado ? null : _confirmar,
+                  child: const Text('Lançar'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// "Sempre que a descricao tiver ..." depois de trocar a categoria sugerida. Devolve o texto, ou `null`.
+class _OfertaDeRegra extends StatefulWidget {
+  const _OfertaDeRegra({required this.descricao, required this.categoria});
+
+  final String descricao;
+  final String categoria;
+
+  @override
+  State<_OfertaDeRegra> createState() => _EstadoDaOferta();
+}
+
+class _EstadoDaOferta extends State<_OfertaDeRegra> {
+  late final _texto = TextEditingController(text: widget.descricao);
+
+  @override
+  void dispose() {
+    _texto.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      key: const Key('oferta_de_regra'),
+      title: Text('Usar ${widget.categoria} sempre?'),
+      content: Column(
+        mainAxisSize: .min,
+        crossAxisAlignment: .stretch,
+        children: [
+          const Text(
+            'Nas próximas importações, a linha cuja descrição tiver este texto já vem com esta categoria. '
+            'Deixe só a parte que se repete.',
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            key: const Key('texto_da_regra'),
+            controller: _texto,
+            autofocus: true,
+            decoration: const InputDecoration(labelText: 'Quando tiver'),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          key: const Key('regra_nao'),
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Agora não'),
+        ),
+        FilledButton(
+          key: const Key('regra_sim'),
+          onPressed: () => Navigator.pop(context, _texto.text),
+          child: const Text('Criar a regra'),
+        ),
+      ],
+    );
+  }
+}
+
+/// O cartao do Inicio que aparece quando ha' linhas importadas esperando: quantas e o caminho para a caixa.
+class CaixaNoInicio extends StatefulWidget {
+  const CaixaNoInicio({super.key, required this.sessao, this.margem});
+
+  final Sessao sessao;
+
+  /// O espaco em volta, so' quando o cartao aparece.
+  final EdgeInsetsGeometry? margem;
+
+  @override
+  State<CaixaNoInicio> createState() => _EstadoDaCaixaNoInicio();
+}
+
+class _EstadoDaCaixaNoInicio extends State<CaixaNoInicio> {
+  int _quantos = 0;
+  int _pedido = 0;
+  int _versao = -1;
+
+  Sessao get _sessao => widget.sessao;
+
+  @override
+  void initState() {
+    super.initState();
+    _sessao.addListener(_aoMudarASessao);
+    _aoMudarASessao();
+  }
+
+  @override
+  void dispose() {
+    _sessao.removeListener(_aoMudarASessao);
+    super.dispose();
+  }
+
+  void _aoMudarASessao() {
+    if (_sessao.fase != .aberta || _sessao.versao == _versao) return;
+    _versao = _sessao.versao;
+    _ler();
+  }
+
+  Future<void> _ler() async {
+    final pedido = ++_pedido;
+    try {
+      final quantos = await _sessao.nucleo.itensNaCaixa(_sessao.espaco);
+      if (mounted && pedido == _pedido) setState(() => _quantos = quantos);
+    } on Object catch (erro, pilha) {
+      // CALADO-OK: o cartao some; a caixa continua em Contas > Importar extrato e mostra a falha ao abrir
+      relatarSeNaoFalha(erro, pilha);
+      if (mounted && pedido == _pedido) setState(() => _quantos = 0);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_quantos == 0) return const SizedBox.shrink();
+    final tema = Theme.of(context);
+    final cartao = Card(
+      key: const Key('caixa_no_inicio'),
+      color: tema.colorScheme.primaryContainer,
+      margin: .zero,
+      child: ListTile(
+        leading: Icon(
+          Icons.inbox_outlined,
+          color: tema.colorScheme.onPrimaryContainer,
+        ),
+        title: Text(
+          '$_quantos ${_quantos == 1 ? 'linha' : 'linhas'} a confirmar',
+          style: TextStyle(color: tema.colorScheme.onPrimaryContainer),
+        ),
+        subtitle: Text(
+          'Do extrato importado. Confira antes de lançar.',
+          style: TextStyle(color: tema.colorScheme.onPrimaryContainer),
+        ),
+        trailing: Icon(
+          Icons.chevron_right,
+          color: tema.colorScheme.onPrimaryContainer,
+        ),
+        onTap: () => abrirCaixa(context, _sessao),
+      ),
+    );
+    final margem = widget.margem;
+    return margem == null ? cartao : Padding(padding: margem, child: cartao);
+  }
+}

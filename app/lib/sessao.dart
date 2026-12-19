@@ -4,6 +4,7 @@
 
 import 'package:flutter/foundation.dart';
 
+import 'arquivo.dart';
 import 'cofre.dart';
 import 'demonstracao.dart';
 import 'formatos.dart';
@@ -32,12 +33,16 @@ class Sessao extends ChangeNotifier {
     required this.nucleo,
     required this.cofre,
     required this.preferencias,
+    this.arquivos = const SeletorDoSistema(),
     DateTime Function()? agora,
   }) : agora = agora ?? DateTime.now;
 
   final Nucleo nucleo;
   final CofreDoAparelho cofre;
   final Preferencias preferencias;
+
+  /// De onde vem o arquivo do extrato a importar.
+  final EscolherArquivo arquivos;
 
   /// O relogio do aparelho: quem diz que dia e' hoje e' o aplicativo, nao o nucleo.
   final DateTime Function() agora;

@@ -11,6 +11,7 @@ import '../textos.dart';
 import '../uma_vez.dart';
 import 'categorias.dart';
 import 'frase.dart';
+import 'regras.dart';
 import 'segredo.dart';
 import 'tela_autoteste.dart';
 
@@ -95,6 +96,16 @@ class TelaAjustes extends StatelessWidget {
                 ),
               ),
             ),
+          ),
+          ListTile(
+            key: const Key('abrir_regras'),
+            contentPadding: const .symmetric(horizontal: 20),
+            leading: const Icon(Icons.rule),
+            title: const Text('Regras de categoria'),
+            subtitle: const Text(
+              'A categoria que o extrato importado já traz.',
+            ),
+            onTap: () => _abrir(context, TelaRegras(sessao: sessao)),
           ),
           titulo('Privacidade'),
           SwitchListTile(
