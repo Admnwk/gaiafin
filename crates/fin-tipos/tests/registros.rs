@@ -2146,6 +2146,14 @@ fn regra_de_categoria_grava_o_texto_dobrado_e_recusa_o_curto() {
         (id(7), id(1), id(3), false)
     );
     assert_eq!(regra.conferir(), Ok(()));
+    assert_eq!(
+        (regra.id(), regra.espaco(), regra.excluido()),
+        (id(7), id(1), false)
+    );
+    let excluida = CamposRegraDeCategoria::so_a_marca(true)
+        .sobre(Some(&regra), id(9), id(9), DEPOIS)
+        .expect("excluir");
+    assert!(excluida.excluido());
     let curta = CamposRegraDeCategoria {
         contem: Some(" ã ".to_string()),
         ..Default::default()
@@ -2199,6 +2207,15 @@ fn molde_de_planilha_guarda_assinatura_e_molde_como_vieram() {
     let molde = campos.sobre(None, id(8), id(1), ANTES).expect("criar");
     assert_eq!(molde.assinatura, "data|historico|valor");
     assert_eq!(molde.conferir(), Ok(()));
+    assert_eq!(
+        (molde.id(), molde.espaco(), molde.excluido()),
+        (id(8), id(1), false)
+    );
+    let excluido = CamposMoldePlanilha::so_a_marca(true)
+        .sobre(Some(&molde), id(9), id(9), DEPOIS)
+        .expect("excluir");
+    assert!(excluido.excluido());
+    assert_eq!(excluido.molde, molde.molde);
     for ruim in [
         String::new(),
         "a\nb".to_string(),
