@@ -88,7 +88,7 @@ fn as_novas_vao_para_a_caixa_e_o_mesmo_arquivo_de_novo_so_conta_repetidas() {
             Formato::Ofx,
             ARQUIVO,
             &extrato(),
-            &[nao_lida.clone()],
+            std::slice::from_ref(&nao_lida),
         )
         .expect("importar");
     assert_eq!(
@@ -871,7 +871,13 @@ fn banco_que_muda_a_ordem_nao_derruba_o_arquivo_e_a_nova_ganha_chave_livre() {
         .expect("segundo arquivo, com a ordem trocada");
     assert_eq!((segunda.novas, segunda.repetidas), (1, 1));
     assert_eq!(b.banco.itens_na_caixa(casa.id), Ok(2));
-    let itens: Vec<Id> = b.banco.caixa(casa.id).expect("caixa").iter().map(|i| i.id).collect();
+    let itens: Vec<Id> = b
+        .banco
+        .caixa(casa.id)
+        .expect("caixa")
+        .iter()
+        .map(|i| i.id)
+        .collect();
     let lancados = b.banco.confirmar_itens(&itens).expect("confirmar os dois");
     let mut chaves: Vec<String> = lancados.iter().filter_map(|l| l.chave.clone()).collect();
     chaves.sort();
@@ -933,31 +939,54 @@ fn a_mesma_linha_confirmada_em_dois_aparelhos_chega_sem_travar_e_continua_editav
         )
         .expect("editar a duplicata");
     assert_eq!(editada.chave, em_a.chave);
-    a.banco.excluir::<Lancamento>(em_b.id).expect("excluir a duplicata");
+    a.banco
+        .excluir::<Lancamento>(em_b.id)
+        .expect("excluir a duplicata");
     // restaurar a excluida com a outra viva nao passa
-    assert_eq!(a.banco.restaurar::<Lancamento>(em_b.id), Err(Erro::JaImportada));
+    assert_eq!(
+        a.banco.restaurar::<Lancamento>(em_b.id),
+        Err(Erro::JaImportada)
+    );
 }
 
 #[test]
 fn o_mesmo_molde_guardado_em_dois_aparelhos_chega_sem_travar_e_converge() {
     let (mut a, mut b, casa, _) = dois_aparelhos();
-    let em_a = a.banco.guardar_molde(casa, "data|valor", &molde()).expect("molde em a");
+    let em_a = a
+        .banco
+        .guardar_molde(casa, "data|valor", &molde())
+        .expect("molde em a");
     // o de b e' guardado depois, num milissegundo seguinte
     std::thread::sleep(std::time::Duration::from_millis(5));
     let trocado = Molde {
         inverter: true,
         ..molde()
     };
-    let em_b = b.banco.guardar_molde(casa, "data|valor", &trocado).expect("molde em b");
+    let em_b = b
+        .banco
+        .guardar_molde(casa, "data|valor", &trocado)
+        .expect("molde em b");
     assert_ne!(em_a.id, em_b.id);
     a.banco
         .receber(&b.banco.operacoes().expect("operacoes de b"))
         .expect("receber o molde repetido nao trava");
     // vale o alterado por ultimo
-    assert_eq!(a.banco.molde_da_planilha(casa, "data|valor"), Ok(Some(trocado)));
+    assert_eq!(
+        a.banco.molde_da_planilha(casa, "data|valor"),
+        Ok(Some(trocado))
+    );
     // guardar de novo deixa um so' vivo
-    let final_ = a.banco.guardar_molde(casa, "data|valor", &molde()).expect("guardar");
+    let final_ = a
+        .banco
+        .guardar_molde(casa, "data|valor", &molde())
+        .expect("guardar");
     assert_eq!(final_.id, em_b.id);
-    assert_eq!(a.banco.obter::<MoldePlanilha>(em_a.id), Err(Erro::NaoEncontrado));
-    assert_eq!(a.banco.molde_da_planilha(casa, "data|valor"), Ok(Some(molde())));
+    assert_eq!(
+        a.banco.obter::<MoldePlanilha>(em_a.id),
+        Err(Erro::NaoEncontrado)
+    );
+    assert_eq!(
+        a.banco.molde_da_planilha(casa, "data|valor"),
+        Ok(Some(molde()))
+    );
 }

@@ -536,11 +536,24 @@ impl Tabela for Lancamento {
         let restaura = campos.excluido == Some(false) && antes.is_some_and(|a| a.excluido);
         if campos.fitid.is_some() || campos.chave.is_some() || campos.conta.is_some() || restaura {
             let conta = campos.conta.or(antes.map(|a| a.conta));
-            let fitid = campos.fitid.clone().or_else(|| antes.and_then(|a| a.fitid.clone()));
-            let chave = campos.chave.clone().or_else(|| antes.and_then(|a| a.chave.clone()));
-            let vivo = campos.excluido != Some(true) && (restaura || antes.is_none_or(|a| !a.excluido));
+            let fitid = campos
+                .fitid
+                .clone()
+                .or_else(|| antes.and_then(|a| a.fitid.clone()));
+            let chave = campos
+                .chave
+                .clone()
+                .or_else(|| antes.and_then(|a| a.chave.clone()));
+            let vivo =
+                campos.excluido != Some(true) && (restaura || antes.is_none_or(|a| !a.excluido));
             if let Some(conta) = conta.filter(|_| vivo) {
-                if identidade_em_uso(con, conta, antes.map(|a| a.id), fitid.as_ref(), chave.as_ref())? {
+                if identidade_em_uso(
+                    con,
+                    conta,
+                    antes.map(|a| a.id),
+                    fitid.as_ref(),
+                    chave.as_ref(),
+                )? {
                     return Err(Erro::JaImportada);
                 }
             }
@@ -583,7 +596,12 @@ fn identidade_em_uso(
         "SELECT 1 FROM lancamento
          WHERE conta_id = ?1 AND excluido = 0 AND id IS NOT ?2
            AND (fitid = ?3 OR chave = ?4)",
-        (conta.to_string(), proprio.map(|p| p.to_string()), fitid, chave),
+        (
+            conta.to_string(),
+            proprio.map(|p| p.to_string()),
+            fitid,
+            chave,
+        ),
     )
 }
 
