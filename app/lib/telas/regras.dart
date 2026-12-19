@@ -211,6 +211,9 @@ class _EstadoDaRegra extends State<TelaRegra> with UmaDeCadaVez {
                 await _sessao.depoisDeGravar();
               } on Object catch (erro, pilha) {
                 relatarSeNaoFalha(erro, pilha);
+                avisos.showSnackBar(
+                  SnackBar(content: Text(textoDaFalha(erro))),
+                );
               }
             },
           ),

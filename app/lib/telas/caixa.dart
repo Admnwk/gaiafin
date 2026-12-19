@@ -670,6 +670,9 @@ class CaixaNoInicio extends StatefulWidget {
 
 class _EstadoDaCaixaNoInicio extends State<CaixaNoInicio> {
   int _quantos = 0;
+
+  /// A contagem falhou: o cartao aparece assim mesmo e leva a' caixa, que mostra o erro.
+  bool _falhou = false;
   int _pedido = 0;
   int _versao = -1;
 
@@ -698,17 +701,21 @@ class _EstadoDaCaixaNoInicio extends State<CaixaNoInicio> {
     final pedido = ++_pedido;
     try {
       final quantos = await _sessao.nucleo.itensNaCaixa(_sessao.espaco);
-      if (mounted && pedido == _pedido) setState(() => _quantos = quantos);
+      if (mounted && pedido == _pedido) {
+        setState(() {
+          _quantos = quantos;
+          _falhou = false;
+        });
+      }
     } on Object catch (erro, pilha) {
-      // CALADO-OK: o cartao some; a caixa continua em Contas > Importar extrato e mostra a falha ao abrir
       relatarSeNaoFalha(erro, pilha);
-      if (mounted && pedido == _pedido) setState(() => _quantos = 0);
+      if (mounted && pedido == _pedido) setState(() => _falhou = true);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_quantos == 0) return const SizedBox.shrink();
+    if (_quantos == 0 && !_falhou) return const SizedBox.shrink();
     final tema = Theme.of(context);
     final cartao = Card(
       key: const Key('caixa_no_inicio'),
@@ -720,11 +727,15 @@ class _EstadoDaCaixaNoInicio extends State<CaixaNoInicio> {
           color: tema.colorScheme.onPrimaryContainer,
         ),
         title: Text(
-          '$_quantos ${_quantos == 1 ? 'linha' : 'linhas'} a confirmar',
+          _falhou
+              ? 'Não deu para contar o que espera confirmação'
+              : '$_quantos ${_quantos == 1 ? 'linha' : 'linhas'} a confirmar',
           style: TextStyle(color: tema.colorScheme.onPrimaryContainer),
         ),
         subtitle: Text(
-          'Do extrato importado. Confira antes de lançar.',
+          _falhou
+              ? 'Toque para abrir "A confirmar".'
+              : 'Do extrato importado. Confira antes de lançar.',
           style: TextStyle(color: tema.colorScheme.onPrimaryContainer),
         ),
         trailing: Icon(

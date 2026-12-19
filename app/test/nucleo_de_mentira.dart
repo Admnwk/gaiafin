@@ -458,6 +458,7 @@ class NucleoDeMentira with _Importacao implements Nucleo {
 
   @override
   Future<void> restaurar(TipoDeRegistro tipo, String id) async {
+    _gravar();
     _dados.excluidos.remove(id);
   }
 

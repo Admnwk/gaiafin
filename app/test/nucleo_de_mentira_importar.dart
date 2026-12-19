@@ -122,6 +122,9 @@ mixin _Importacao {
 
   _Importados get _imp => _dados.importados;
 
+  /// O codigo da falha que o contador da caixa lanca enquanto estiver preenchido.
+  String? falhaAoContarACaixa;
+
   bool _vivo(String id) => !_dados.excluidos.contains(id);
 
   _Lido _ler(String espaco, Uint8List bytes, MoldeDaPlanilha? molde) {
@@ -365,9 +368,13 @@ mixin _Importacao {
     ];
   }
 
-  Future<int> itensNaCaixa(String espaco) async => _imp.caixa
-      .where((i) => i.espaco == espaco && i.situacao == 'pendente')
-      .length;
+  Future<int> itensNaCaixa(String espaco) async {
+    final falha = falhaAoContarACaixa;
+    if (falha != null) throw Falha(codigo: falha, esperaS: 0);
+    return _imp.caixa
+        .where((i) => i.espaco == espaco && i.situacao == 'pendente')
+        .length;
+  }
 
   Movimento _confirmar(_ItemNaCaixa item, AjusteDoItem ajuste) {
     final (fitid, chave) = (item.planejada.fitid, item.planejada.chave);

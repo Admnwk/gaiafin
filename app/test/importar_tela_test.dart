@@ -10,6 +10,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gaiafin/nucleo.dart';
+import 'package:gaiafin/textos.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'banca.dart';
@@ -413,5 +414,45 @@ void main() {
       [for (final r in regras) r.categoria],
       [_categoria(banca, 'Aplicativo')],
     );
+  });
+
+  testWidgets(
+    'o contador da caixa que falha nao some calado: o cartao avisa e leva a caixa',
+    (tester) async {
+      final banca = await _aberta(tester);
+      final corrente = await _novaConta(banca, 'Corrente', .corrente);
+      banca.nucleo.falhaAoContarACaixa = 'registro.nao_encontrado';
+      await banca.nucleo.importarArquivo(
+        banca.sessao.espaco,
+        arquivoDeMentira(contas: [_corrente]),
+        null,
+        [DestinoDaConta(indice: 0, conta: corrente)],
+      );
+      await banca.sessao.depoisDeGravar();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('caixa_no_inicio')), findsOneWidget);
+      expect(find.textContaining('Não deu para contar'), findsOneWidget);
+      await tocar(tester, find.byKey(const Key('caixa_no_inicio')));
+      expect(find.text('CAFE DO ZE'), findsOneWidget);
+    },
+  );
+
+  testWidgets('o Desfazer da regra que falha mostra o erro', (tester) async {
+    final banca = await _aberta(tester);
+    await banca.nucleo.salvarRegra(
+      banca.sessao.espaco,
+      null,
+      'uber',
+      _categoria(banca, 'Aplicativo'),
+    );
+    await tocar(tester, find.text('Ajustes').last);
+    await tocar(tester, find.byKey(const Key('abrir_regras')));
+    await tocar(tester, find.byKey(const Key('regra_uber')));
+    await tocar(tester, find.byKey(const Key('excluir')));
+    banca.nucleo.falhaAoGravar = 'registro.nao_encontrado';
+    await tester.tap(find.byKey(const Key('desfazer')));
+    await tester.pumpAndSettle();
+    expect(find.text(textoDoErro('registro.nao_encontrado')), findsOneWidget);
+    expect(find.byKey(const Key('sem_regras')), findsOneWidget);
   });
 }
