@@ -1,0 +1,455 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! A importacao chamada como o aplicativo chama: ler o arquivo, importar, resolver a caixa e as regras.
+
+use fin_ffi::api::importacao::{
+    caixa, casar_item, confirmar_item, confirmar_itens, descartar_item, importar_arquivo,
+    itens_na_caixa, ler_arquivo, regras, salvar_regra, AjusteDoItem, DestinoDaConta,
+    FormatoDoArquivo, MoldeDaPlanilha, MotivoDaNaoLida, OrigemDoMolde, TipoNoArquivo,
+};
+use fin_ffi::api::{
+    criar_espaco, criar_guarda, excluir, fechar, restaurar, salvar_categoria, salvar_conta,
+    salvar_lancamento, DadosDaCategoria, DadosDaConta, DadosDoLancamento, Falha,
+    NaturezaDaCategoria, TipoDeConta, TipoDeEspaco, TipoDeRegistro, TipoDeSegredo,
+};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+const PIN: &str = "28041793";
+const DUAS_CONTAS: &[u8] = include_bytes!("../../fin-importa/tests/amostras/ofx_duas_contas.ofx");
+const PLANILHA: &[u8] = include_bytes!("../../fin-importa/tests/amostras/csv_virgula.csv");
+
+/// A sessao da ponte e' uma so' no programa: os testes que a usam rodam um de cada vez.
+static UM_DE_CADA_VEZ: Mutex<()> = Mutex::new(());
+
+struct Bancada {
+    pasta: tempfile::TempDir,
+    _vez: MutexGuard<'static, ()>,
+}
+
+impl Drop for Bancada {
+    fn drop(&mut self) {
+        fechar();
+    }
+}
+
+/// Banco novo aberto, com um espaco; devolve o espaco.
+fn bancada() -> (Bancada, String) {
+    let vez = UM_DE_CADA_VEZ
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    fechar();
+    let b = Bancada {
+        pasta: tempfile::tempdir().expect("pasta temporaria"),
+        _vez: vez,
+    };
+    criar_guarda(
+        b.pasta.path().to_string_lossy().to_string(),
+        PIN.to_string(),
+        TipoDeSegredo::Pin,
+    )
+    .expect("criar");
+    let espaco = criar_espaco("Casa".to_string(), TipoDeEspaco::Pessoal)
+        .expect("espaco")
+        .id;
+    (b, espaco)
+}
+
+fn codigo<T: std::fmt::Debug>(resultado: Result<T, Falha>) -> String {
+    resultado.expect_err("tem de falhar").codigo
+}
+
+fn conta(espaco: &str, nome: &str, tipo: TipoDeConta) -> String {
+    let cartao = tipo == TipoDeConta::Cartao;
+    salvar_conta(
+        espaco.to_string(),
+        None,
+        DadosDaConta {
+            nome: nome.to_string(),
+            tipo,
+            saldo_inicial: 0,
+            arquivada: false,
+            cor: None,
+            icone: None,
+            dia_fechamento: cartao.then_some(3),
+            dia_vencimento: cartao.then_some(10),
+            limite: None,
+            conta_pagamento: None,
+        },
+    )
+    .expect("conta")
+    .id
+}
+
+fn destino(indice: u32, conta: &str) -> DestinoDaConta {
+    DestinoDaConta {
+        indice,
+        conta: conta.to_string(),
+    }
+}
+
+fn sem_ajuste(categoria: Option<&str>) -> AjusteDoItem {
+    AjusteDoItem {
+        categoria: categoria.map(str::to_string),
+        valor: None,
+        data: None,
+        descricao: None,
+        fatura: None,
+    }
+}
+
+#[test]
+fn sem_sessao_nada_e_lido() {
+    let vez = UM_DE_CADA_VEZ
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    fechar();
+    let espaco = "00000000000000000000000000".to_string();
+    assert_eq!(
+        codigo(ler_arquivo(espaco.clone(), DUAS_CONTAS.to_vec(), None)),
+        "sessao.fechada"
+    );
+    assert_eq!(codigo(caixa(espaco)), "sessao.fechada");
+    drop(vez);
+}
+
+#[test]
+fn ofx_de_duas_contas_vai_para_a_caixa_e_o_arquivo_repetido_so_conta() {
+    let (_b, espaco) = bancada();
+    let corrente = conta(&espaco, "Corrente", TipoDeConta::Corrente);
+    let visa = conta(&espaco, "Visa", TipoDeConta::Cartao);
+    let mercado = salvar_categoria(
+        espaco.clone(),
+        None,
+        DadosDaCategoria {
+            nome: "Mercado".to_string(),
+            natureza: NaturezaDaCategoria::Despesa,
+            pai: None,
+            arquivada: false,
+            cor: None,
+            icone: None,
+        },
+    )
+    .expect("categoria")
+    .id;
+    // o pagamento da fatura ja' digitado a mao, um dia antes do banco
+    let digitado = salvar_lancamento(
+        espaco.clone(),
+        None,
+        DadosDoLancamento {
+            conta: visa.clone(),
+            categoria: None,
+            valor: 50_000,
+            data: "2026-12-09".to_string(),
+            descricao: "paguei a fatura".to_string(),
+        },
+    )
+    .expect("digitado")
+    .id;
+
+    let lido = ler_arquivo(espaco.clone(), DUAS_CONTAS.to_vec(), None).expect("ler");
+    assert_eq!(lido.formato, FormatoDoArquivo::Ofx);
+    assert!(lido.planilha.is_none() && lido.ja_importado.is_empty());
+    let resumo: Vec<_> = lido
+        .contas
+        .iter()
+        .map(|c| {
+            (
+                c.numero.as_deref(),
+                c.tipo,
+                c.linhas,
+                c.de.as_deref(),
+                c.ate.as_deref(),
+                c.saldo,
+                c.conta_lembrada.clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        resumo,
+        [
+            (
+                Some("111-1"),
+                TipoNoArquivo::Corrente,
+                2,
+                Some("2026-12-08"),
+                Some("2026-12-08"),
+                None,
+                None
+            ),
+            (
+                Some("CARTAO-9876"),
+                TipoNoArquivo::Cartao,
+                2,
+                Some("2026-12-09"),
+                Some("2026-12-10"),
+                Some(-120_050),
+                None
+            ),
+        ]
+    );
+    assert_eq!(lido.contas[1].saldo_em.as_deref(), Some("2026-12-10"));
+
+    // destino que nao existe, repetido ou nenhum: nada entra
+    for ruim in [
+        vec![],
+        vec![destino(2, &corrente)],
+        vec![destino(0, &corrente), destino(0, &visa)],
+    ] {
+        assert_eq!(
+            codigo(importar_arquivo(
+                espaco.clone(),
+                DUAS_CONTAS.to_vec(),
+                None,
+                ruim
+            )),
+            "importar.destino"
+        );
+    }
+    assert_eq!(itens_na_caixa(espaco.clone()).expect("contador"), 0);
+
+    let feitas = importar_arquivo(
+        espaco.clone(),
+        DUAS_CONTAS.to_vec(),
+        None,
+        vec![destino(1, &visa), destino(0, &corrente)],
+    )
+    .expect("importar");
+    let contas_e_novas: Vec<_> = feitas
+        .iter()
+        .map(|r| (r.conta.clone(), r.formato, r.lidas, r.novas, r.repetidas))
+        .collect();
+    assert_eq!(
+        contas_e_novas,
+        [
+            (visa.clone(), FormatoDoArquivo::Ofx, 2, 2, 0),
+            (corrente.clone(), FormatoDoArquivo::Ofx, 2, 2, 0),
+        ]
+    );
+    assert_eq!(itens_na_caixa(espaco.clone()).expect("contador"), 4);
+
+    // a 2a leitura reconhece o arquivo e as contas lembradas pelo numero do banco
+    let de_novo = ler_arquivo(espaco.clone(), DUAS_CONTAS.to_vec(), None).expect("ler de novo");
+    assert_eq!(de_novo.ja_importado.len(), 2);
+    let lembradas: Vec<_> = de_novo
+        .contas
+        .iter()
+        .map(|c| c.conta_lembrada.clone())
+        .collect();
+    assert_eq!(lembradas, [Some(corrente.clone()), Some(visa.clone())]);
+    let repetido = importar_arquivo(
+        espaco.clone(),
+        DUAS_CONTAS.to_vec(),
+        None,
+        vec![destino(0, &corrente), destino(1, &visa)],
+    )
+    .expect("importar de novo");
+    let contagem: Vec<_> = repetido.iter().map(|r| (r.novas, r.repetidas)).collect();
+    assert_eq!(contagem, [(0, 2), (0, 2)]);
+    assert_eq!(itens_na_caixa(espaco.clone()).expect("contador"), 4);
+
+    // a regra aprendida ja' vale para a caixa inteira
+    let regra =
+        salvar_regra(espaco.clone(), None, " Café ".to_string(), mercado.clone()).expect("regra");
+    assert_eq!(regra.contem, "cafe");
+    let mesma = salvar_regra(
+        espaco.clone(),
+        Some(regra.id.clone()),
+        "CAFE".to_string(),
+        mercado.clone(),
+    )
+    .expect("regra igual");
+    assert_eq!(mesma, regra);
+    assert_eq!(
+        codigo(salvar_regra(
+            espaco.clone(),
+            None,
+            "x".to_string(),
+            mercado.clone()
+        )),
+        "texto.invalido"
+    );
+
+    let itens = caixa(espaco.clone()).expect("caixa");
+    let vistos: Vec<_> = itens
+        .iter()
+        .map(|i| {
+            (
+                i.data.as_str(),
+                i.valor,
+                i.descricao.as_str(),
+                i.categoria.clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        vistos,
+        [
+            ("2026-12-10", 50_000, "PAGAMENTO FATURA", None),
+            ("2026-12-09", -8990, "LOJA ONLINE", None),
+            ("2026-12-08", -1000, "CAFE", Some(mercado.clone())),
+            ("2026-12-08", -1000, "CAFE", Some(mercado.clone())),
+        ]
+    );
+    let candidatos: Vec<_> = itens[0].candidatos.iter().map(|m| m.id.clone()).collect();
+    assert_eq!(candidatos, [digitado.as_str()]);
+    assert!(itens[1..].iter().all(|i| i.candidatos.is_empty()));
+
+    // casar: o digitado fica como esta'
+    let casado = casar_item(itens[0].id.clone(), digitado.clone()).expect("casar");
+    assert_eq!(
+        (casado.id.as_str(), casado.descricao.as_str()),
+        (digitado.as_str(), "paguei a fatura")
+    );
+    assert_eq!(
+        codigo(casar_item(itens[1].id.clone(), digitado.clone())),
+        "importar.nao_casa"
+    );
+    // confirmar escolhendo "sem categoria" vence a sugestao; o ajuste troca a descricao
+    let sem = confirmar_item(
+        itens[2].id.clone(),
+        AjusteDoItem {
+            descricao: Some("cafe da esquina".to_string()),
+            ..sem_ajuste(None)
+        },
+    )
+    .expect("confirmar");
+    assert_eq!(
+        (
+            sem.conta.as_str(),
+            sem.categoria.clone(),
+            sem.valor,
+            sem.descricao.as_str()
+        ),
+        (corrente.as_str(), None, -1000, "cafe da esquina")
+    );
+    // em lote, cada um com a sugerida
+    let lote = confirmar_itens(vec![itens[3].id.clone()]).expect("lote");
+    assert_eq!(lote[0].categoria, Some(mercado.clone()));
+    descartar_item(itens[1].id.clone()).expect("descartar");
+    assert_eq!(
+        codigo(confirmar_item(itens[1].id.clone(), sem_ajuste(None))),
+        "registro.nao_encontrado"
+    );
+    assert_eq!(
+        codigo(confirmar_itens(vec!["nada".to_string()])),
+        "id.invalido"
+    );
+    assert_eq!(itens_na_caixa(espaco.clone()).expect("contador"), 0);
+
+    // a regra sai e volta pelo excluir/restaurar de sempre
+    excluir(TipoDeRegistro::Regra, regra.id.clone()).expect("excluir regra");
+    assert!(regras(espaco.clone()).expect("regras").is_empty());
+    restaurar(TipoDeRegistro::Regra, regra.id.clone()).expect("restaurar regra");
+    assert_eq!(regras(espaco).expect("regras"), [regra]);
+}
+
+#[test]
+fn planilha_usa_o_palpite_lembra_o_molde_e_aceita_o_escolhido() {
+    let (_b, espaco) = bancada();
+    let corrente = conta(&espaco, "Corrente", TipoDeConta::Corrente);
+
+    let lido = ler_arquivo(espaco.clone(), PLANILHA.to_vec(), None).expect("ler");
+    assert_eq!(lido.formato, FormatoDoArquivo::Planilha);
+    let planilha = lido.planilha.clone().expect("planilha");
+    assert_eq!(planilha.origem, OrigemDoMolde::Palpite);
+    assert_eq!(planilha.campos[0], "Data");
+    assert_eq!(
+        (
+            planilha.molde.separador.as_str(),
+            planilha.molde.decimal_virgula,
+            planilha.molde.coluna_valor,
+            planilha.molde.coluna_debito
+        ),
+        (";", true, Some(3), None)
+    );
+    assert_eq!(lido.contas.len(), 1);
+    assert_eq!(
+        (lido.contas[0].numero.clone(), lido.contas[0].linhas),
+        (None, 6)
+    );
+    assert_eq!(lido.nao_lidas.len(), 4);
+    assert!(lido
+        .nao_lidas
+        .iter()
+        .any(|n| n.motivo == MotivoDaNaoLida::Saldo));
+
+    let feita = importar_arquivo(
+        espaco.clone(),
+        PLANILHA.to_vec(),
+        None,
+        vec![destino(0, &corrente)],
+    )
+    .expect("importar");
+    assert_eq!((feita[0].novas, feita[0].nao_lidas.len()), (6, 4));
+    // a planilha nao tem numero de conta: nada fica lembrado; o molde fica
+    let de_novo = ler_arquivo(espaco.clone(), PLANILHA.to_vec(), None).expect("ler de novo");
+    assert_eq!(de_novo.contas[0].conta_lembrada, None);
+    assert_eq!(
+        de_novo.planilha.as_ref().map(|p| p.origem),
+        Some(OrigemDoMolde::Lembrado)
+    );
+
+    // o molde escolhido vence o lembrado e passa a ser o lembrado
+    let invertido = MoldeDaPlanilha {
+        inverter: true,
+        ..planilha.molde.clone()
+    };
+    let escolhido =
+        ler_arquivo(espaco.clone(), PLANILHA.to_vec(), Some(invertido.clone())).expect("escolhido");
+    assert_eq!(
+        escolhido.planilha.as_ref().map(|p| p.origem),
+        Some(OrigemDoMolde::Escolhido)
+    );
+    importar_arquivo(
+        espaco.clone(),
+        PLANILHA.to_vec(),
+        Some(invertido.clone()),
+        vec![destino(0, &corrente)],
+    )
+    .expect("importar invertido");
+    let lembrado = ler_arquivo(espaco.clone(), PLANILHA.to_vec(), None).expect("lembrado");
+    assert_eq!(lembrado.planilha.map(|p| p.molde), Some(invertido.clone()));
+
+    // molde que nao serve e arquivo que nao e' extrato
+    for ruim in [
+        MoldeDaPlanilha {
+            separador: ";;".to_string(),
+            ..invertido.clone()
+        },
+        MoldeDaPlanilha {
+            separador: String::new(),
+            ..invertido.clone()
+        },
+        MoldeDaPlanilha {
+            coluna_debito: Some(4),
+            ..invertido.clone()
+        },
+        MoldeDaPlanilha {
+            coluna_valor: None,
+            ..invertido.clone()
+        },
+        MoldeDaPlanilha {
+            colunas_descricao: vec![],
+            ..invertido.clone()
+        },
+    ] {
+        assert_eq!(
+            codigo(ler_arquivo(espaco.clone(), PLANILHA.to_vec(), Some(ruim))),
+            "importar.molde"
+        );
+    }
+    assert_eq!(
+        codigo(ler_arquivo(espaco.clone(), b"ola, mundo".to_vec(), None)),
+        "importar.nao_e_extrato"
+    );
+    assert_eq!(
+        codigo(ler_arquivo(
+            espaco,
+            vec![b'x'; fin_importa::ARQUIVO_MAXIMO + 1],
+            None
+        )),
+        "importar.grande"
+    );
+}
