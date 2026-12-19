@@ -236,7 +236,7 @@ class _EstadoDaCaixa extends State<TelaCaixa> with UmaDeCadaVez {
             key: const Key('importar_da_caixa'),
             tooltip: 'Importar extrato',
             icon: const Icon(Icons.upload_file),
-            onPressed: () => abrirImportar(context, _sessao),
+            onPressed: () => abrirImportar(context, _sessao, daCaixa: true),
           ),
         ],
       ),

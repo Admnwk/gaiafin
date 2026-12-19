@@ -15,17 +15,26 @@ import '../uma_vez.dart';
 import 'caixa.dart';
 import 'escolhas.dart';
 
-/// Abre a importacao de um extrato.
-Future<void> abrirImportar(BuildContext context, Sessao sessao) => Navigator.of(
-  context,
-).push<void>(MaterialPageRoute(builder: (_) => TelaImportar(sessao: sessao)));
+/// Abre a importacao de um extrato. [daCaixa]: aberta de dentro da caixa, que esta' embaixo e se rele sozinha.
+Future<void> abrirImportar(
+  BuildContext context,
+  Sessao sessao, {
+  bool daCaixa = false,
+}) => Navigator.of(context).push<void>(
+  MaterialPageRoute(
+    builder: (_) => TelaImportar(sessao: sessao, daCaixa: daCaixa),
+  ),
+);
 
 /// Importar um extrato do banco: escolher o arquivo, conferir as colunas da planilha, dizer em que conta entra
 /// cada conta do arquivo e ver o resumo. Nada e' lancado aqui: as linhas novas vao para a caixa "A confirmar".
 class TelaImportar extends StatefulWidget {
-  const TelaImportar({super.key, required this.sessao});
+  const TelaImportar({super.key, required this.sessao, this.daCaixa = false});
 
   final Sessao sessao;
+
+  /// A caixa esta' embaixo: "Ver o que chegou" so' volta para ela, em vez de abrir outra.
+  final bool daCaixa;
 
   @override
   State<TelaImportar> createState() => _EstadoDaImportacao();
@@ -181,11 +190,13 @@ class _EstadoDaImportacao extends State<TelaImportar> with UmaDeCadaVez {
                 if (resumo != null)
                   FilledButton(
                     key: const Key('ver_a_caixa'),
-                    onPressed: () => Navigator.of(context).pushReplacement(
-                      MaterialPageRoute<void>(
-                        builder: (_) => TelaCaixa(sessao: _sessao),
-                      ),
-                    ),
+                    onPressed: () => widget.daCaixa
+                        ? Navigator.of(context).pop()
+                        : Navigator.of(context).pushReplacement(
+                            MaterialPageRoute<void>(
+                              builder: (_) => TelaCaixa(sessao: _sessao),
+                            ),
+                          ),
                     child: const Text('Ver o que chegou'),
                   )
                 else if (podeImportar)
