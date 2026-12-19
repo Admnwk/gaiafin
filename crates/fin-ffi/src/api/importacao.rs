@@ -353,8 +353,8 @@ struct Lido {
 }
 
 fn erro_de_leitura(e: leitor::ErroDeLeitura) -> Falha {
+    // o tamanho ja' foi conferido em `ler`, antes do palpite (que so' diz "nao e' planilha" para o grande)
     match e {
-        leitor::ErroDeLeitura::Grande => Falha::da_ponte("importar.grande"),
         leitor::ErroDeLeitura::MoldeInvalido => Erro::MoldeInvalido.into(),
         _ => Falha::da_ponte("importar.nao_e_extrato"),
     }

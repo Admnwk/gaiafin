@@ -19,6 +19,8 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 const PIN: &str = "28041793";
 const DUAS_CONTAS: &[u8] = include_bytes!("../../fin-importa/tests/amostras/ofx_duas_contas.ofx");
 const PLANILHA: &[u8] = include_bytes!("../../fin-importa/tests/amostras/csv_virgula.csv");
+const DEBITO_CREDITO: &[u8] =
+    include_bytes!("../../fin-importa/tests/amostras/csv_debito_credito.csv");
 
 /// A sessao da ponte e' uma so' no programa: os testes que a usam rodam um de cada vez.
 static UM_DE_CADA_VEZ: Mutex<()> = Mutex::new(());
@@ -444,6 +446,15 @@ fn planilha_usa_o_palpite_lembra_o_molde_e_aceita_o_escolhido() {
         codigo(ler_arquivo(espaco.clone(), b"ola, mundo".to_vec(), None)),
         "importar.nao_e_extrato"
     );
+    // no limite ainda le (e nao e' extrato); um byte a mais e' grande
+    assert_eq!(
+        codigo(ler_arquivo(
+            espaco.clone(),
+            vec![b'x'; fin_importa::ARQUIVO_MAXIMO],
+            None
+        )),
+        "importar.nao_e_extrato"
+    );
     assert_eq!(
         codigo(ler_arquivo(
             espaco,
@@ -452,4 +463,33 @@ fn planilha_usa_o_palpite_lembra_o_molde_e_aceita_o_escolhido() {
         )),
         "importar.grande"
     );
+}
+
+#[test]
+fn molde_de_debito_e_credito_com_data_ano_primeiro_vai_e_volta_pela_ponte() {
+    let (_b, espaco) = bancada();
+    let palpite = ler_arquivo(espaco.clone(), DEBITO_CREDITO.to_vec(), None)
+        .expect("ler")
+        .planilha
+        .expect("planilha");
+    let m = &palpite.molde;
+    assert_eq!(
+        (
+            m.separador.as_str(),
+            m.decimal_virgula,
+            m.data_ano_primeiro,
+            m.coluna_valor,
+            m.coluna_debito,
+            m.coluna_credito
+        ),
+        (",", false, true, None, Some(2), Some(3))
+    );
+    // o mesmo molde mandado de volta le as mesmas linhas
+    let escolhido = ler_arquivo(espaco, DEBITO_CREDITO.to_vec(), Some(palpite.molde.clone()))
+        .expect("escolhido");
+    assert_eq!(
+        escolhido.planilha.map(|p| (p.origem, p.molde)),
+        Some((OrigemDoMolde::Escolhido, palpite.molde))
+    );
+    assert_eq!(escolhido.contas[0].linhas, 4);
 }
