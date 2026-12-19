@@ -480,8 +480,7 @@ impl Tabela for Lancamento {
         Ok(false)
     }
 
-    /// Fatura so' em cartao. A identidade do extrato (do banco ou a chave da linha) e' de um lancamento vivo so' na
-    /// conta. A conta fixa citada existe no espaco (excluida tambem: o que ja' foi confirmado
+    /// Fatura so' em cartao. A conta fixa citada existe no espaco (excluida tambem: o que ja' foi confirmado
     /// continua valendo) e nenhum outro lancamento vivo confirma a mesma competencia, nem ha' pulo vivo dela. Que
     /// a competencia e' uma das da regra e' conferido ao confirmar: a regra pode mudar depois, e o lancamento
     /// antigo continua podendo ser editado.
@@ -490,9 +489,6 @@ impl Tabela for Lancamento {
         let conta: Conta = vivo_no_espaco(con, self.conta, self.espaco)?;
         if self.fatura.is_some() && conta.tipo != TipoConta::Cartao {
             return Err(Erro::Fatura);
-        }
-        if !self.excluido && identidade_em_uso(con, self)? {
-            return Err(Erro::JaImportada);
         }
         if let Some(categoria) = self.categoria {
             vivo_no_espaco::<Categoria>(con, categoria, self.espaco)?;
@@ -527,12 +523,28 @@ impl Tabela for Lancamento {
 
     /// Lancamento em cartao com ciclo recebe a fatura da data dele quando nasce, ou quando muda de conta ou de data
     /// sem trazer a fatura; saindo do cartao, perde a fatura. Fatura trazida pela mudanca e' respeitada.
+    ///
+    /// A identidade do extrato (do banco ou a chave da linha) e' de um lancamento vivo so' na conta: conferido
+    /// quando a mudanca da' a identidade, muda a conta de quem a tem ou restaura quem a tem. Editar outro campo nao
+    /// confere: a duplicata que chegou de outro aparelho continua editavel (e excluivel).
     fn completar(
         mut campos: CamposLancamento,
         antes: Option<&Self>,
         espaco: Id,
         con: &Connection,
     ) -> Result<CamposLancamento, Erro> {
+        let restaura = campos.excluido == Some(false) && antes.is_some_and(|a| a.excluido);
+        if campos.fitid.is_some() || campos.chave.is_some() || campos.conta.is_some() || restaura {
+            let conta = campos.conta.or(antes.map(|a| a.conta));
+            let fitid = campos.fitid.clone().or_else(|| antes.and_then(|a| a.fitid.clone()));
+            let chave = campos.chave.clone().or_else(|| antes.and_then(|a| a.chave.clone()));
+            let vivo = campos.excluido != Some(true) && (restaura || antes.is_none_or(|a| !a.excluido));
+            if let Some(conta) = conta.filter(|_| vivo) {
+                if identidade_em_uso(con, conta, antes.map(|a| a.id), fitid.as_ref(), chave.as_ref())? {
+                    return Err(Erro::JaImportada);
+                }
+            }
+        }
         let mudou_conta_ou_data = campos.conta.is_some() || campos.data.is_some();
         if campos.fatura.is_some() || (antes.is_some() && !mudou_conta_ou_data) {
             return Ok(campos);
@@ -555,17 +567,23 @@ impl Tabela for Lancamento {
     }
 }
 
-/// Outro lancamento vivo da mesma conta ja' tem a identidade do extrato deste.
-fn identidade_em_uso(con: &Connection, l: &Lancamento) -> Result<bool, Erro> {
-    if l.fitid.is_none() && l.chave.is_none() {
+/// Outro lancamento vivo da conta (que nao seja `proprio`) ja' tem esta identidade do extrato.
+fn identidade_em_uso(
+    con: &Connection,
+    conta: Id,
+    proprio: Option<Id>,
+    fitid: Option<&String>,
+    chave: Option<&String>,
+) -> Result<bool, Erro> {
+    if fitid.is_none() && chave.is_none() {
         return Ok(false);
     }
     existe(
         con,
         "SELECT 1 FROM lancamento
-         WHERE conta_id = ?1 AND excluido = 0 AND id <> ?2
+         WHERE conta_id = ?1 AND excluido = 0 AND id IS NOT ?2
            AND (fitid = ?3 OR chave = ?4)",
-        (l.conta.to_string(), l.id.to_string(), &l.fitid, &l.chave),
+        (conta.to_string(), proprio.map(|p| p.to_string()), fitid, chave),
     )
 }
 

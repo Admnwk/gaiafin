@@ -19,8 +19,8 @@ use fin_tipos::importar::{
     categoria_sugerida, planejar, Destino, JaVista, LinhaDoExtrato, Manual, JANELA_DO_JA_LANCADO,
 };
 use fin_tipos::{
-    CamposConta, CamposLancamento, CamposMoldePlanilha, Conta, Data, Dinheiro, Id, Instante,
-    Lancamento, MoldePlanilha, RegraDeCategoria, Relogio,
+    Campos, CamposConta, CamposLancamento, CamposMoldePlanilha, Conta, Data, Dinheiro, Id,
+    Instante, Lancamento, MoldePlanilha, RegraDeCategoria, Relogio,
 };
 use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior};
 use serde::{Deserialize, Serialize};
@@ -602,14 +602,15 @@ impl Banco {
         ))
     }
 
-    /// O molde guardado para a planilha com esta assinatura de cabecalho ([`fin_importa::assinatura`]).
+    /// O molde guardado para a planilha com esta assinatura de cabecalho ([`fin_importa::assinatura`]). Se dois
+    /// aparelhos guardaram moldes para o mesmo cabecalho antes de sincronizar, vale o alterado por ultimo.
     ///
     /// # Errors
     /// [`Erro::Banco`] se a leitura falhar; [`Erro::MoldeInvalido`] se o molde guardado nao puder ser lido.
     pub fn molde_da_planilha(&self, espaco: Id, assinatura: &str) -> Result<Option<Molde>, Erro> {
         let guardado: Option<MoldePlanilha> = listar(
             &self.con,
-            "espaco_id = ?1 AND assinatura = ?2",
+            "espaco_id = ?1 AND assinatura = ?2 ORDER BY alterado_em DESC, id DESC",
             (espaco.to_string(), assinatura),
         )?
         .into_iter()
@@ -619,7 +620,8 @@ impl Banco {
             .transpose()
     }
 
-    /// Guarda o molde da planilha pela assinatura do cabecalho: cria, ou troca o que ja' havia para ela.
+    /// Guarda o molde da planilha pela assinatura do cabecalho: cria, ou troca o que ja' havia para ela (o
+    /// alterado por ultimo, se houver mais de um).
     ///
     /// # Errors
     /// [`Erro::Invalido`] se a assinatura estiver vazia ou o texto for longo demais; [`Erro::Referencia`] se o
@@ -634,13 +636,22 @@ impl Banco {
         let tx = self
             .con
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let ja: Option<MoldePlanilha> = listar(
+        let mut vivos: Vec<MoldePlanilha> = listar(
             &tx,
-            "espaco_id = ?1 AND assinatura = ?2",
+            "espaco_id = ?1 AND assinatura = ?2 ORDER BY alterado_em DESC, id DESC",
             (espaco.to_string(), assinatura),
-        )?
-        .into_iter()
-        .next();
+        )?;
+        // dois aparelhos que guardaram o mesmo cabecalho antes de sincronizar: fica o mais novo, os outros saem
+        let ja = (!vivos.is_empty()).then(|| vivos.remove(0));
+        for velho in vivos {
+            mudar_na::<MoldePlanilha>(
+                &tx,
+                agora,
+                Some(velho.id),
+                None,
+                CamposMoldePlanilha::so_a_marca(true),
+            )?;
+        }
         let campos = CamposMoldePlanilha {
             assinatura: Some(assinatura.to_string()),
             molde: Some(serde_json::to_string(molde).map_err(|_| Erro::MoldeInvalido)?),

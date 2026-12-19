@@ -298,7 +298,10 @@ fn plano_e_metas(tx: &Transaction<'_>) -> Result<(), Erro> {
 /// Versao 6: a importacao de extrato.
 ///
 /// O lancamento ganha a identidade da linha do extrato (a do banco, `fitid`, e a `chave` da linha): entre os vivos
-/// de uma conta, cada uma e' de um lancamento so'. A conta lembra o numero dela no banco (`ref_banco`). A
+/// de uma conta, cada uma e' de um lancamento so' -- conferido pelo nucleo na mesma transacao da escrita, e NAO por
+/// indice unico: dois aparelhos que confirmam a mesma linha antes de sincronizar gerariam operacoes que o indice
+/// recusaria, e o recebimento travaria; assim chegam os dois lancamentos, e quem usa exclui um. O mesmo vale para
+/// a assinatura do molde. A conta lembra o numero dela no banco (`ref_banco`). A
 /// `regra_categoria` e o `molde_planilha` entram no registro de operacoes (valem em todo aparelho); a `importacao`
 /// (o resumo de cada arquivo) e a `caixa` (as linhas "A confirmar") sao so' deste aparelho: o que sai da caixa vira
 /// lancamento, e o lancamento e' que viaja. O item da caixa nunca e' apagado: o resolvido (confirmado, casado ou
@@ -307,10 +310,8 @@ fn importacao(tx: &Transaction<'_>) -> Result<(), Erro> {
     tx.execute_batch(
         "ALTER TABLE lancamento ADD COLUMN fitid TEXT;
         ALTER TABLE lancamento ADD COLUMN chave TEXT;
-        CREATE UNIQUE INDEX lancamento_fitid ON lancamento (conta_id, fitid)
-            WHERE excluido = 0 AND fitid IS NOT NULL;
-        CREATE UNIQUE INDEX lancamento_chave ON lancamento (conta_id, chave)
-            WHERE excluido = 0 AND chave IS NOT NULL;
+        CREATE INDEX lancamento_fitid ON lancamento (conta_id, fitid) WHERE fitid IS NOT NULL;
+        CREATE INDEX lancamento_chave ON lancamento (conta_id, chave) WHERE chave IS NOT NULL;
 
         ALTER TABLE conta ADD COLUMN ref_banco TEXT;
 
@@ -334,8 +335,7 @@ fn importacao(tx: &Transaction<'_>) -> Result<(), Erro> {
             alterado_em INTEGER NOT NULL,
             excluido INTEGER NOT NULL CHECK (excluido IN (0, 1))
         ) STRICT, WITHOUT ROWID;
-        CREATE UNIQUE INDEX molde_planilha_assinatura ON molde_planilha (espaco_id, assinatura)
-            WHERE excluido = 0;
+        CREATE INDEX molde_planilha_assinatura ON molde_planilha (espaco_id, assinatura);
 
         CREATE TABLE importacao (
             id TEXT NOT NULL PRIMARY KEY,

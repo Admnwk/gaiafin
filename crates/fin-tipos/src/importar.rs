@@ -104,7 +104,8 @@ fn na_ordem(base: &str, vezes: &mut HashMap<String, u32>) -> String {
 ///   dia sao duas linhas.
 /// * Repetida: o FITID ja' foi visto; ou a chave ja' foi vista e a linha nao tem FITID, ou a vista nao tinha FITID
 ///   (veio de planilha). Instavel: a chave foi vista so' com FITIDs que nao estao no arquivo. Chave vista com um
-///   FITID que esta' no arquivo e' de outra linha (o banco mudou a ordem): esta e' nova.
+///   FITID que esta' no arquivo e' de outra linha (o banco mudou a ordem): esta e' nova, e ganha o proximo `#N`
+///   que nem a conta nem o arquivo usam (a chave de uma linha nova nunca repete uma ja' vista).
 /// * Candidatos da linha nova: os digitados com o mesmo valor (e sinal) a ate' [`JANELA_DO_JA_LANCADO`] dias. Cada
 ///   digitado e' oferecido (primeiro da lista) a uma linha so', a mais perto dele (empate: a primeira do arquivo,
 ///   depois o digitado de data anterior, depois o de menor id); nas outras linhas ele nao aparece. O resto da lista
@@ -118,12 +119,16 @@ pub fn planejar(
 ) -> Vec<Planejada> {
     let mut vezes_do_fitid = HashMap::new();
     let mut vezes_da_chave = HashMap::new();
-    let identidades: Vec<(Option<String>, String)> = linhas
+    let bases: Vec<String> = linhas
         .iter()
-        .map(|l| {
+        .map(|l| chave(l.data, l.valor, &l.descricao))
+        .collect();
+    let mut identidades: Vec<(Option<String>, String)> = linhas
+        .iter()
+        .zip(&bases)
+        .map(|(l, base)| {
             let fitid = l.fitid.as_deref().map(|f| na_ordem(f, &mut vezes_do_fitid));
-            let chave = na_ordem(&chave(l.data, l.valor, &l.descricao), &mut vezes_da_chave);
-            (fitid, chave)
+            (fitid, na_ordem(base, &mut vezes_da_chave))
         })
         .collect();
     let fitids_do_arquivo: HashSet<&str> = identidades
@@ -161,6 +166,20 @@ pub fn planejar(
             }
         })
         .collect();
+
+    // a nova nunca fica com uma chave que a conta ja' viu (a chave e' unica na caixa): o proximo `#N` livre
+    let mut tomadas: HashSet<String> = vistas.iter().map(|v| v.chave.clone()).collect();
+    tomadas.extend(identidades.iter().map(|(_, c)| c.clone()));
+    for ((identidade, destino), base) in identidades.iter_mut().zip(&destinos).zip(&bases) {
+        if *destino == Destino::Nova && por_chave.contains_key(identidade.1.as_str()) {
+            let livre = (2u32..)
+                .map(|n| format!("{base}#{n}"))
+                .find(|c| !tomadas.contains(c))
+                .unwrap_or_else(|| base.clone()); // CALADO-OK: a busca acima nunca termina sem achar
+            tomadas.insert(livre.clone());
+            identidade.1 = livre;
+        }
+    }
 
     let candidatos = candidatos(linhas, &destinos, manuais);
     identidades

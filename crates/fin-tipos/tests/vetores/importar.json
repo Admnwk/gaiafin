@@ -1,5 +1,5 @@
 {
-  "_leia": "Conta pura da importacao, feita a mao. planejar: linhas do extrato (na ordem do arquivo) contra o que a conta ja viu (fitid/chave) e os lancamentos digitados sem identidade (manuais). Chave = AAAA-MM-DD|centavos|descricao dobrada; repetida no arquivo ganha #2, #3 (o FITID tambem). destino: nova, repetida ou instavel (banco que troca o FITID). candidatos: os manuais do 'ja lancado?', o oferecido primeiro. regras: a categoria sugerida pela descricao.",
+  "_leia": "Conta pura da importacao, feita a mao. planejar: linhas do extrato (na ordem do arquivo) contra o que a conta ja viu (fitid/chave) e os lancamentos digitados sem identidade (manuais). Chave = AAAA-MM-DD|centavos|descricao dobrada; repetida no arquivo ganha #2, #3 (o FITID tambem); a nova cuja chave a conta ja viu ganha o proximo #N livre. destino: nova, repetida ou instavel (banco que troca o FITID). candidatos: os manuais do 'ja lancado?', o oferecido primeiro. regras: a categoria sugerida pela descricao.",
   "planejar": [
     {
       "nome": "arquivo novo, nada visto: tudo nova, acento sai da chave",
@@ -73,7 +73,23 @@
       "vistas": [ { "fitid": "F1", "chave": "2026-12-03|-500|cafe" } ],
       "manuais": [],
       "espera": [
-        { "fitid": "F2", "chave": "2026-12-03|-500|cafe", "destino": "nova", "candidatos": [] },
+        { "fitid": "F2", "chave": "2026-12-03|-500|cafe#3", "destino": "nova", "candidatos": [] },
+        { "fitid": "F1", "chave": "2026-12-03|-500|cafe#2", "destino": "repetida", "candidatos": [] }
+      ]
+    },
+    {
+      "nome": "a nova nunca fica com chave ja vista: pula as do arquivo e as da conta ate a livre",
+      "linhas": [
+        { "data": "2026-12-03", "valor": -500, "descricao": "CAFE", "fitid": "F2" },
+        { "data": "2026-12-03", "valor": -500, "descricao": "CAFE", "fitid": "F1" }
+      ],
+      "vistas": [
+        { "fitid": "F1", "chave": "2026-12-03|-500|cafe" },
+        { "fitid": "F7", "chave": "2026-12-03|-500|cafe#3" }
+      ],
+      "manuais": [],
+      "espera": [
+        { "fitid": "F2", "chave": "2026-12-03|-500|cafe#4", "destino": "nova", "candidatos": [] },
         { "fitid": "F1", "chave": "2026-12-03|-500|cafe#2", "destino": "repetida", "candidatos": [] }
       ]
     },

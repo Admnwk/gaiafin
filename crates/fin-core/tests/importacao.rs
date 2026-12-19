@@ -851,3 +851,113 @@ fn regra_e_molde_viajam_para_outro_aparelho() {
         Ok(Some(molde()))
     );
 }
+
+#[test]
+fn banco_que_muda_a_ordem_nao_derruba_o_arquivo_e_a_nova_ganha_chave_livre() {
+    let mut b = bancada();
+    let casa = espaco(&mut b.banco, "Casa");
+    let banco_x = conta(&mut b.banco, casa.id, "Banco X");
+    let um = vec![linha("2026-12-03", -500, "CAFE", Some("F1"))];
+    b.banco
+        .importar(casa.id, banco_x.id, Formato::Ofx, b"um", &um, &[])
+        .expect("primeiro arquivo");
+    let dois = vec![
+        linha("2026-12-03", -500, "CAFE", Some("F2")),
+        linha("2026-12-03", -500, "CAFE", Some("F1")),
+    ];
+    let segunda = b
+        .banco
+        .importar(casa.id, banco_x.id, Formato::Ofx, b"dois", &dois, &[])
+        .expect("segundo arquivo, com a ordem trocada");
+    assert_eq!((segunda.novas, segunda.repetidas), (1, 1));
+    assert_eq!(b.banco.itens_na_caixa(casa.id), Ok(2));
+    let itens: Vec<Id> = b.banco.caixa(casa.id).expect("caixa").iter().map(|i| i.id).collect();
+    let lancados = b.banco.confirmar_itens(&itens).expect("confirmar os dois");
+    let mut chaves: Vec<String> = lancados.iter().filter_map(|l| l.chave.clone()).collect();
+    chaves.sort();
+    assert_eq!(chaves, ["2026-12-03|-500|cafe", "2026-12-03|-500|cafe#3"]);
+    // o terceiro arquivo com as duas linhas so' conta repetidas
+    let terceira = b
+        .banco
+        .importar(casa.id, banco_x.id, Formato::Ofx, b"tres", &dois, &[])
+        .expect("terceiro arquivo");
+    assert_eq!((terceira.novas, terceira.repetidas), (0, 2));
+}
+
+/// Dois aparelhos com o mesmo espaco e a mesma conta (o segundo recebeu tudo do primeiro).
+fn dois_aparelhos() -> (comum::Bancada, comum::Bancada, Id, Id) {
+    let mut a = bancada();
+    let casa = espaco(&mut a.banco, "Casa");
+    let banco_x = conta(&mut a.banco, casa.id, "Banco X");
+    let mut b = bancada();
+    b.banco
+        .receber(&a.banco.operacoes().expect("operacoes"))
+        .expect("receber");
+    (a, b, casa.id, banco_x.id)
+}
+
+#[test]
+fn a_mesma_linha_confirmada_em_dois_aparelhos_chega_sem_travar_e_continua_editavel() {
+    let (mut a, mut b, casa, banco_x) = dois_aparelhos();
+    let confirmar = |banco: &mut fin_core::banco::Banco| -> Lancamento {
+        banco
+            .importar(casa, banco_x, Formato::Ofx, ARQUIVO, &extrato(), &[])
+            .expect("importar");
+        let item = banco.caixa(casa).expect("caixa")[2].id;
+        banco
+            .confirmar_item(item, CamposLancamento::default())
+            .expect("confirmar")
+    };
+    let em_a = confirmar(&mut a.banco);
+    let em_b = confirmar(&mut b.banco);
+    assert_eq!(em_a.chave, em_b.chave);
+    let novas = a
+        .banco
+        .receber(&b.banco.operacoes().expect("operacoes de b"))
+        .expect("receber a duplicata nao trava");
+    assert_eq!(novas, 1);
+    let iguais: Vec<Lancamento> = a
+        .banco
+        .lancamentos(casa, dia("2026-12-01"), dia("2026-12-01"))
+        .expect("lancamentos");
+    assert_eq!(iguais.len(), 2);
+    // a duplicata continua editavel; excluir uma resolve
+    let editada = a
+        .banco
+        .alterar(
+            em_b.id,
+            CamposLancamento {
+                descricao: Some("Padaria (veio do outro aparelho)".to_string()),
+                ..CamposLancamento::default()
+            },
+        )
+        .expect("editar a duplicata");
+    assert_eq!(editada.chave, em_a.chave);
+    a.banco.excluir::<Lancamento>(em_b.id).expect("excluir a duplicata");
+    // restaurar a excluida com a outra viva nao passa
+    assert_eq!(a.banco.restaurar::<Lancamento>(em_b.id), Err(Erro::JaImportada));
+}
+
+#[test]
+fn o_mesmo_molde_guardado_em_dois_aparelhos_chega_sem_travar_e_converge() {
+    let (mut a, mut b, casa, _) = dois_aparelhos();
+    let em_a = a.banco.guardar_molde(casa, "data|valor", &molde()).expect("molde em a");
+    // o de b e' guardado depois, num milissegundo seguinte
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    let trocado = Molde {
+        inverter: true,
+        ..molde()
+    };
+    let em_b = b.banco.guardar_molde(casa, "data|valor", &trocado).expect("molde em b");
+    assert_ne!(em_a.id, em_b.id);
+    a.banco
+        .receber(&b.banco.operacoes().expect("operacoes de b"))
+        .expect("receber o molde repetido nao trava");
+    // vale o alterado por ultimo
+    assert_eq!(a.banco.molde_da_planilha(casa, "data|valor"), Ok(Some(trocado)));
+    // guardar de novo deixa um so' vivo
+    let final_ = a.banco.guardar_molde(casa, "data|valor", &molde()).expect("guardar");
+    assert_eq!(final_.id, em_b.id);
+    assert_eq!(a.banco.obter::<MoldePlanilha>(em_a.id), Err(Erro::NaoEncontrado));
+    assert_eq!(a.banco.molde_da_planilha(casa, "data|valor"), Ok(Some(molde())));
+}
