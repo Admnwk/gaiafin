@@ -11,7 +11,7 @@ mod comum;
 use comum::{bancada, c, cartao, categoria, conta, dia, espaco, id_que_nao_existe, lancamento};
 use fin_core::tipos::{
     CamposCategoria, CamposLancamento, CamposMoldePlanilha, CamposRegraDeCategoria, Id, Lancamento,
-    MoldePlanilha, Mudanca, RegraDeCategoria,
+    Mes, MoldePlanilha, Mudanca, RegraDeCategoria,
 };
 use fin_core::{identidade_do_arquivo, Erro, Formato};
 use fin_importa::{ColunaDeValor, Decimal, FormatoDeData, Linha, Molde, Motivo, NaoLida};
@@ -578,18 +578,44 @@ fn linha_importada_no_cartao_cai_na_fatura() {
     let mut b = bancada();
     let casa = espaco(&mut b.banco, "Casa");
     let cartao = cartao(&mut b.banco, casa.id, 5, 12, None);
-    let compras = vec![linha("2026-12-10", -5000, "LOJA", Some("C1"))];
+    let compras = vec![
+        linha("2026-12-10", -5000, "LOJA", Some("C1")),
+        linha("2026-12-11", -7000, "POSTO", Some("C2")),
+    ];
     b.banco
         .importar(casa.id, cartao.id, Formato::Ofx, ARQUIVO, &compras, &[])
         .expect("importar");
-    let item = b.banco.caixa(casa.id).expect("caixa")[0].id;
+    let caixa = b.banco.caixa(casa.id).expect("caixa");
+    let do_texto = |texto: &str| {
+        caixa
+            .iter()
+            .find(|i| i.descricao == texto)
+            .expect("item")
+            .id
+    };
+    let (loja, posto) = (do_texto("LOJA"), do_texto("POSTO"));
     let lancado = b
         .banco
-        .confirmar_item(item, CamposLancamento::default())
+        .confirmar_item(loja, CamposLancamento::default())
         .expect("confirmar");
     assert_eq!(
         lancado.fatura.map(|f| f.to_string()).as_deref(),
         Some("2027-01")
+    );
+    // a fatura escolhida na confirmacao vale sobre a calculada
+    let escolhida = b
+        .banco
+        .confirmar_item(
+            posto,
+            CamposLancamento {
+                fatura: Some(Some(Mes::de_iso("2027-02").expect("mes"))),
+                ..CamposLancamento::default()
+            },
+        )
+        .expect("confirmar com fatura");
+    assert_eq!(
+        escolhida.fatura.map(|f| f.to_string()).as_deref(),
+        Some("2027-02")
     );
 }
 
@@ -638,6 +664,16 @@ fn importar_recusa_conta_de_fora_e_linha_que_nao_pode_ser_gravada() {
     assert_eq!(
         (vazio.lidas, vazio.novas, vazio.formato),
         (0, 0, Formato::Planilha)
+    );
+    // o formato volta igual do banco
+    assert_eq!(
+        b.banco
+            .importacoes_do_arquivo(casa.id, ARQUIVO)
+            .expect("do arquivo")
+            .iter()
+            .map(|i| i.formato)
+            .collect::<Vec<_>>(),
+        [Formato::Planilha]
     );
 }
 
