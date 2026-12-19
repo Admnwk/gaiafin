@@ -39,6 +39,12 @@ const escritasDoNucleo = {
   'salvarContaFixa',
   'confirmar',
   'pular',
+  'importarArquivo',
+  'confirmarItem',
+  'confirmarItens',
+  'descartarItem',
+  'casarItem',
+  'salvarRegra',
 };
 
 /// O que so' le (ou fecha, que pode repetir sem estrago).
@@ -66,6 +72,10 @@ const leiturasDoNucleo = {
   'tetos',
   'metas',
   'autoteste',
+  'lerArquivo',
+  'caixa',
+  'itensNaCaixa',
+  'regras',
 };
 
 const escritasDaSessao = {
