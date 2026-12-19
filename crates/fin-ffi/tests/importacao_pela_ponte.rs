@@ -348,6 +348,104 @@ fn ofx_de_duas_contas_vai_para_a_caixa_e_o_arquivo_repetido_so_conta() {
 }
 
 #[test]
+fn o_ajuste_troca_valor_dia_e_fatura_e_a_regra_alterada_muda_texto_e_categoria() {
+    let (_b, espaco) = bancada();
+    let corrente = conta(&espaco, "Corrente", TipoDeConta::Corrente);
+    let visa = conta(&espaco, "Visa", TipoDeConta::Cartao);
+    let categoria = |nome: &str| {
+        salvar_categoria(
+            espaco.clone(),
+            None,
+            DadosDaCategoria {
+                nome: nome.to_string(),
+                natureza: NaturezaDaCategoria::Despesa,
+                pai: None,
+                arquivada: false,
+                cor: None,
+                icone: None,
+            },
+        )
+        .expect("categoria")
+        .id
+    };
+    let mercado = categoria("Mercado");
+    let padaria = categoria("Padaria");
+    importar_arquivo(
+        espaco.clone(),
+        DUAS_CONTAS.to_vec(),
+        None,
+        vec![destino(0, &corrente), destino(1, &visa)],
+    )
+    .expect("importar");
+    let itens = caixa(espaco.clone()).expect("caixa");
+    let item = |conta: &str, descricao: &str| {
+        itens
+            .iter()
+            .find(|i| i.conta == conta && i.descricao == descricao)
+            .expect("item")
+            .id
+            .clone()
+    };
+
+    // na corrente: valor e dia vem do ajuste, nao da linha
+    let cafe = confirmar_item(
+        item(&corrente, "CAFE"),
+        AjusteDoItem {
+            valor: Some(-1250),
+            data: Some("2026-12-07".to_string()),
+            ..sem_ajuste(None)
+        },
+    )
+    .expect("confirmar cafe");
+    assert_eq!(
+        (cafe.valor, cafe.data.as_str(), cafe.descricao.as_str()),
+        (-1250, "2026-12-07", "CAFE")
+    );
+    // no cartao: a fatura escolhida vence a da data da compra (09/12, depois do fechamento dia 3 = 2027-01)
+    let sem_escolha = confirmar_item(item(&visa, "LOJA ONLINE"), sem_ajuste(None)).expect("loja");
+    assert_eq!(sem_escolha.fatura.as_deref(), Some("2027-01"));
+    let escolhida = confirmar_item(
+        item(&visa, "PAGAMENTO FATURA"),
+        AjusteDoItem {
+            fatura: Some("2027-02".to_string()),
+            ..sem_ajuste(None)
+        },
+    )
+    .expect("pagamento");
+    assert_eq!(escolhida.fatura.as_deref(), Some("2027-02"));
+
+    // regra alterada: o texto novo e a categoria nova valem; o mesmo texto com outra categoria tambem
+    let regra =
+        salvar_regra(espaco.clone(), None, "cafe".to_string(), mercado.clone()).expect("regra");
+    let texto_novo = salvar_regra(
+        espaco.clone(),
+        Some(regra.id.clone()),
+        "Pão".to_string(),
+        mercado.clone(),
+    )
+    .expect("texto novo");
+    assert_eq!(
+        (texto_novo.contem.as_str(), texto_novo.categoria.as_str()),
+        ("pao", mercado.as_str())
+    );
+    let outra_categoria = salvar_regra(
+        espaco.clone(),
+        Some(regra.id.clone()),
+        "PAO".to_string(),
+        padaria.clone(),
+    )
+    .expect("outra categoria");
+    assert_eq!(
+        (
+            outra_categoria.contem.as_str(),
+            outra_categoria.categoria.as_str()
+        ),
+        ("pao", padaria.as_str())
+    );
+    assert_eq!(regras(espaco).expect("regras"), [outra_categoria]);
+}
+
+#[test]
 fn planilha_usa_o_palpite_lembra_o_molde_e_aceita_o_escolhido() {
     let (_b, espaco) = bancada();
     let corrente = conta(&espaco, "Corrente", TipoDeConta::Corrente);
