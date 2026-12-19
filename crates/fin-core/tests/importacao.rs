@@ -939,6 +939,17 @@ fn a_mesma_linha_confirmada_em_dois_aparelhos_chega_sem_travar_e_continua_editav
         )
         .expect("editar a duplicata");
     assert_eq!(editada.chave, em_a.chave);
+    // reenviar a mesma conta (como a tela faz) tambem nao e' mudar a conta
+    a.banco
+        .alterar(
+            em_b.id,
+            CamposLancamento {
+                conta: Some(banco_x),
+                descricao: Some("Padaria".to_string()),
+                ..CamposLancamento::default()
+            },
+        )
+        .expect("editar mandando a mesma conta");
     a.banco
         .excluir::<Lancamento>(em_b.id)
         .expect("excluir a duplicata");
@@ -946,6 +957,36 @@ fn a_mesma_linha_confirmada_em_dois_aparelhos_chega_sem_travar_e_continua_editav
     assert_eq!(
         a.banco.restaurar::<Lancamento>(em_b.id),
         Err(Erro::JaImportada)
+    );
+    // levar uma para outra conta e trazer de volta com a outra viva: a volta confere
+    a.banco
+        .excluir::<Lancamento>(em_a.id)
+        .expect("excluir a primeira");
+    a.banco
+        .restaurar::<Lancamento>(em_b.id)
+        .expect("restaurar a segunda");
+    let outra = conta(&mut a.banco, casa, "Outra");
+    a.banco
+        .alterar(
+            em_b.id,
+            CamposLancamento {
+                conta: Some(outra.id),
+                ..CamposLancamento::default()
+            },
+        )
+        .expect("mudar de conta");
+    a.banco
+        .restaurar::<Lancamento>(em_a.id)
+        .expect("restaurar a primeira");
+    assert_eq!(
+        a.banco.alterar(
+            em_b.id,
+            CamposLancamento {
+                conta: Some(banco_x),
+                ..CamposLancamento::default()
+            },
+        ),
+        Err::<Lancamento, _>(Erro::JaImportada)
     );
 }
 

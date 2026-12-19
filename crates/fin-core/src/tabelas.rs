@@ -534,7 +534,10 @@ impl Tabela for Lancamento {
         con: &Connection,
     ) -> Result<CamposLancamento, Erro> {
         let restaura = campos.excluido == Some(false) && antes.is_some_and(|a| a.excluido);
-        if campos.fitid.is_some() || campos.chave.is_some() || campos.conta.is_some() || restaura {
+        let muda_a_conta = campos
+            .conta
+            .is_some_and(|c| antes.is_none_or(|a| a.conta != c));
+        if campos.fitid.is_some() || campos.chave.is_some() || muda_a_conta || restaura {
             let conta = campos.conta.or(antes.map(|a| a.conta));
             let fitid = campos
                 .fitid
