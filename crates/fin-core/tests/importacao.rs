@@ -939,6 +939,31 @@ fn dois_aparelhos() -> (comum::Bancada, comum::Bancada, Id, Id) {
 }
 
 #[test]
+fn casar_a_linha_sem_fitid_que_o_outro_aparelho_ja_lancou_nao_passa() {
+    let (mut a, mut b, casa, banco_x) = dois_aparelhos();
+    let feira = vec![linha("2026-12-05", -1500, "FEIRA", None)];
+    for banco in [&mut a.banco, &mut b.banco] {
+        banco
+            .importar(casa, banco_x, Formato::Planilha, ARQUIVO, &feira, &[])
+            .expect("importar");
+    }
+    let em_b = b.banco.caixa(casa).expect("caixa de b")[0].id;
+    b.banco
+        .confirmar_item(em_b, CamposLancamento::default())
+        .expect("confirmar em b");
+    a.banco
+        .receber(&b.banco.operacoes().expect("operacoes de b"))
+        .expect("receber");
+    // em a a linha ainda espera na caixa; casar so' traz a chave (sem fitid) e mesmo assim confere
+    let item = a.banco.caixa(casa).expect("caixa de a")[0].id;
+    let digitado = lancamento(&mut a.banco, casa, banco_x, -1500, "2026-12-05");
+    assert_eq!(
+        a.banco.casar_item(item, digitado.id),
+        Err(Erro::JaImportada)
+    );
+}
+
+#[test]
 fn a_mesma_linha_confirmada_em_dois_aparelhos_chega_sem_travar_e_continua_editavel() {
     let (mut a, mut b, casa, banco_x) = dois_aparelhos();
     let confirmar = |banco: &mut fin_core::banco::Banco| -> Lancamento {
@@ -986,8 +1011,20 @@ fn a_mesma_linha_confirmada_em_dois_aparelhos_chega_sem_travar_e_continua_editav
             },
         )
         .expect("editar mandando a mesma conta");
+    // restaurar o que ja' esta' vivo nao e' restaurar: nao confere
     a.banco
-        .excluir::<Lancamento>(em_b.id)
+        .restaurar::<Lancamento>(em_b.id)
+        .expect("restaurar a viva");
+    // excluir trazendo a identidade junto tambem nao confere: a excluida nao ocupa a identidade
+    a.banco
+        .alterar(
+            em_b.id,
+            CamposLancamento {
+                excluido: Some(true),
+                chave: em_b.chave.clone(),
+                ..CamposLancamento::default()
+            },
+        )
         .expect("excluir a duplicata");
     // restaurar a excluida com a outra viva nao passa
     assert_eq!(
