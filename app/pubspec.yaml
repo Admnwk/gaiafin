@@ -13,6 +13,7 @@ dependencies:
   # A ponte com o nucleo: a mesma versao do crate `flutter_rust_bridge` de `crates/fin-ffi`.
   flutter_rust_bridge: 2.12.0
   path_provider: ^2.1.5
+  file_selector: ^1.1.0
 
 dev_dependencies:
   flutter_test:

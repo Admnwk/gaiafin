@@ -14,6 +14,7 @@ import '../tema.dart';
 import '../textos.dart';
 import '../uma_vez.dart';
 import 'agenda.dart';
+import 'caixa.dart';
 import 'escolhas.dart';
 import 'lancar.dart';
 import 'plano.dart';
@@ -198,6 +199,10 @@ class _EstadoDoInicio extends State<TelaInicio> with UmaDeCadaVez {
               padding: const .fromLTRB(16, 8, 16, 4),
               child: _Resumo(sessao: _sessao),
             ),
+            CaixaNoInicio(
+              sessao: _sessao,
+              margem: const .fromLTRB(16, 8, 16, 4),
+            ),
             if (!_filtrando)
               Padding(
                 padding: const .fromLTRB(16, 8, 16, 4),
@@ -220,6 +225,10 @@ class _EstadoDoInicio extends State<TelaInicio> with UmaDeCadaVez {
                 children: [
                   _Resumo(sessao: _sessao),
                   const SizedBox(height: 16),
+                  CaixaNoInicio(
+                    sessao: _sessao,
+                    margem: const .only(bottom: 16),
+                  ),
                   PossoGastarHoje(sessao: _sessao),
                   const SizedBox(height: 16),
                   OQueVem(sessao: _sessao),

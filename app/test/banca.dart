@@ -5,8 +5,11 @@
 /// O que os testes de tela dividem: o aplicativo sobre o nucleo de mentira e os gestos.
 library;
 
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gaiafin/aplicativo.dart';
+import 'package:gaiafin/arquivo.dart';
 import 'package:gaiafin/preferencias.dart';
 import 'package:gaiafin/sessao.dart';
 import 'package:material_ui/material_ui.dart';
@@ -18,6 +21,20 @@ export 'nucleo_de_mentira.dart';
 
 const String pin = '13579024';
 
+/// O seletor de arquivos do teste: devolve o [proximo] (e o esquece); sem ele, quem usa desistiu.
+class ArquivosDeMentira implements EscolherArquivo {
+  Uint8List? proximo;
+  int pedidos = 0;
+
+  @override
+  Future<Uint8List?> extrato() async {
+    pedidos++;
+    final arquivo = proximo;
+    proximo = null;
+    return arquivo;
+  }
+}
+
 /// O aplicativo montado sobre o nucleo de mentira, com o relogio na mao do teste.
 class Banca {
   Banca({bool biometria = false}) : cofre = CofreDeMentira(pronto: biometria) {
@@ -27,11 +44,13 @@ class Banca {
       nucleo: NucleoHostil(nucleo),
       cofre: cofre,
       preferencias: preferencias,
+      arquivos: arquivos,
       agora: () => agora,
     );
   }
 
   final nucleo = NucleoDeMentira();
+  final arquivos = ArquivosDeMentira();
   final CofreDeMentira cofre;
   final armazem = ArmazemDeMentira();
   late final Preferencias preferencias;

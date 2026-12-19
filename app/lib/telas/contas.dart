@@ -11,6 +11,7 @@ import '../textos.dart';
 import '../uma_vez.dart';
 import 'cartao.dart';
 import 'escolhas.dart';
+import 'importar.dart';
 
 /// As contas do espaco, cada uma com o saldo, e o caminho para criar e alterar.
 class TelaContas extends StatelessWidget {
@@ -89,6 +90,16 @@ class TelaContas extends StatelessWidget {
               oculto: oculto,
               estilo: tema.textTheme.titleLarge,
             ),
+          ),
+          ListTile(
+            key: const Key('importar_extrato'),
+            contentPadding: const .symmetric(horizontal: 20),
+            leading: const Icon(Icons.upload_file),
+            title: const Text('Importar extrato'),
+            subtitle: const Text(
+              'O arquivo OFX ou CSV que o banco deixa baixar.',
+            ),
+            onTap: () => abrirImportar(context, sessao),
           ),
           if (arquivadas.isNotEmpty) ...[
             Padding(
