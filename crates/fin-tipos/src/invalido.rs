@@ -63,6 +63,9 @@ pub enum Invalido {
     /// Meta com alvo que nao e' positivo ou com prazo antes do inicio.
     #[error("meta com alvo ou prazo fora do aceito")]
     Meta,
+    /// Identidade de banco sem a chave da linha do extrato.
+    #[error("identidade do extrato sem a chave da linha")]
+    Identidade,
 }
 
 impl Invalido {
@@ -88,6 +91,7 @@ impl Invalido {
             Self::Competencia => "lancamento.competencia",
             Self::Teto => "teto.valor",
             Self::Meta => "meta.campos",
+            Self::Identidade => "lancamento.identidade",
         }
     }
 }

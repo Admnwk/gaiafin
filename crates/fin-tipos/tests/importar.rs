@@ -58,8 +58,7 @@ fn destino(d: Destino) -> &'static str {
 
 #[test]
 fn o_planejamento_bate_com_todos_os_vetores() {
-    let vetores: Value =
-        serde_json::from_str(include_str!("vetores/importar.json")).expect("json");
+    let vetores: Value = serde_json::from_str(include_str!("vetores/importar.json")).expect("json");
     let casos = lista(&vetores, "planejar");
     assert!(casos.len() >= 12);
     for v in casos {
@@ -106,8 +105,7 @@ fn o_planejamento_bate_com_todos_os_vetores() {
 
 #[test]
 fn a_categoria_sugerida_bate_com_todos_os_vetores() {
-    let vetores: Value =
-        serde_json::from_str(include_str!("vetores/importar.json")).expect("json");
+    let vetores: Value = serde_json::from_str(include_str!("vetores/importar.json")).expect("json");
     let casos = lista(&vetores, "regras");
     assert!(casos.len() >= 6);
     let espaco = Id::v7(1, [0; 10]);

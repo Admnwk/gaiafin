@@ -13,6 +13,9 @@ pub const NOME_MAXIMO: usize = 60;
 /// Quantos caracteres, no maximo, tem a descricao de um lancamento ou de uma transferencia.
 pub const DESCRICAO_MAXIMA: usize = 200;
 
+/// Quantos caracteres, no maximo, tem a identidade de uma linha de extrato (a do banco ou a chave da linha).
+pub const IDENTIDADE_MAXIMA: usize = 300;
+
 /// Quantos caracteres, no maximo, tem um simbolo (a cor ou o icone de uma conta ou de uma categoria).
 pub const SIMBOLO_MAXIMO: usize = 24;
 
@@ -35,6 +38,20 @@ pub fn nome(texto: &str) -> Result<String, Invalido> {
 /// linha inclusive).
 pub fn descricao(texto: &str) -> Result<String, Invalido> {
     limpar(texto, DESCRICAO_MAXIMA)
+}
+
+/// A identidade de uma linha de extrato pronta para gravar, como veio (ela e' comparada letra a letra).
+///
+/// # Errors
+/// [`Invalido::Texto`] se estiver vazia, passar de [`IDENTIDADE_MAXIMA`] caracteres ou tiver caractere de controle.
+pub fn identidade(texto: &str) -> Result<String, Invalido> {
+    if texto.is_empty()
+        || texto.chars().count() > IDENTIDADE_MAXIMA
+        || texto.chars().any(char::is_control)
+    {
+        return Err(Invalido::Texto);
+    }
+    Ok(texto.to_string())
 }
 
 fn limpar(texto: &str, maximo: usize) -> Result<String, Invalido> {

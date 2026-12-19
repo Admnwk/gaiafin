@@ -305,6 +305,8 @@ pub struct Conta {
     pub limite: Option<Dinheiro>,
     /// Cartao: a conta que costuma pagar a fatura.
     pub conta_pagamento: Option<Id>,
+    /// O numero da conta no banco, como o extrato traz: o proximo arquivo da mesma conta ja' cai nela.
+    pub ref_banco: Option<String>,
     /// Quando foi criada.
     pub criado_em: Instante,
     /// Quando mudou pela ultima vez.
@@ -358,6 +360,9 @@ pub struct CamposConta {
     /// Cartao: a conta que paga a fatura; `Some(None)` apaga.
     #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "presente")]
     pub conta_pagamento: Option<Option<Id>>,
+    /// O numero da conta no banco; `Some(None)` esquece.
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "presente")]
+    pub ref_banco: Option<Option<String>>,
     /// A marca de exclusao.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub excluido: Option<bool>,
@@ -413,6 +418,10 @@ impl Campos for CamposConta {
         self.nome = nome_opcional(self.nome)?;
         self.cor = simbolo_opcional(self.cor)?;
         self.icone = simbolo_opcional(self.icone)?;
+        self.ref_banco = self
+            .ref_banco
+            .map(|r| r.as_deref().map(texto::nome).transpose())
+            .transpose()?;
         Ok(self)
     }
 
@@ -445,6 +454,7 @@ impl Campos for CamposConta {
                 &self.conta_pagamento,
                 atual.map(|a| &a.conta_pagamento),
             ),
+            ref_banco: manter_opcional(&self.ref_banco, atual.map(|a| &a.ref_banco)),
             criado_em: atual.map_or(quando, |a| a.criado_em),
             alterado_em: quando,
             excluido: self.excluido.or(atual.map(|a| a.excluido)).unwrap_or(false),
@@ -625,6 +635,10 @@ pub struct Lancamento {
     pub recorrencia: Option<Id>,
     /// Quando confirma uma conta fixa: a competencia que ele confirma.
     pub competencia: Option<Competencia>,
+    /// Quando veio de extrato: a identidade que o banco deu a linha, se deu.
+    pub fitid: Option<String>,
+    /// Quando veio de extrato (ou foi casado com uma linha dele): a chave da linha. A mesma linha nao entra de novo.
+    pub chave: Option<String>,
     /// Quando foi criado.
     pub criado_em: Instante,
     /// Quando mudou pela ultima vez.
@@ -675,6 +689,12 @@ pub struct CamposLancamento {
     /// A competencia que ele confirma (gravado na criacao).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub competencia: Option<Competencia>,
+    /// A identidade do banco (gravada na criacao ou ao casar com o extrato; nao se apaga).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fitid: Option<String>,
+    /// A chave da linha do extrato (gravada na criacao ou ao casar; nao se apaga).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chave: Option<String>,
     /// A marca de exclusao.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub excluido: Option<bool>,
@@ -696,7 +716,7 @@ impl Registro for Lancamento {
     }
 
     /// Alem do valor: parcela, quantas e grupo vem juntos, com 1 <= parcela <= parcelas, de 2 a
-    /// [`Lancamento::PARCELAS_MAXIMAS`]; conta fixa e competencia vem juntas.
+    /// [`Lancamento::PARCELAS_MAXIMAS`]; conta fixa e competencia vem juntas; identidade do banco so' com a chave.
     fn conferir(&self) -> Result<(), Invalido> {
         if self.valor == Dinheiro::ZERO {
             return Err(Invalido::ValorZero);
@@ -709,11 +729,13 @@ impl Registro for Lancamento {
                     && (2..=Self::PARCELAS_MAXIMAS).contains(&parcelas) => {}
             _ => return Err(Invalido::Parcela),
         }
-        if self.recorrencia.is_some() == self.competencia.is_some() {
-            Ok(())
-        } else {
-            Err(Invalido::Competencia)
+        if self.recorrencia.is_some() != self.competencia.is_some() {
+            return Err(Invalido::Competencia);
         }
+        if self.fitid.is_some() && self.chave.is_none() {
+            return Err(Invalido::Identidade);
+        }
+        Ok(())
     }
 }
 
@@ -722,6 +744,8 @@ impl Campos for CamposLancamento {
 
     fn normalizar(mut self) -> Result<Self, Invalido> {
         self.descricao = descricao_opcional(self.descricao)?;
+        self.fitid = self.fitid.as_deref().map(texto::identidade).transpose()?;
+        self.chave = self.chave.as_deref().map(texto::identidade).transpose()?;
         Ok(self)
     }
 
@@ -753,6 +777,14 @@ impl Campos for CamposLancamento {
             parcelas: self.parcelas.or(atual.and_then(|a| a.parcelas)),
             recorrencia: self.recorrencia.or(atual.and_then(|a| a.recorrencia)),
             competencia: self.competencia.or(atual.and_then(|a| a.competencia)),
+            fitid: self
+                .fitid
+                .clone()
+                .or_else(|| atual.and_then(|a| a.fitid.clone())),
+            chave: self
+                .chave
+                .clone()
+                .or_else(|| atual.and_then(|a| a.chave.clone())),
             criado_em: atual.map_or(quando, |a| a.criado_em),
             alterado_em: quando,
             excluido: self.excluido.or(atual.map(|a| a.excluido)).unwrap_or(false),
@@ -1403,5 +1435,238 @@ impl Campos for CamposObjetivo {
 
     fn mudanca(self) -> Mudanca {
         Mudanca::Objetivo(self)
+    }
+}
+
+// ---------------------------------------------------------------- regra de categoria
+
+/// Uma regra de categoria: a linha de extrato cuja descricao contem o texto ganha a categoria como sugestao. Nasce
+/// quando quem usa confirma uma linha trocando a categoria sugerida, e se edita numa tela propria.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RegraDeCategoria {
+    /// O identificador.
+    pub id: Id,
+    /// O espaco a que pertence.
+    pub espaco: Id,
+    /// O texto procurado na descricao, dobrado (sem acento e em minusculas).
+    pub contem: String,
+    /// A categoria sugerida.
+    pub categoria: Id,
+    /// Quando foi criada.
+    pub criado_em: Instante,
+    /// Quando mudou pela ultima vez.
+    pub alterado_em: Instante,
+    /// Esta' marcada como excluida.
+    pub excluido: bool,
+}
+
+impl RegraDeCategoria {
+    /// O menor texto aceito, em letras: uma letra so' casaria com quase toda descricao.
+    pub const CONTEM_MINIMO: usize = 2;
+}
+
+/// Os campos de uma mudanca de [`RegraDeCategoria`]. Para criar: `contem` e `categoria`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CamposRegraDeCategoria {
+    /// O texto procurado (e' gravado dobrado).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub contem: Option<String>,
+    /// A categoria sugerida.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub categoria: Option<Id>,
+    /// A marca de exclusao.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub excluido: Option<bool>,
+}
+
+impl Registro for RegraDeCategoria {
+    type Campos = CamposRegraDeCategoria;
+
+    fn id(&self) -> Id {
+        self.id
+    }
+
+    fn espaco(&self) -> Id {
+        self.espaco
+    }
+
+    fn excluido(&self) -> bool {
+        self.excluido
+    }
+
+    fn conferir(&self) -> Result<(), Invalido> {
+        Ok(())
+    }
+}
+
+impl Campos for CamposRegraDeCategoria {
+    type Registro = RegraDeCategoria;
+
+    /// O texto sem espacos nas pontas e dobrado, com de [`RegraDeCategoria::CONTEM_MINIMO`] a
+    /// [`texto::NOME_MAXIMO`] letras.
+    fn normalizar(mut self) -> Result<Self, Invalido> {
+        self.contem = self
+            .contem
+            .as_deref()
+            .map(|c| {
+                let dobrado = texto::dobrar(&texto::nome(c)?);
+                if dobrado.chars().count() < RegraDeCategoria::CONTEM_MINIMO {
+                    Err(Invalido::Texto)
+                } else {
+                    Ok(dobrado)
+                }
+            })
+            .transpose()?;
+        Ok(self)
+    }
+
+    fn sobre(
+        &self,
+        atual: Option<&RegraDeCategoria>,
+        id: Id,
+        espaco: Id,
+        quando: Instante,
+    ) -> Result<RegraDeCategoria, Invalido> {
+        Ok(RegraDeCategoria {
+            id: atual.map_or(id, |a| a.id),
+            espaco: atual.map_or(espaco, |a| a.espaco),
+            contem: manter(self.contem.clone(), atual.map(|a| a.contem.clone()))?,
+            categoria: manter(self.categoria, atual.map(|a| a.categoria))?,
+            criado_em: atual.map_or(quando, |a| a.criado_em),
+            alterado_em: quando,
+            excluido: self.excluido.or(atual.map(|a| a.excluido)).unwrap_or(false), // CALADO-OK: registro sem a marca nasce nao excluido
+        })
+    }
+
+    fn marca(&self) -> Option<bool> {
+        self.excluido
+    }
+
+    fn so_a_marca(excluido: bool) -> Self {
+        Self {
+            excluido: Some(excluido),
+            ..Self::default()
+        }
+    }
+
+    fn mudanca(self) -> Mudanca {
+        Mudanca::RegraDeCategoria(self)
+    }
+}
+
+// ---------------------------------------------------------------- molde de planilha
+
+/// O molde de uma planilha de extrato (onde esta' cada coisa), lembrado pela assinatura do cabecalho: a proxima
+/// planilha com o mesmo cabecalho e' lida sem perguntar de novo. O molde e' guardado como o leitor o descreve
+/// (JSON); quem confere a forma dele e' o nucleo.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MoldePlanilha {
+    /// O identificador.
+    pub id: Id,
+    /// O espaco a que pertence.
+    pub espaco: Id,
+    /// A assinatura do cabecalho (os nomes das colunas dobrados, juntos por `|`).
+    pub assinatura: String,
+    /// O molde, em JSON.
+    pub molde: String,
+    /// Quando foi criado.
+    pub criado_em: Instante,
+    /// Quando mudou pela ultima vez.
+    pub alterado_em: Instante,
+    /// Esta' marcado como excluido.
+    pub excluido: bool,
+}
+
+impl MoldePlanilha {
+    /// O maior texto aceito na assinatura e no molde.
+    pub const TEXTO_MAXIMO: usize = 4000;
+}
+
+/// Os campos de uma mudanca de [`MoldePlanilha`]. Para criar: `assinatura` e `molde`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CamposMoldePlanilha {
+    /// A assinatura do cabecalho.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub assinatura: Option<String>,
+    /// O molde, em JSON.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub molde: Option<String>,
+    /// A marca de exclusao.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub excluido: Option<bool>,
+}
+
+impl Registro for MoldePlanilha {
+    type Campos = CamposMoldePlanilha;
+
+    fn id(&self) -> Id {
+        self.id
+    }
+
+    fn espaco(&self) -> Id {
+        self.espaco
+    }
+
+    fn excluido(&self) -> bool {
+        self.excluido
+    }
+
+    fn conferir(&self) -> Result<(), Invalido> {
+        Ok(())
+    }
+}
+
+/// Texto do molde: nao vazio, sem caractere de controle (a nao ser a tabulacao, separador de planilha) e no
+/// maximo [`MoldePlanilha::TEXTO_MAXIMO`] letras.
+fn texto_do_molde(t: &str) -> Result<String, Invalido> {
+    let controle = t.chars().any(|c| c.is_control() && c != '\t');
+    if t.is_empty() || controle || t.chars().count() > MoldePlanilha::TEXTO_MAXIMO {
+        return Err(Invalido::Texto);
+    }
+    Ok(t.to_string())
+}
+
+impl Campos for CamposMoldePlanilha {
+    type Registro = MoldePlanilha;
+
+    fn normalizar(mut self) -> Result<Self, Invalido> {
+        self.assinatura = self.assinatura.as_deref().map(texto_do_molde).transpose()?;
+        self.molde = self.molde.as_deref().map(texto_do_molde).transpose()?;
+        Ok(self)
+    }
+
+    fn sobre(
+        &self,
+        atual: Option<&MoldePlanilha>,
+        id: Id,
+        espaco: Id,
+        quando: Instante,
+    ) -> Result<MoldePlanilha, Invalido> {
+        Ok(MoldePlanilha {
+            id: atual.map_or(id, |a| a.id),
+            espaco: atual.map_or(espaco, |a| a.espaco),
+            assinatura: manter(self.assinatura.clone(), atual.map(|a| a.assinatura.clone()))?,
+            molde: manter(self.molde.clone(), atual.map(|a| a.molde.clone()))?,
+            criado_em: atual.map_or(quando, |a| a.criado_em),
+            alterado_em: quando,
+            excluido: self.excluido.or(atual.map(|a| a.excluido)).unwrap_or(false), // CALADO-OK: registro sem a marca nasce nao excluido
+        })
+    }
+
+    fn marca(&self) -> Option<bool> {
+        self.excluido
+    }
+
+    fn so_a_marca(excluido: bool) -> Self {
+        Self {
+            excluido: Some(excluido),
+            ..Self::default()
+        }
+    }
+
+    fn mudanca(self) -> Mudanca {
+        Mudanca::MoldePlanilha(self)
     }
 }
