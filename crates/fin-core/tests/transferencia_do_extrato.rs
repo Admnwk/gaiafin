@@ -275,6 +275,22 @@ fn os_dois_extratos_na_caixa_viram_uma_transferencia_so() {
     assert_eq!((de_novo.novas, de_novo.repetidas), (0, 2));
     let do_cartao = importar(&mut b.banco, casa.id, cartao.id, DO_CARTAO, &recebido);
     assert_eq!((do_cartao.novas, do_cartao.repetidas), (0, 1));
+
+    // a saida primeiro da' a mesma coisa: ela continua a origem
+    importar(
+        &mut b.banco,
+        casa.id,
+        corrente.id,
+        b"volta",
+        &[linha("2026-12-20", -50_000, "VOLTA", None)],
+    );
+    let volta = item(&b.banco, casa.id, corrente.id, -50_000);
+    let longe = item(&b.banco, casa.id, reserva.id, 50_000);
+    let feita = b.banco.parear_itens(volta.id, longe.id).expect("parear");
+    assert_eq!(
+        (feita.origem, feita.destino, feita.descricao.as_str()),
+        (corrente.id, reserva.id, "VOLTA")
+    );
 }
 
 #[test]
@@ -326,6 +342,24 @@ fn casar_com_transferencia_so_o_lado_livre_da_conta_com_o_valor_da_linha() {
     b.banco
         .excluir::<Transferencia>(excluida.id)
         .expect("excluir");
+    // o lado da origem ja' tem a chave de outra linha (sem FITID): tomado
+    let com_chave = transferencia(
+        &mut b.banco,
+        casa.id,
+        corrente.id,
+        reserva.id,
+        10_000,
+        "2026-12-10",
+    );
+    b.banco
+        .alterar(
+            com_chave.id,
+            CamposTransferencia {
+                chave_origem: Some("2026-12-10|-10000|outra".to_string()),
+                ..Default::default()
+            },
+        )
+        .expect("chave na origem");
     importar(
         &mut b.banco,
         casa.id,
@@ -356,6 +390,7 @@ fn casar_com_transferencia_so_o_lado_livre_da_conta_com_o_valor_da_linha() {
         (recebida.id, guardar.id),
         (saidas[0].id, outro_valor.id),
         (saidas[0].id, excluida.id),
+        (saidas[0].id, com_chave.id),
     ] {
         assert_eq!(
             b.banco.casar_transferencia(item, t),
@@ -432,6 +467,17 @@ fn a_identidade_e_de_um_vivo_so_na_conta_entre_lancamento_e_transferencia() {
         ),
         Err(Erro::JaImportada)
     );
+    // so' a chave (a linha sem FITID) tambem confere
+    assert_eq!(
+        b.banco.alterar(
+            digitada.id,
+            CamposTransferencia {
+                chave_origem: lancada.chave.clone(),
+                ..Default::default()
+            }
+        ),
+        Err(Erro::JaImportada)
+    );
     let digitado = lancamento(&mut b.banco, casa.id, corrente.id, -3_000, "2026-12-11");
     assert_eq!(
         b.banco.alterar(
@@ -503,6 +549,54 @@ fn a_identidade_e_de_um_vivo_so_na_conta_entre_lancamento_e_transferencia() {
         Err(Erro::JaImportada)
     );
     let _: Lancamento = b.banco.obter(lancada.id).expect("lancada fica");
+}
+
+#[test]
+fn a_mesma_linha_transferida_em_dois_aparelhos_chega_sem_travar_e_se_exclui() {
+    let mut a = bancada();
+    let casa = espaco(&mut a.banco, "Casa");
+    let corrente = conta(&mut a.banco, casa.id, "Corrente");
+    let reserva = conta(&mut a.banco, casa.id, "Reserva");
+    let mut b = bancada();
+    b.banco
+        .receber(&a.banco.operacoes().expect("operacoes"))
+        .expect("receber");
+    let ted = vec![linha("2026-12-10", -7_000, "TED", Some("D1"))];
+    let transferir = |banco: &mut fin_core::banco::Banco| -> Transferencia {
+        importar(banco, casa.id, corrente.id, DA_CORRENTE, &ted);
+        let pendente = item(banco, casa.id, corrente.id, -7_000);
+        banco
+            .transferir_item(pendente.id, reserva.id, None, None)
+            .expect("transferir")
+    };
+    let em_a = transferir(&mut a.banco);
+    let em_b = transferir(&mut b.banco);
+    assert_eq!(em_a.chave_origem, em_b.chave_origem);
+    a.banco
+        .receber(&b.banco.operacoes().expect("operacoes de b"))
+        .expect("a duplicata nao trava");
+    assert_eq!(a.banco.obter::<Transferencia>(em_b.id), Ok(em_b.clone()));
+    // restaurar a viva nao e' restaurar: nao confere
+    a.banco
+        .restaurar::<Transferencia>(em_b.id)
+        .expect("restaurar a viva");
+    // excluir trazendo a identidade junto nao confere: a excluida nao ocupa a identidade
+    a.banco
+        .alterar(
+            em_b.id,
+            CamposTransferencia {
+                excluido: Some(true),
+                fitid_origem: em_b.fitid_origem.clone(),
+                chave_origem: em_b.chave_origem.clone(),
+                ..Default::default()
+            },
+        )
+        .expect("excluir a duplicata");
+    // restaurar a excluida com a outra viva nao passa
+    assert_eq!(
+        a.banco.restaurar::<Transferencia>(em_b.id),
+        Err(Erro::JaImportada)
+    );
 }
 
 #[test]
