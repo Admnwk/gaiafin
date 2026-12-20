@@ -53,6 +53,9 @@ pub const PIN_MAXIMO: usize = 12;
 pub const SENHA_MINIMA: usize = 8;
 /// A maior senha aceita, em caracteres.
 pub const SENHA_MAXIMA: usize = 128;
+/// A menor senha do backup aceita, em caracteres. O arquivo do backup sai do aparelho, e quem o levou tenta sem a
+/// espera da tela: a senha do backup tem de aguentar sozinha, sob o Argon2id.
+pub const SENHA_DO_BACKUP_MINIMA: usize = 12;
 
 /// Quantos erros seguidos passam sem espera.
 pub const ERROS_SEM_ESPERA: u32 = 5;
@@ -158,9 +161,12 @@ pub struct Situacao {
 
 /// O lugar de um embrulho no arquivo. Entra nos dados associados da cifra.
 #[derive(Clone, Copy)]
-enum Lugar {
+pub(crate) enum Lugar {
     Segredo,
     Frase,
+    /// A senha propria do backup: o embrulho dela nao vale no lugar do embrulho do segredo (senao a senha do backup
+    /// abriria o aplicativo).
+    SenhaDoBackup,
 }
 
 impl Lugar {
@@ -168,6 +174,7 @@ impl Lugar {
         match self {
             Self::Segredo => b"gaiafin guarda v1 segredo",
             Self::Frase => b"gaiafin guarda v1 frase",
+            Self::SenhaDoBackup => b"gaiafin backup v1 senha",
         }
     }
 }
@@ -184,6 +191,9 @@ struct Arquivo {
     /// [`PIN_ANTIGO`]). Nao diz nada que a tela do aplicativo ja' nao diga.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     digitos: Option<u32>,
+    /// A chave do banco embrulhada pela senha do backup; nada se quem usa nao definiu uma. Vai junto em todo backup.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    senha_backup: Option<Embrulho>,
 }
 
 /// Os digitos do segredo, se ele for PIN.
@@ -195,8 +205,8 @@ fn digitos_do(segredo: &str, tipo: Tipo) -> Option<u32> {
 }
 
 /// A chave do banco embrulhada por um segredo: o custo e o sal da derivacao, e a chave cifrada.
-#[derive(Serialize, Deserialize)]
-struct Embrulho {
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Embrulho {
     memoria_kib: u32,
     voltas: u32,
     sal: String,
@@ -288,9 +298,97 @@ impl Guarda {
             erros: 0,
             ultimo_erro_ms: 0,
             digitos: digitos_do(segredo, tipo),
+            senha_backup: None,
         };
         self.gravar(&arquivo)?;
         Ok((chave, frase))
+    }
+
+    /// Ha' senha do backup definida.
+    ///
+    /// # Errors
+    /// [`Erro::SemGuarda`], [`Erro::GuardaIlegivel`] e [`Erro::Arquivo`] como em [`Guarda::situacao`].
+    pub fn tem_senha_do_backup(&self) -> Result<bool, Erro> {
+        let _trava = self.travar_a_criada()?;
+        Ok(self.ler()?.senha_backup.is_some())
+    }
+
+    /// Define (ou troca) a senha do backup; `None` tira a senha, e so' a frase abre os backups seguintes. Pede o
+    /// segredo atual, com a mesma contagem de erros de [`Guarda::abrir`]. Os backups ja' gravados continuam com a
+    /// senha que levaram.
+    ///
+    /// # Errors
+    /// [`Erro::SegredoFraco`] se a senha for recusada ([`conferir_senha_do_backup`]); os de [`Guarda::abrir`].
+    pub fn definir_senha_do_backup(
+        &self,
+        segredo: &str,
+        senha: Option<&str>,
+        agora_ms: i64,
+    ) -> Result<(), Erro> {
+        if let Some(senha) = senha {
+            conferir_senha_do_backup(senha)?;
+        }
+        let _trava = self.travar_a_criada()?;
+        let mut arquivo = self.ler()?;
+        let chave = self.abrir_lido(&mut arquivo, segredo, agora_ms)?;
+        arquivo.senha_backup = senha
+            .map(|senha| self.embrulhar(&chave, senha.as_bytes(), Lugar::SenhaDoBackup))
+            .transpose()?;
+        self.gravar(&arquivo)
+    }
+
+    /// Os embrulhos que vao no backup: o da frase (copia exata) e o da senha do backup, se houver. Chamada so' com
+    /// a trava presa ([`Guarda::travar_a_criada`]).
+    pub(crate) fn embrulhos_do_backup(&self) -> Result<(Embrulho, Option<Embrulho>), Erro> {
+        let arquivo = self.ler()?;
+        Ok((arquivo.frase, arquivo.senha_backup))
+    }
+
+    /// Confere o segredo como [`Guarda::abrir`] (espera e contagem de erros) e devolve o tipo dele. Chamada so' com
+    /// a trava presa: quem chama segue com ela ate' terminar o que o segredo autorizou.
+    pub(crate) fn conferir_com_a_trava_presa(
+        &self,
+        segredo: &str,
+        agora_ms: i64,
+    ) -> Result<Tipo, Erro> {
+        let mut arquivo = self.ler()?;
+        self.abrir_lido(&mut arquivo, segredo, agora_ms)?;
+        Ok(arquivo.tipo)
+    }
+
+    /// Monta, sem gravar no lugar definitivo, a guarda de um banco restaurado: o segredo embrulha a chave que veio
+    /// do backup, e os embrulhos da frase e da senha do backup vem como estavam nele. Grava em `destino`.
+    pub(crate) fn gravar_restaurada(
+        &self,
+        destino: &Path,
+        chave: &Chave,
+        frase: Embrulho,
+        senha_backup: Option<Embrulho>,
+        segredo: &str,
+        tipo: Tipo,
+    ) -> Result<(), Erro> {
+        conferir_segredo(segredo, tipo)?;
+        let arquivo = Arquivo {
+            versao: VERSAO,
+            tipo,
+            segredo: self.embrulhar(chave, segredo.as_bytes(), Lugar::Segredo)?,
+            frase,
+            erros: 0,
+            ultimo_erro_ms: 0,
+            digitos: digitos_do(segredo, tipo),
+            senha_backup,
+        };
+        gravar_em(&arquivo, destino, &self.ao_lado(".novo"))
+    }
+
+    /// O caminho do arquivo da guarda.
+    pub(crate) fn arquivo(&self) -> &Path {
+        &self.arquivo
+    }
+
+    /// O caminho do banco desta guarda.
+    pub(crate) fn banco(&self) -> &Path {
+        &self.banco
     }
 
     /// Abre com o segredo e devolve a chave do banco.
@@ -429,7 +527,7 @@ impl Guarda {
     }
 
     /// O arquivo ao lado do da guarda com o sufixo dado.
-    fn ao_lado(&self, sufixo: &str) -> PathBuf {
+    pub(crate) fn ao_lado(&self, sufixo: &str) -> PathBuf {
         let mut nome = self.arquivo.as_os_str().to_owned();
         nome.push(sufixo);
         PathBuf::from(nome)
@@ -439,7 +537,7 @@ impl Guarda {
     /// presa: duas chamadas ao mesmo tempo, neste programa ou em outro, passam uma de cada vez, e nenhuma grava em
     /// cima do que a outra acabou de gravar. A trava mora num arquivo vazio e proprio, que fica: apagar o arquivo da
     /// trava abriria a porta para uma segunda trava em outro arquivo com o mesmo nome.
-    fn travar(&self) -> Result<std::fs::File, Erro> {
+    pub(crate) fn travar(&self) -> Result<std::fs::File, Erro> {
         let trava = std::fs::OpenOptions::new()
             .read(true)
             .write(true)
@@ -451,7 +549,7 @@ impl Guarda {
     }
 
     /// A trava da guarda que ja' existe. Sem guarda nao ha' o que travar, e a pasta fica como estava.
-    fn travar_a_criada(&self) -> Result<std::fs::File, Erro> {
+    pub(crate) fn travar_a_criada(&self) -> Result<std::fs::File, Erro> {
         if !self.existe() {
             return Err(Erro::SemGuarda);
         }
@@ -461,19 +559,35 @@ impl Guarda {
     /// Grava num arquivo ao lado e troca pelo definitivo de uma vez. Chamada so' com a trava presa: o arquivo ao
     /// lado tem nome fixo.
     fn gravar(&self, arquivo: &Arquivo) -> Result<(), Erro> {
-        let texto = serde_json::to_vec_pretty(arquivo).map_err(|_| Erro::GuardaIlegivel)?;
-        let novo = self.ao_lado(".novo");
-        {
-            let mut saida = std::fs::File::create(&novo)?;
-            saida.write_all(&texto)?;
-            saida.sync_all()?;
-        }
-        std::fs::rename(&novo, &self.arquivo)?;
-        // no Android e no Linux a troca de nome so' esta' no disco depois que a pasta for sincronizada
-        #[cfg(unix)]
-        std::fs::File::open(pasta_de(&self.arquivo))?.sync_all()?;
-        Ok(())
+        gravar_em(arquivo, &self.arquivo, &self.ao_lado(".novo"))
     }
+}
+
+/// Grava o arquivo da guarda em `novo` e troca pelo `destino` de uma vez.
+fn gravar_em(arquivo: &Arquivo, destino: &Path, novo: &Path) -> Result<(), Erro> {
+    let texto = serde_json::to_vec_pretty(arquivo).map_err(|_| Erro::GuardaIlegivel)?;
+    gravar_inteiro(&texto, destino, novo)
+}
+
+/// Grava os bytes em `novo`, sincroniza e troca pelo `destino` de uma vez: uma queda no meio deixa o `destino`
+/// como estava.
+pub(crate) fn gravar_inteiro(bytes: &[u8], destino: &Path, novo: &Path) -> Result<(), Erro> {
+    {
+        let mut saida = std::fs::File::create(novo)?;
+        saida.write_all(bytes)?;
+        saida.sync_all()?;
+    }
+    trocar_nome(novo, destino)
+}
+
+/// Troca o nome de `de` para `para` (o que havia em `para` sai) e, onde a troca so' fica no disco com a pasta
+/// sincronizada, sincroniza a pasta.
+pub(crate) fn trocar_nome(de: &Path, para: &Path) -> Result<(), Erro> {
+    std::fs::rename(de, para)?;
+    // no Android e no Linux a troca de nome so' esta' no disco depois que a pasta for sincronizada
+    #[cfg(unix)]
+    std::fs::File::open(pasta_de(para))?.sync_all()?;
+    Ok(())
 }
 
 /// A pasta do arquivo; a atual (`.`) quando o caminho e' so' o nome, que o `parent` devolve vazio.
@@ -500,6 +614,22 @@ pub fn espera_s(erros: u32, ultimo_erro_ms: i64, agora_ms: i64) -> u32 {
     let passado_ms = u64::try_from(agora_ms.saturating_sub(ultimo_erro_ms)).unwrap_or(0);
     let falta_ms = (total_s * 1000).saturating_sub(passado_ms);
     u32::try_from(falta_ms.div_ceil(1000)).unwrap_or(ESPERA_MAXIMA_S)
+}
+
+/// Confere se a senha do backup pode ser usada: de [`SENHA_DO_BACKUP_MINIMA`] a [`SENHA_MAXIMA`] caracteres, sem
+/// caractere de controle.
+///
+/// # Errors
+/// [`Erro::SegredoFraco`] se a senha for recusada.
+pub fn conferir_senha_do_backup(senha: &str) -> Result<(), Erro> {
+    let tamanho = senha.chars().count();
+    if (SENHA_DO_BACKUP_MINIMA..=SENHA_MAXIMA).contains(&tamanho)
+        && !senha.chars().any(char::is_control)
+    {
+        Ok(())
+    } else {
+        Err(Erro::SegredoFraco)
+    }
 }
 
 /// Confere se o segredo pode ser usado.
@@ -595,7 +725,7 @@ fn sortear_frase() -> Result<(Frase, Zeroizing<[u8; 32]>), Erro> {
 
 /// Os 32 bytes que a frase digitada escreve; `None` se nao forem [`PALAVRAS`] palavras da lista com a soma de
 /// verificacao certa.
-fn semente_da_frase(frase: &str) -> Option<Zeroizing<[u8; 32]>> {
+pub(crate) fn semente_da_frase(frase: &str) -> Option<Zeroizing<[u8; 32]>> {
     let dobrada = Zeroizing::new(dobrar(frase));
     let limpa = Zeroizing::new(dobrada.split_whitespace().collect::<Vec<_>>().join(" "));
     let palavras = Mnemonic::parse_in_normalized(Language::Portuguese, &limpa).ok()?;
@@ -626,7 +756,11 @@ fn derivar(segredo: &[u8], sal: &[u8], custo: Custo) -> Result<Zeroizing<[u8; 32
 }
 
 /// A chave do banco tirada do embrulho; `None` se o segredo nao abre.
-fn desembrulhar(embrulho: &Embrulho, segredo: &[u8], lugar: Lugar) -> Result<Option<Chave>, Erro> {
+pub(crate) fn desembrulhar(
+    embrulho: &Embrulho,
+    segredo: &[u8],
+    lugar: Lugar,
+) -> Result<Option<Chave>, Erro> {
     let sal: [u8; TAMANHO_DO_SAL] = de_hex(&embrulho.sal).ok_or(Erro::GuardaIlegivel)?;
     let nonce: [u8; TAMANHO_DO_NONCE] = de_hex(&embrulho.nonce).ok_or(Erro::GuardaIlegivel)?;
     let cifrada: [u8; TAMANHO_DO_EMBRULHO] = de_hex(&embrulho.chave).ok_or(Erro::GuardaIlegivel)?;
@@ -653,7 +787,7 @@ fn desembrulhar(embrulho: &Embrulho, segredo: &[u8], lugar: Lugar) -> Result<Opt
     Ok(Some(Chave::de_bytes(bytes)))
 }
 
-fn em_hex(bytes: &[u8]) -> String {
+pub(crate) fn em_hex(bytes: &[u8]) -> String {
     const DIGITOS: &[u8; 16] = b"0123456789abcdef";
     let mut texto = String::with_capacity(bytes.len() * 2);
     for b in bytes {
@@ -664,7 +798,7 @@ fn em_hex(bytes: &[u8]) -> String {
 }
 
 /// Os `N` bytes escritos em hexadecimal minusculo; `None` se o texto tiver outro tamanho ou outro caractere.
-fn de_hex<const N: usize>(texto: &str) -> Option<[u8; N]> {
+pub(crate) fn de_hex<const N: usize>(texto: &str) -> Option<[u8; N]> {
     let digito = |b: u8| match b {
         b'0'..=b'9' => Some(b - b'0'),
         b'a'..=b'f' => Some(b - b'a' + 10),

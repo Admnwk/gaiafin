@@ -8,6 +8,7 @@
 // ignore_for_file: unused_import, unused_element, unnecessary_import, duplicate_ignore, invalid_use_of_internal_member, annotate_overrides, non_constant_identifier_names, curly_braces_in_flow_control_structures, prefer_const_literals_to_create_immutables, unused_field
 
 import 'api.dart';
+import 'api/copia.dart';
 import 'api/importacao.dart';
 
 import 'dart:async';
@@ -28,6 +29,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   String dco_decode_String(dynamic raw);
+
+  @protected
+  AberturaDoBackup dco_decode_abertura_do_backup(dynamic raw);
 
   @protected
   AjusteDaPrevista dco_decode_ajuste_da_prevista(dynamic raw);
@@ -343,6 +347,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ResumoDaImportacao dco_decode_resumo_da_importacao(dynamic raw);
 
   @protected
+  ResumoDoBackup dco_decode_resumo_do_backup(dynamic raw);
+
+  @protected
   SaldoDaConta dco_decode_saldo_da_conta(dynamic raw);
 
   @protected
@@ -401,6 +408,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   String sse_decode_String(SseDeserializer deserializer);
+
+  @protected
+  AberturaDoBackup sse_decode_abertura_do_backup(SseDeserializer deserializer);
 
   @protected
   AjusteDaPrevista sse_decode_ajuste_da_prevista(SseDeserializer deserializer);
@@ -772,6 +782,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  ResumoDoBackup sse_decode_resumo_do_backup(SseDeserializer deserializer);
+
+  @protected
   SaldoDaConta sse_decode_saldo_da_conta(SseDeserializer deserializer);
 
   @protected
@@ -834,6 +847,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_String(String self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_abertura_do_backup(
+    AberturaDoBackup self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_ajuste_da_prevista(
@@ -1300,6 +1319,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_resumo_da_importacao(
     ResumoDaImportacao self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_resumo_do_backup(
+    ResumoDoBackup self,
     SseSerializer serializer,
   );
 

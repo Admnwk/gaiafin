@@ -43,6 +43,11 @@ impl Chave {
         Self(Zeroizing::new(bytes))
     }
 
+    /// Outra posse da mesma chave.
+    pub(crate) fn duplicar(&self) -> Self {
+        Self(self.0.clone())
+    }
+
     /// Os 32 bytes da chave, para a guarda embrulhar.
     pub(crate) fn bytes(&self) -> &[u8; 32] {
         &self.0
@@ -56,7 +61,7 @@ impl Chave {
     }
 
     /// A chave no formato que o banco le como chave pronta (sem derivacao): `x'..64 digitos..'`.
-    fn para_o_banco(&self) -> Zeroizing<String> {
+    pub(crate) fn para_o_banco(&self) -> Zeroizing<String> {
         const DIGITOS: &[u8; 16] = b"0123456789abcdef";
         let mut texto = Zeroizing::new(String::with_capacity(67));
         texto.push_str("x'");
@@ -128,7 +133,7 @@ fn ligar_wal(con: &Connection) -> Result<(), Erro> {
 /// meio tempo encontra a cifra por preparar e a chave e' recusada com um erro sem motivo (`SQLITE_ERROR`). Acontece
 /// com varias aberturas no primeiro instante do programa (no aplicativo, biometria e PIN juntos; nos testes, a todo
 /// momento com muitas linhas). A primeira conexao em memoria faz a preparacao inteira, e quem chega espera nela.
-fn preparar_a_cifra() {
+pub(crate) fn preparar_a_cifra() {
     static PREPARO: std::sync::Once = std::sync::Once::new();
     PREPARO.call_once(|| {
         // CALADO-OK: se a preparacao falhar, a abertura logo depois falha com o passo no erro (`abrir/chave`)

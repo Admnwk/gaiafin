@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use zeroize::Zeroize;
 
+pub mod copia;
 pub mod importacao;
 
 /// O arquivo do banco de quem usa, dentro da pasta do aplicativo.
@@ -61,6 +62,17 @@ struct Sessao {
     chave: Option<Chave>,
     /// Os arquivos a apagar quando a sessao fecha (os do banco de demonstracao).
     descartar: Vec<PathBuf>,
+}
+
+impl Sessao {
+    /// A sessao do banco de quem usa, aberto com a chave.
+    fn do_banco(banco: Banco, chave: Chave) -> Self {
+        Self {
+            banco,
+            chave: Some(chave),
+            descartar: Vec::new(),
+        }
+    }
 }
 
 static SESSAO: Mutex<Option<Sessao>> = Mutex::new(None);
@@ -119,11 +131,10 @@ fn guarda_da(pasta: &str) -> Guarda {
 
 fn abrir_sessao(pasta: &str, chave: Chave) -> Result<(), Falha> {
     trocar_sessao(|| {
-        Ok(Sessao {
-            banco: Banco::abrir(&Path::new(pasta).join(BANCO), &chave)?,
-            chave: Some(chave),
-            descartar: Vec::new(),
-        })
+        Ok(Sessao::do_banco(
+            Banco::abrir(&Path::new(pasta).join(BANCO), &chave)?,
+            chave,
+        ))
     })
 }
 
@@ -180,7 +191,10 @@ pub struct SituacaoDaGuarda {
 /// # Errors
 /// A [`Falha`] com o codigo do erro do nucleo.
 pub fn situacao_da_guarda(pasta: String) -> Result<Option<SituacaoDaGuarda>, Falha> {
-    let situacao = guarda_da(&pasta).situacao(agora_ms())?;
+    let guarda = guarda_da(&pasta);
+    // a restauracao de um backup que ficou no meio termina (ou se desfaz) antes de qualquer abertura
+    fin_core::copia::terminar_restauracao(&guarda)?;
+    let situacao = guarda.situacao(agora_ms())?;
     Ok(situacao.map(|s| SituacaoDaGuarda {
         tipo: s.tipo.into(),
         erros: s.erros,
