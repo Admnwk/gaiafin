@@ -133,8 +133,7 @@ class _EstadoDaCaixa extends State<TelaCaixa> with UmaDeCadaVez {
   }
 
   /// O nome da conta para a tela.
-  String _nomeDa(String conta) =>
-      _sessao.conta(conta)?.dados.nome ?? 'Conta excluída';
+  String _nomeDa(String? conta) => _nomeNa(_sessao, conta);
 
   Future<void> _casarTransferencia(ItemDaCaixa item) async {
     var feita = item.transferencias.first;
@@ -142,7 +141,7 @@ class _EstadoDaCaixa extends State<TelaCaixa> with UmaDeCadaVez {
       final hoje = _sessao.dia;
       final i = await escolherOpcao(context, 'Qual transferência?', [
         for (final t in item.transferencias)
-          '${_nomeDa(t.conta)} → ${_nomeDa(t.destino ?? '')} · '
+          '${_nomeDa(t.conta)} → ${_nomeDa(t.destino)} · '
               '${diaCurto(t.data, hoje)} · ${dinheiro(t.valor)}',
       ]);
       if (i == null || !mounted) return;
@@ -311,6 +310,12 @@ class _EstadoDaCaixa extends State<TelaCaixa> with UmaDeCadaVez {
   }
 }
 
+/// O nome da conta para a tela; a que nao esta' mais na sessao aparece como excluida.
+String _nomeNa(Sessao sessao, String? conta) {
+  final achada = conta == null ? null : sessao.conta(conta);
+  return achada?.dados.nome ?? 'Conta excluída';
+}
+
 /// A linha pede decisao: parece ja' lancada ou parece transferencia.
 bool _temDuvida(ItemDaCaixa item) =>
     item.candidatos.isNotEmpty ||
@@ -361,8 +366,7 @@ class _LinhaDaCaixa extends StatelessWidget {
   final VoidCallback aoParear;
   final VoidCallback aoAjustar;
 
-  String _nomeDa(String? conta) =>
-      sessao.conta(conta ?? '')?.dados.nome ?? 'Conta excluída';
+  String _nomeDa(String? conta) => _nomeNa(sessao, conta);
 
   /// Uma pergunta da linha com o botao que resolve; a ultima leva tambem o Novo (lancar como veio).
   Widget _pergunta(
