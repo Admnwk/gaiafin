@@ -283,6 +283,7 @@ class Sessao extends ChangeNotifier {
     _plano = null;
     _metas = const [];
     _falhaNoPlano = null;
+    _temLancamento = false;
     _dia = null;
     _demonstracao = false;
     _fase = Fase.carregando;
@@ -423,7 +424,9 @@ class Sessao extends ChangeNotifier {
         const FiltroDeMovimentos(limite: 1),
       )).isNotEmpty;
     } on Object catch (erro, pilha) {
-      // CALADO-OK: o cartao do backup fica como estava; o saldo e as listas abrem
+      // CALADO-OK: na duvida conta como "ha lancamento" (o aviso do backup sobra, nunca falta); o saldo e as listas
+      // abrem
+      temLancamento = true;
       if (erro is! Falha) _relatar(erro, pilha, 'ao ver se ha lancamento');
     }
     final totais = await nucleo.totais(
@@ -652,16 +655,24 @@ class Sessao extends ChangeNotifier {
       () => nucleo.restaurarPorCima(bytes, abertura, texto, segredo),
     );
     // o banco ja' e' o do backup: o que vem depois nao pode impedir as listas dele de abrir, nem fazer a tela dizer
-    // que a restauracao falhou
+    // que a restauracao falhou. A biometria vem primeiro e sozinha: a chave velha no cofre nao pode sobrar porque
+    // uma preferencia nao gravou.
     try {
+      await _refazerBiometria();
+    } on Object catch (erro, pilha) {
+      // CALADO-OK: a biometria aparece desligada nos Ajustes; o PIN ou a senha abrem
+      _relatar(erro, pilha, 'ao refazer a biometria depois de restaurar');
+    }
+    try {
+      // as duas mudam na memoria antes de gravar (`Preferencias._mudar`): o automatico desta sessao ja' ve o
+      // "ultimo backup" esquecido mesmo se o disco recusar
       await preferencias.esquecerUltimoBackup();
       await preferencias.marcarFrase(
         conferida: abertura == AberturaDoBackup.frase,
       );
-      await _refazerBiometria();
     } on Object catch (erro, pilha) {
-      // CALADO-OK: os dados ja' sao os do backup; o que faltou aparece nos Ajustes (biometria, frase)
-      _relatar(erro, pilha, 'depois de restaurar');
+      // CALADO-OK: os dados ja' sao os do backup; a preferencia que nao gravou volta ao padrao na proxima abertura
+      _relatar(erro, pilha, 'ao gravar as preferencias depois de restaurar');
     } finally {
       await _abrirListas(demonstracao: false);
     }

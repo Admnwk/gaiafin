@@ -437,4 +437,36 @@ void main() {
       expect(banca.preferencias.falhaDoBackup, isNull);
     });
   });
+
+  group('achados da revisao b1582a9', () {
+    test('a leitura de "ha lancamento" que falha logo ao abrir nao esconde o aviso', () async {
+      final banca = await _aberta();
+      await _lancar(banca);
+      await banca.sessao.bloquear();
+      banca.nucleo.excecaoNosMovimentos = const Falha(
+        codigo: 'banco.falha',
+        esperaS: 0,
+      );
+      await banca.sessao.abrir(pin);
+      banca.agora = banca.agora.add(const Duration(days: 7));
+      expect(banca.sessao.backupPedeAtencao, isTrue);
+    });
+
+    test('preferencia que nao grava depois de restaurar nao deixa a chave velha no cofre', () async {
+      final banca = await _aberta(biometria: true);
+      await banca.sessao.ligarBiometria();
+      expect(banca.cofre.chave!.first, 7);
+      final bytes = banca.nucleo.backupDeOutroAparelho();
+      banca.armazem.excecaoAoGravar = StateError('disco recusou');
+      await banca.sessao.restaurarPorCima(
+        bytes,
+        AberturaDoBackup.frase,
+        fraseDeMentira,
+        pin,
+      );
+      expect(banca.nucleo.chaveDoBanco, 9);
+      expect(banca.cofre.chave?.first, isNot(7));
+      expect(banca.sessao.fase, Fase.aberta);
+    });
+  });
 }

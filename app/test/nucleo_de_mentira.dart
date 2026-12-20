@@ -1578,8 +1578,16 @@ class ArmazemDeMentira implements ArmazemDePreferencias {
   @override
   Future<Map<String, Object?>> ler() async => Map.of(valores);
 
+  /// Lancado (uma vez) pela proxima gravacao: o disco que recusou.
+  Object? excecaoAoGravar;
+
   @override
   Future<void> gravar(Map<String, Object?> valores) async {
+    final excecao = excecaoAoGravar;
+    if (excecao != null) {
+      excecaoAoGravar = null;
+      throw excecao;
+    }
     final copia = Map.of(valores);
     final n = _gravadas++;
     if (n < atrasos.length) await Future<void>.delayed(atrasos[n]);
