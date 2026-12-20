@@ -338,8 +338,9 @@ class Sessao extends ChangeNotifier {
         await fazerBackup();
       } on Object catch (erro, pilha) {
         // CALADO-OK: a falha fica em preferencias.falhaDoBackup, e o Inicio e os Ajustes mostram o motivo
-        if (erro is! Falha)
+        if (erro is! Falha) {
           _relatar(erro, pilha, 'ao gravar o backup da frase nova');
+        }
       }
     }
     return frase;
