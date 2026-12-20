@@ -427,8 +427,8 @@ class Sessao extends ChangeNotifier {
       )).isNotEmpty;
       viuLancamento = temLancamento;
     } on Object catch (erro, pilha) {
-      // CALADO-OK: na duvida conta como "ha lancamento" (o aviso do backup sobra, nunca falta); o saldo e as listas
-      // abrem
+      // CALADO-OK: o saldo e as listas abrem; o aviso do backup segue a data ja' anotada (sem anotar data nova sem
+      // ter visto lancamento). A mesma leitura falhando aparece na lista do Inicio, que mostra o erro.
       temLancamento = true;
       if (erro is! Falha) _relatar(erro, pilha, 'ao ver se ha lancamento');
     }
