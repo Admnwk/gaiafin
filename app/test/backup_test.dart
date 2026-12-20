@@ -6,6 +6,7 @@
 library;
 
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -493,8 +494,11 @@ void main() {
       final bytes = banca.nucleo.backupDeOutroAparelho(
         senha: 'uma senha longa do backup',
       );
-      // depois de restaurar: as duas de desligar a biometria e a de esquecer o ultimo backup
-      banca.armazem.recusasAoGravar = 3;
+      // a frase por conferir grava antes de restaurar; depois, as duas de desligar a biometria e a de esquecer o
+      // ultimo backup sao recusadas
+      banca.armazem
+        ..aceitasAntesDeRecusar = 1
+        ..recusasAoGravar = 3;
       await banca.sessao.restaurarPorCima(
         bytes,
         AberturaDoBackup.senha,
@@ -505,5 +509,200 @@ void main() {
       expect(banca.preferencias.fraseConferida, isFalse);
       expect(banca.sessao.fase, Fase.aberta);
     });
+  });
+
+  group('achados da revisao 2a8fc02', () {
+    test('backup gravado e conferido com a preferencia recusada: e\' backup feito e os velhos saem', () async {
+      final banca = await _aberta();
+      await _comPasta(banca);
+      for (var i = 0; i < backupsGuardados; i++) {
+        banca.agora = banca.agora.add(const Duration(days: 1));
+        await banca.sessao.fazerBackup();
+      }
+      banca.agora = banca.agora.add(const Duration(days: 1));
+      banca.armazem.excecaoAoGravar = const FileSystemException('disco');
+      await banca.sessao.fazerBackup();
+      expect(banca.preferencias.falhaDoBackup, isNull);
+      expect(_nomes(banca), hasLength(backupsGuardados));
+    });
+
+    test('backup que falha com a preferencia recusada: o codigo do backup chega a quem pediu', () async {
+      final banca = await _aberta();
+      await _comPasta(banca);
+      banca.destino.falhaAoGravar = 'arquivo.sem_espaco';
+      banca.armazem.excecaoAoGravar = const FileSystemException('disco');
+      expect(await _codigo(banca.sessao.fazerBackup), 'arquivo.sem_espaco');
+    });
+
+    test('gosto recusado e\' regravado ao sair da tela', () async {
+      final banca = await _aberta();
+      banca.armazem.excecaoAoGravar = const FileSystemException('disco');
+      await banca.preferencias.ocultar(true);
+      expect(banca.armazem.valores['ocultar_valores'], isNot(isTrue));
+      await banca.sessao.backupAutomatico();
+      expect(banca.armazem.valores['ocultar_valores'], isTrue);
+    });
+  });
+
+  group('achados da revisao 6884678', () {
+    test(
+      'frase nova com o disco recusando: nada troca, a velha segue conferida',
+      () async {
+        final banca = await _aberta();
+        await banca.preferencias.marcarFrase(conferida: true);
+        final antes = banca.nucleo.frase;
+        banca.armazem.excecaoAoGravar = const FileSystemException('disco');
+        await expectLater(
+          banca.sessao.novaFrase(pin),
+          throwsA(isA<FileSystemException>()),
+        );
+        expect(banca.nucleo.frase, antes);
+        expect(banca.preferencias.fraseConferida, isTrue);
+        expect(banca.armazem.valores['frase_conferida'], isTrue);
+      },
+    );
+
+    test('frase nova com o PIN errado: a velha segue conferida', () async {
+      final banca = await _aberta();
+      await banca.preferencias.marcarFrase(conferida: true);
+      await expectLater(banca.sessao.novaFrase('999999'), throwsA(anything));
+      expect(banca.preferencias.fraseConferida, isTrue);
+      expect(banca.armazem.valores['frase_conferida'], isTrue);
+    });
+
+    test(
+      'restaurar na primeira vez com o disco recusando: abre o banco do backup',
+      () async {
+        final banca = Banca();
+        await banca.sessao.iniciar();
+        final bytes = banca.nucleo.backupDeOutroAparelho(chave: 9);
+        banca.armazem.recusasAoGravar = 5;
+        await banca.sessao.restaurarNaPrimeiraVez(
+          bytes,
+          AberturaDoBackup.frase,
+          fraseDeMentira,
+          pin,
+          TipoDeSegredo.pin,
+        );
+        expect(banca.sessao.fase, Fase.aberta);
+        expect(banca.nucleo.chaveDoBanco, 9);
+        expect(banca.preferencias.fraseConferida, isTrue);
+      },
+    );
+
+    test('restaurar pela senha com o disco recusando: nada troca', () async {
+      final banca = await _aberta();
+      await banca.preferencias.marcarFrase(conferida: true);
+      final chave = banca.nucleo.chaveDoBanco;
+      final bytes = banca.nucleo.backupDeOutroAparelho(
+        senha: 'uma senha longa do backup',
+      );
+      banca.armazem.excecaoAoGravar = const FileSystemException('disco');
+      await expectLater(
+        banca.sessao.restaurarPorCima(
+          bytes,
+          AberturaDoBackup.senha,
+          'uma senha longa do backup',
+          pin,
+        ),
+        throwsA(isA<FileSystemException>()),
+      );
+      expect(banca.nucleo.chaveDoBanco, chave);
+      expect(banca.preferencias.fraseConferida, isTrue);
+    });
+
+    test(
+      'biometria que nao grava com o cofre que nao apaga: desligada na memoria',
+      () async {
+        final banca = await _aberta(biometria: true);
+        banca.armazem.excecaoAoGravar = const FileSystemException('disco');
+        banca.cofre.excecaoAoApagar = StateError('cofre');
+        await expectLater(
+          banca.sessao.ligarBiometria(),
+          throwsA(isA<FileSystemException>()),
+        );
+        expect(banca.preferencias.biometria, isFalse);
+        expect(await banca.sessao.podeAbrirComBiometria(), isFalse);
+      },
+    );
+  });
+
+  group('achados da revisao 7405647', () {
+    test(
+      'pasta nova que o disco recusa: a escolha falha e a pasta de antes segue',
+      () async {
+        final banca = await _aberta();
+        await _comPasta(banca);
+        final ultimo = banca.preferencias.ultimoBackupMs;
+        banca.destino.proximaPasta = 'pasta-nova';
+        banca.armazem.excecaoAoGravar = const FileSystemException('disco');
+        await expectLater(
+          banca.sessao.escolherPastaDoBackup(),
+          throwsA(isA<FileSystemException>()),
+        );
+        expect(banca.preferencias.pastaDoBackup, _pasta);
+        expect(banca.preferencias.ultimoBackupMs, ultimo);
+        await banca.sessao.backupAutomatico();
+        expect(banca.armazem.valores['pasta_do_backup'], _pasta);
+      },
+    );
+
+    test('desligar o automatico que o disco recusa: segue ligado', () async {
+      final banca = await _aberta();
+      await _comPasta(banca);
+      banca.armazem.excecaoAoGravar = const FileSystemException('disco');
+      await expectLater(
+        banca.sessao.esquecerPastaDoBackup(),
+        throwsA(isA<FileSystemException>()),
+      );
+      expect(banca.preferencias.pastaDoBackup, _pasta);
+    });
+  });
+
+  group('achados da revisao c3ecdf1', () {
+    test('restaurar pela senha que falha depois da troca: a frase do backup fica por conferir', () async {
+      final banca = await _aberta();
+      await banca.preferencias.marcarFrase(conferida: true);
+      final bytes = banca.nucleo.backupDeOutroAparelho(
+        senha: 'uma senha longa do backup',
+      );
+      banca.nucleo.excecaoDepoisDaTroca = const Falha(
+        codigo: 'arquivo.falha',
+        esperaS: 0,
+      );
+      await expectLater(
+        banca.sessao.restaurarPorCima(
+          bytes,
+          AberturaDoBackup.senha,
+          'uma senha longa do backup',
+          pin,
+        ),
+        throwsA(isA<Falha>()),
+      );
+      expect(banca.preferencias.fraseConferida, isFalse);
+    });
+
+    test(
+      'restaurar pela senha errada do backup: a frase segue conferida',
+      () async {
+        final banca = await _aberta();
+        await banca.preferencias.marcarFrase(conferida: true);
+        final bytes = banca.nucleo.backupDeOutroAparelho(
+          senha: 'uma senha longa do backup',
+        );
+        expect(
+          await _codigo(
+            () => banca.sessao.restaurarPorCima(
+              bytes,
+              AberturaDoBackup.senha,
+              'outra senha longa qualquer',
+              pin,
+            ),
+          ),
+          'backup.senha_errada',
+        );
+        expect(banca.preferencias.fraseConferida, isTrue);
+      },
+    );
   });
 }

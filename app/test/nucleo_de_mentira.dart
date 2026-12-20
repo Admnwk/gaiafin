@@ -1393,7 +1393,15 @@ class NucleoDeMentira with _Importacao implements Nucleo {
     final copia = _lerBackup(bytes);
     _abrirCopia(copia, abertura, texto);
     _trocarPelo(copia);
+    final depois = excecaoDepoisDaTroca;
+    if (depois != null) {
+      excecaoDepoisDaTroca = null;
+      throw depois;
+    }
   }
+
+  /// Lancado (uma vez) pela proxima restauracao por cima DEPOIS de trocar o banco (a pasta que nao sincronizou).
+  Object? excecaoDepoisDaTroca;
 
   /// Lancado (uma vez) pela proxima pergunta se ha' senha do backup.
   Object? excecaoNaSenhaDoBackup;
@@ -1584,8 +1592,16 @@ class ArmazemDeMentira implements ArmazemDePreferencias {
   /// Quantas das proximas gravacoes o disco recusa (todas com o mesmo erro).
   int recusasAoGravar = 0;
 
+  /// Quantas gravacoes passam antes de as recusas (e a excecao) valerem.
+  int aceitasAntesDeRecusar = 0;
+
   @override
   Future<void> gravar(Map<String, Object?> valores) async {
+    if (aceitasAntesDeRecusar > 0) {
+      aceitasAntesDeRecusar--;
+      this.valores = Map.of(valores);
+      return;
+    }
     final excecao = excecaoAoGravar;
     if (excecao != null) {
       excecaoAoGravar = null;

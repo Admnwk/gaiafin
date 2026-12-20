@@ -33,7 +33,8 @@ class ArquivoDePreferencias implements ArmazemDePreferencias {
 
   /// Grava num temporario e troca de nome: o arquivo nunca fica pela metade (pela metade, ele voltava aos padroes,
   /// com a biometria desligada e a chave ainda no cofre). O rename substitui o que existe
-  /// (`dart-sdk/lib/io/file.dart:281`).
+  /// (`dart-sdk/lib/io/file.dart:281`). O disco que recusa volta a quem pediu: a biometria precisa saber que a
+  /// preferencia nao ficou, senao a chave ficava no cofre com a biometria desligada na proxima abertura.
   @override
   Future<void> gravar(Map<String, Object?> valores) async {
     final temporario = File('$caminho.tmp');
@@ -41,7 +42,13 @@ class ArquivoDePreferencias implements ArmazemDePreferencias {
       await temporario.writeAsString(jsonEncode(valores), flush: true);
       await temporario.rename(caminho);
     } on IOException {
-      // preferencia que nao gravou volta ao padrao na proxima abertura; nao e' motivo para parar o aplicativo
+      try {
+        await temporario.delete();
+      } on IOException {
+        // CALADO-OK: a sobra .tmp nao e' lida por ninguem e a proxima gravacao escreve por cima; a falha que
+        // importa e' a de cima, relancada aqui
+      }
+      rethrow;
     }
   }
 }
@@ -126,7 +133,46 @@ class Preferencias extends ChangeNotifier {
 
   static int? _inteiro(Object? valor) => valor is int ? valor : null;
 
+  /// Quantas mudancas ja' entraram na memoria (a volta de uma gravacao recusada so' vale se nenhuma veio depois).
+  int _mudancas = 0;
+
+  /// Muda e grava; a falha do disco volta a quem pediu e a memoria volta ao de antes ([voltar] so' desfaz o campo
+  /// que ainda tem o valor que esta mudanca pos). Se outra mudanca entrou depois, a gravacao dela levou o mapa com
+  /// esta mudanca: o mapa desfeito e' gravado de novo, para o disco nao ficar com o que a tela disse ter falhado.
+  Future<void> _mudarOuVoltar(
+    VoidCallback mudanca,
+    void Function({required bool outraDepois}) voltar,
+  ) async {
+    final gravacao = _mudar(mudanca);
+    final esta = _mudancas;
+    try {
+      await gravacao;
+    } on Object {
+      final outraDepois = _mudancas != esta;
+      voltar(outraDepois: outraDepois);
+      notifyListeners();
+      if (outraDepois) {
+        try {
+          await _mudar(() {});
+        } on Object catch (erro, pilha) {
+          // CALADO-OK: a falha de cima e' a que sobe (a tela a mostra); o disco segue atras e o
+          // `regravarSeFaltou` ao sair da tela grava o mapa desfeito
+          FlutterError.reportError(
+            FlutterErrorDetails(
+              exception: erro,
+              stack: pilha,
+              library: 'gaiafin',
+              context: ErrorDescription('ao regravar a preferencia desfeita'),
+            ),
+          );
+        }
+      }
+      rethrow;
+    }
+  }
+
   Future<void> _mudar(VoidCallback mudanca) {
+    _mudancas++;
     mudanca();
     notifyListeners();
     final valores = {
@@ -143,33 +189,120 @@ class Preferencias extends ChangeNotifier {
       'sem_backup_desde_ms': _semBackupDesdeMs,
     };
     final feita = _gravacao.then((_) => _armazem.gravar(valores));
-    _gravacao = feita.then<void>((_) {}, onError: (Object _) {});
+    // a gravacao leva o mapa inteiro: a ultima que deu certo deixa o disco igual a' memoria
+    _gravacao = feita.then<void>(
+      (_) => _faltouGravar = false,
+      onError: (Object _) => _faltouGravar = true,
+    );
     return feita;
   }
 
-  Future<void> escolherModo(ThemeMode modo) => _mudar(() => _modo = modo);
+  /// A ultima gravacao foi recusada: o disco esta' atras da memoria.
+  bool _faltouGravar = false;
 
-  Future<void> ocultar(bool ocultar) => _mudar(() => _ocultarValores = ocultar);
+  /// Grava de novo o mapa inteiro se a ultima gravacao foi recusada (a frase nova por conferir, por exemplo, nao
+  /// pode voltar como conferida na proxima abertura). Nao lanca: a falha vai ao registro de erros.
+  Future<void> regravarSeFaltou() async {
+    await _gravacao;
+    if (_faltouGravar) await _mudarGosto(() {}, 'que tinha ficado para tras');
+  }
 
+  /// Gosto tocado na tela (tema, valores a' mostra, sugestao dispensada): vale na hora, mesmo que o disco recuse.
+  /// A tela chama sem esperar; a falha vai ao registro de erros e nao derruba quem tocou.
+  Future<void> _mudarGosto(VoidCallback mudanca, String oQue) async {
+    try {
+      await _mudar(mudanca);
+    } on Object catch (erro, pilha) {
+      // CALADO-OK: a escolha vale na tela ate' fechar; a proxima gravacao (ou o `regravarSeFaltou` ao sair da
+      // tela) leva o mapa inteiro; se nenhuma der certo, a proxima abertura volta a' gravada
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: erro,
+          stack: pilha,
+          library: 'gaiafin',
+          context: ErrorDescription('ao gravar a preferencia $oQue'),
+        ),
+      );
+    }
+  }
+
+  Future<void> escolherModo(ThemeMode modo) =>
+      _mudarGosto(() => _modo = modo, 'do tema');
+
+  Future<void> ocultar(bool ocultar) =>
+      _mudarGosto(() => _ocultarValores = ocultar, 'dos valores a mostra');
+
+  /// A falha ao gravar volta a quem pediu: a `Sessao` desfaz o cofre.
   Future<void> usarBiometria(bool usar) => _mudar(() => _biometria = usar);
 
-  Future<void> dispensar(String sugestao) =>
-      _mudar(() => _dispensadas = {..._dispensadas, sugestao});
+  Future<void> dispensar(String sugestao) => _mudarGosto(
+    () => _dispensadas = {..._dispensadas, sugestao},
+    'da sugestao dispensada',
+  );
 
-  Future<void> marcarFrase({required bool conferida}) =>
-      _mudar(() => _fraseConferida = conferida);
+  /// Conferida: nao lanca (a tela de conferir chama sem esperar; o pior e' pedir para conferir de novo).
+  /// Por conferir: a falha do disco volta a quem pediu, que marca ANTES de trocar a frase: recusado, a frase velha
+  /// segue valendo e o disco nunca guarda "conferida" para uma frase que ninguem conferiu.
+  Future<void> marcarFrase({required bool conferida}) {
+    _marcasDaFrase++;
+    return conferida
+        ? _mudarGosto(() => _fraseConferida = true, 'da frase conferida')
+        : _porConferir();
+  }
+
+  /// Quantas vezes a frase foi marcada: a volta de um "por conferir" recusado so' vale se nenhuma marca veio depois
+  /// (outra troca de frase em voo deixa a dela valendo).
+  int _marcasDaFrase = 0;
+
+  Future<void> _porConferir() {
+    final antes = _fraseConferida;
+    final esta = _marcasDaFrase;
+    // a frase nao trocou: a memoria volta a' que o disco guarda
+    return _mudarOuVoltar(() => _fraseConferida = false, ({
+      required outraDepois,
+    }) {
+      if (_marcasDaFrase == esta) _fraseConferida = antes;
+    });
+  }
 
   /// Troca a pasta do backup automatico (`null` desliga). A falha antiga era da pasta antiga: sai. Numa pasta nova,
   /// o ultimo backup (que ficou na outra) deixa de contar: o automatico grava nela sem esperar as 20 h.
-  Future<void> usarPastaDoBackup(String? pasta) => _mudar(() {
-    if (pasta != null && pasta != _pastaDoBackup) {
-      _ultimoBackupMs = null;
-      _marcaDoUltimoBackup = null;
-    }
-    _pastaDoBackup = pasta;
-    _falhaDoBackup = null;
-    _falhaDoBackupMs = null;
-  });
+  /// O disco que recusa volta a quem pediu e a memoria volta a' pasta de antes ([_mudarOuVoltar]): a tela diz que a
+  /// escolha falhou, e nada grava depois a escolha que falhou.
+  Future<void> usarPastaDoBackup(String? pasta) {
+    final antes = (
+      _pastaDoBackup,
+      _ultimoBackupMs,
+      _marcaDoUltimoBackup,
+      _falhaDoBackup,
+      _falhaDoBackupMs,
+    );
+    var esqueceuOUltimo = false;
+    return _mudarOuVoltar(
+      () {
+        if (pasta != null && pasta != _pastaDoBackup) {
+          esqueceuOUltimo = true;
+          _ultimoBackupMs = null;
+          _marcaDoUltimoBackup = null;
+        }
+        _pastaDoBackup = pasta;
+        _falhaDoBackup = null;
+        _falhaDoBackupMs = null;
+      },
+      ({required outraDepois}) {
+        // a pasta, so' se ainda e' a que esta mudanca pos; o ultimo backup e a falha, so' sem outra mudanca depois
+        // (um backup anotado depois tambem os deixa nulos, e a falha antiga nao pode voltar por cima dele)
+        if (_pastaDoBackup == pasta) _pastaDoBackup = antes.$1;
+        if (outraDepois) return;
+        if (esqueceuOUltimo) {
+          _ultimoBackupMs = antes.$2;
+          _marcaDoUltimoBackup = antes.$3;
+        }
+        _falhaDoBackup = antes.$4;
+        _falhaDoBackupMs = antes.$5;
+      },
+    );
+  }
 
   /// Um backup foi gravado e conferido.
   Future<void> backupFeito({required int ms, required int marca}) => _mudar(() {

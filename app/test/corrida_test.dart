@@ -248,6 +248,124 @@ void main() {
       expect(await arquivo.ler(), {'ocultar_valores': false, 'modo': 'dark'});
       expect(File('$caminho.tmp').existsSync(), isFalse);
     });
+
+    test(
+      "preferencias no arquivo: o disco que recusa e' falha, nao silencio",
+      () async {
+        final pasta = await Directory.systemTemp.createTemp('gaiafin_pref');
+        addTearDown(() => pasta.delete(recursive: true));
+        // a pasta do arquivo nao existe: o temporario nao abre
+        final caminho =
+            '${pasta.path}${Platform.pathSeparator}sumiu'
+            '${Platform.pathSeparator}p.json';
+        await expectLater(
+          ArquivoDePreferencias(caminho).gravar({'biometria': true}),
+          throwsA(isA<IOException>()),
+        );
+      },
+    );
+
+    test(
+      'biometria que nao grava a preferencia nao deixa a chave no cofre',
+      () async {
+        final banca = await sessaoAberta(biometria: true);
+        banca.armazem.excecaoAoGravar = const FileSystemException(
+          'disco recusou',
+        );
+        await expectLater(
+          banca.sessao.ligarBiometria(),
+          throwsA(isA<FileSystemException>()),
+        );
+        expect(banca.cofre.chave, isNull);
+        expect(banca.preferencias.biometria, isFalse);
+      },
+    );
+
+    test(
+      'pasta recusada com outra gravacao atras: a memoria fica igual ao disco',
+      () async {
+        final armazem = ArmazemDeMentira()
+          ..excecaoAoGravar = const FileSystemException('disco');
+        final preferencias = Preferencias(armazem);
+        final pasta = preferencias.usarPastaDoBackup('P');
+        final feito = preferencias.backupFeito(ms: 1, marca: 2);
+        await expectLater(pasta, throwsA(isA<FileSystemException>()));
+        await feito;
+        // a escolha que falhou nao vale: nem na memoria, nem no disco
+        expect(preferencias.pastaDoBackup, isNull);
+        expect(armazem.valores['pasta_do_backup'], isNull);
+        expect(
+          armazem.valores['ultimo_backup_ms'],
+          preferencias.ultimoBackupMs,
+        );
+      },
+    );
+
+    test('frase por conferir recusada com outra gravacao atras: a memoria fica igual ao disco', () async {
+      final armazem = ArmazemDeMentira()
+        ..valores = {'frase_conferida': true}
+        ..excecaoAoGravar = const FileSystemException('disco');
+      final preferencias = Preferencias(armazem);
+      await preferencias.carregar();
+      final frase = preferencias.marcarFrase(conferida: false);
+      final tema = preferencias.escolherModo(ThemeMode.dark);
+      await expectLater(frase, throwsA(isA<FileSystemException>()));
+      await tema;
+      expect(preferencias.fraseConferida, isTrue);
+      expect(armazem.valores['frase_conferida'], isTrue);
+    });
+
+    test(
+      'pasta recusada com um backup anotado atras: a falha antiga nao volta',
+      () async {
+        final armazem = ArmazemDeMentira();
+        final preferencias = Preferencias(armazem);
+        await preferencias.backupFalhou(codigo: 'arquivo.falha', ms: 1);
+        armazem.excecaoAoGravar = const FileSystemException('disco');
+        final pasta = preferencias.usarPastaDoBackup('P');
+        final feito = preferencias.backupFeito(ms: 2, marca: 3);
+        await expectLater(pasta, throwsA(isA<FileSystemException>()));
+        await feito;
+        expect(preferencias.falhaDoBackup, isNull);
+        expect(preferencias.ultimoBackupMs, 2);
+        expect(armazem.valores['falha_do_backup'], isNull);
+      },
+    );
+
+    test(
+      'duas frases por conferir em voo, a 1a recusada: a 2a fica valendo',
+      () async {
+        final armazem = ArmazemDeMentira()
+          ..valores = {'frase_conferida': true}
+          ..excecaoAoGravar = const FileSystemException('disco');
+        final preferencias = Preferencias(armazem);
+        await preferencias.carregar();
+        final primeira = preferencias.marcarFrase(conferida: false);
+        final segunda = preferencias.marcarFrase(conferida: false);
+        await expectLater(primeira, throwsA(isA<FileSystemException>()));
+        await segunda;
+        expect(preferencias.fraseConferida, isFalse);
+        expect(armazem.valores['frase_conferida'], isFalse);
+      },
+    );
+
+    test('gosto que nao grava vale na tela e nao derruba quem tocou', () async {
+      final armazem = ArmazemDeMentira()..recusasAoGravar = 4;
+      final preferencias = Preferencias(armazem);
+      final relatados = <FlutterErrorDetails>[];
+      final antes = FlutterError.onError;
+      FlutterError.onError = relatados.add;
+      addTearDown(() => FlutterError.onError = antes);
+      await preferencias.ocultar(true);
+      await preferencias.escolherModo(ThemeMode.dark);
+      await preferencias.dispensar('Visa|Academia');
+      await preferencias.marcarFrase(conferida: true);
+      expect(preferencias.ocultarValores, isTrue);
+      expect(preferencias.modo, ThemeMode.dark);
+      expect(preferencias.dispensadas, {'Visa|Academia'});
+      expect(preferencias.fraseConferida, isTrue);
+      expect(relatados, hasLength(4));
+    });
   });
 
   group("a falha que nao e' Falha nao prende a tela", () {
