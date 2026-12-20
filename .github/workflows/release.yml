@@ -54,8 +54,11 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSAO }}
       - name: Aplicativo
         working-directory: app
+        # pwsh nao para no erro de comando nativo no meio do bloco: sem o teste, o pub get recusado pelo lockfile
+        # seguia e o build resolvia outras versoes
         run: |
           flutter pub get --enforce-lockfile
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           flutter build windows --release
       - name: Empacotar (com a biblioteca C de que o pacote precisa)
         shell: pwsh
@@ -175,8 +178,11 @@ jobs:
       - name: Abrir a release como rascunho
         env:
           GH_TOKEN: ${{ github.token }}
+          # pelo ambiente, nunca interpolado no comando: o nome da tag nao vira shell
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
         run: >
-          gh release create "${{ github.ref_name }}" --repo "${{ github.repository }}" --draft --prerelease
-          --title "gaiafin ${{ github.ref_name }}"
+          gh release create "$TAG" --repo "$REPO" --draft --prerelease
+          --title "gaiafin $TAG"
           --notes "Notas da versão em CHANGELOG.md. Confira o SHA-256 de cada arquivo em SHA256SUMS.txt."
           gaiafin-* SHA256SUMS.txt
