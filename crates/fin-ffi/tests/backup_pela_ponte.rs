@@ -6,9 +6,9 @@
 //! e a senha do backup.
 
 use fin_ffi::api::copia::{
-    conferir_backup, definir_senha_do_backup, fazer_backup, marca_do_banco, restaurar_backup_na_primeira_vez,
-    restaurar_backup_por_cima, resumo_do_backup, senha_do_backup_aceita, tem_senha_do_backup,
-    AberturaDoBackup,
+    conferir_backup, definir_senha_do_backup, fazer_backup, marca_do_banco,
+    restaurar_backup_na_primeira_vez, restaurar_backup_por_cima, resumo_do_backup,
+    senha_do_backup_aceita, tem_senha_do_backup, AberturaDoBackup,
 };
 use fin_ffi::api::{
     abrir_com_segredo, abrir_demonstracao, criar_espaco, criar_guarda, espacos, estado_da_sessao,

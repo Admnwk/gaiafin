@@ -338,7 +338,8 @@ class Sessao extends ChangeNotifier {
         await fazerBackup();
       } on Object catch (erro, pilha) {
         // CALADO-OK: a falha fica em preferencias.falhaDoBackup, e o Inicio e os Ajustes mostram o motivo
-        if (erro is! Falha) _relatar(erro, pilha, 'ao gravar o backup da frase nova');
+        if (erro is! Falha)
+          _relatar(erro, pilha, 'ao gravar o backup da frase nova');
       }
     }
     return frase;
@@ -610,7 +611,9 @@ extension BackupDaSessao on Sessao {
     await nucleo.restaurarNaPrimeiraVez(bytes, abertura, texto, segredo, tipo);
     await preferencias.esquecerUltimoBackup();
     // quem abriu pela frase sabe a frase; pela senha do backup, a frase de quem fez o backup segue por conferir
-    await preferencias.marcarFrase(conferida: abertura == AberturaDoBackup.frase);
+    await preferencias.marcarFrase(
+      conferida: abertura == AberturaDoBackup.frase,
+    );
     await _abrirListas(demonstracao: false);
   }
 
@@ -634,7 +637,9 @@ extension BackupDaSessao on Sessao {
       () => nucleo.restaurarPorCima(bytes, abertura, texto, segredo),
     );
     await preferencias.esquecerUltimoBackup();
-    await preferencias.marcarFrase(conferida: abertura == AberturaDoBackup.frase);
+    await preferencias.marcarFrase(
+      conferida: abertura == AberturaDoBackup.frase,
+    );
     final comBiometria = preferencias.biometria;
     await desligarBiometria();
     if (comBiometria) {

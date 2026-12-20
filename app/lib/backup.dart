@@ -29,7 +29,9 @@ bool nomeDeBackup(String nome) =>
     nome.startsWith(prefixoDoBackup) && nome.endsWith(extensaoDoBackup);
 
 /// Como todo backup comeca (o mesmo prefixo de `fin-core/src/copia.rs`).
-final Uint8List _inicioDoBackup = Uint8List.fromList('GAIAFIN-BACKUP\n'.codeUnits);
+final Uint8List _inicioDoBackup = Uint8List.fromList(
+  'GAIAFIN-BACKUP\n'.codeUnits,
+);
 
 /// Os bytes comecam como um backup do aplicativo (so' o prefixo; quem confere o resto e' o nucleo).
 bool comecaComoBackup(Uint8List bytes) {
@@ -92,7 +94,10 @@ class DestinoDoCanal implements DestinoDoBackup {
 
   static const MethodChannel _canal = MethodChannel('gaiafin/arquivos');
 
-  Future<T?> _chamar<T>(String metodo, [Map<String, Object?>? argumentos]) async {
+  Future<T?> _chamar<T>(
+    String metodo, [
+    Map<String, Object?>? argumentos,
+  ]) async {
     try {
       return await _canal.invokeMethod<T>(metodo, argumentos);
     } on PlatformException catch (e) {
@@ -121,14 +126,18 @@ class DestinoDoCanal implements DestinoDoBackup {
 
   @override
   Future<Uint8List> ler(String pasta, String nome) async {
-    final bytes = await _chamar<Uint8List>('ler', {'pasta': pasta, 'nome': nome});
+    final bytes = await _chamar<Uint8List>('ler', {
+      'pasta': pasta,
+      'nome': nome,
+    });
     if (bytes == null) throw const Falha(codigo: 'arquivo.falha', esperaS: 0);
     return bytes;
   }
 
   @override
   Future<List<BackupNaPasta>> listar(String pasta) async {
-    final lidos = await _chamar<List<Object?>>('listar', {'pasta': pasta}) ?? const [];
+    final lidos =
+        await _chamar<List<Object?>>('listar', {'pasta': pasta}) ?? const [];
     return [
       for (final lido in lidos)
         if (lido is Map && lido['nome'] is String && lido['ms'] is int)

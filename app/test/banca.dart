@@ -60,7 +60,8 @@ class DestinoDeMentira implements DestinoDoBackup {
   final exportados = <(String, Uint8List)>[];
 
   Map<String, (Uint8List, int)> _da(String pasta) =>
-      pastas[pasta] ?? (throw const Falha(codigo: 'backup.pasta_perdida', esperaS: 0));
+      pastas[pasta] ??
+      (throw const Falha(codigo: 'backup.pasta_perdida', esperaS: 0));
 
   @override
   Future<String?> escolherPasta() async {
@@ -85,7 +86,10 @@ class DestinoDeMentira implements DestinoDoBackup {
     for (var n = 1; arquivos.containsKey(livre); n++) {
       livre = nome.replaceFirst(extensaoDoBackup, ' ($n)$extensaoDoBackup');
     }
-    arquivos[livre] = (Uint8List.fromList(bytes), _agora().millisecondsSinceEpoch);
+    arquivos[livre] = (
+      Uint8List.fromList(bytes),
+      _agora().millisecondsSinceEpoch,
+    );
     return livre;
   }
 

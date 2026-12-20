@@ -161,13 +161,12 @@ class Preferencias extends ChangeNotifier {
   });
 
   /// Um backup foi gravado e conferido.
-  Future<void> backupFeito({required int ms, required int marca}) =>
-      _mudar(() {
-        _ultimoBackupMs = ms;
-        _marcaDoUltimoBackup = marca;
-        _falhaDoBackup = null;
-        _falhaDoBackupMs = null;
-      });
+  Future<void> backupFeito({required int ms, required int marca}) => _mudar(() {
+    _ultimoBackupMs = ms;
+    _marcaDoUltimoBackup = marca;
+    _falhaDoBackup = null;
+    _falhaDoBackupMs = null;
+  });
 
   /// O backup tentado falhou: o Inicio e os Ajustes mostram o motivo ate' o proximo dar certo.
   Future<void> backupFalhou({required String codigo, required int ms}) =>
