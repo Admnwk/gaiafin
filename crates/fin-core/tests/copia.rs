@@ -582,6 +582,8 @@ fn trocar_o_segredo_durante_a_restauracao_nao_se_perde() {
     for _ in 0..3 {
         let (lugar, chave, frase, _) = com_dados();
         let bytes = backup(&lugar, &chave);
+        // aberto antes das linhas: um panico dentro de uma deixaria a outra esperando na largada
+        let aberto = abrir(&bytes, Abertura::Frase(frase.texto())).expect("abrir");
         let largada = Barrier::new(2);
         std::thread::scope(|s| {
             let troca = s.spawn(|| {
@@ -591,7 +593,6 @@ fn trocar_o_segredo_durante_a_restauracao_nao_se_perde() {
                     .trocar_segredo(PIN, OUTRO_PIN, Tipo::Pin, AGORA)
             });
             let restauracao = s.spawn(|| {
-                let aberto = abrir(&bytes, Abertura::Frase(frase.texto())).expect("abrir");
                 largada.wait();
                 restaurar(
                     aberto,
