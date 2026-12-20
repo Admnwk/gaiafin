@@ -291,7 +291,9 @@ void main() {
         final feito = preferencias.backupFeito(ms: 1, marca: 2);
         await expectLater(pasta, throwsA(isA<FileSystemException>()));
         await feito;
-        expect(armazem.valores['pasta_do_backup'], preferencias.pastaDoBackup);
+        // a escolha que falhou nao vale: nem na memoria, nem no disco
+        expect(preferencias.pastaDoBackup, isNull);
+        expect(armazem.valores['pasta_do_backup'], isNull);
         expect(
           armazem.valores['ultimo_backup_ms'],
           preferencias.ultimoBackupMs,
@@ -309,7 +311,8 @@ void main() {
       final tema = preferencias.escolherModo(ThemeMode.dark);
       await expectLater(frase, throwsA(isA<FileSystemException>()));
       await tema;
-      expect(armazem.valores['frase_conferida'], preferencias.fraseConferida);
+      expect(preferencias.fraseConferida, isTrue);
+      expect(armazem.valores['frase_conferida'], isTrue);
     });
 
     test('gosto que nao grava vale na tela e nao derruba quem tocou', () async {

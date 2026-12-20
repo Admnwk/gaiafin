@@ -136,18 +136,32 @@ class Preferencias extends ChangeNotifier {
   /// Quantas mudancas ja' entraram na memoria (a volta de uma gravacao recusada so' vale se nenhuma veio depois).
   int _mudancas = 0;
 
-  /// Muda e grava; a falha do disco volta a quem pediu. Recusada, a memoria volta ao de antes ([voltar]) se nenhuma
-  /// mudanca entrou depois; se entrou, a gravacao dela leva o mapa com esta mudanca, e a memoria fica igual ao que
-  /// ela grava (voltar so' a memoria deixaria o disco com a mudanca que a tela disse ter falhado).
+  /// Muda e grava; a falha do disco volta a quem pediu e a memoria volta ao de antes ([voltar] so' desfaz o campo
+  /// que ainda tem o valor que esta mudanca pos). Se outra mudanca entrou depois, a gravacao dela levou o mapa com
+  /// esta mudanca: o mapa desfeito e' gravado de novo, para o disco nao ficar com o que a tela disse ter falhado.
   Future<void> _mudarOuVoltar(VoidCallback mudanca, VoidCallback voltar) async {
     final gravacao = _mudar(mudanca);
     final esta = _mudancas;
     try {
       await gravacao;
     } on Object {
-      if (_mudancas == esta) {
-        voltar();
-        notifyListeners();
+      voltar();
+      notifyListeners();
+      if (_mudancas != esta) {
+        try {
+          await _mudar(() {});
+        } on Object catch (erro, pilha) {
+          // CALADO-OK: a falha de cima e' a que sobe (a tela a mostra); o disco segue atras e o
+          // `regravarSeFaltou` ao sair da tela grava o mapa desfeito
+          FlutterError.reportError(
+            FlutterErrorDetails(
+              exception: erro,
+              stack: pilha,
+              library: 'gaiafin',
+              context: ErrorDescription('ao regravar a preferencia desfeita'),
+            ),
+          );
+        }
       }
       rethrow;
     }
@@ -232,10 +246,10 @@ class Preferencias extends ChangeNotifier {
   Future<void> _porConferir() {
     final antes = _fraseConferida;
     // a frase nao trocou: a memoria volta a' que o disco guarda
-    return _mudarOuVoltar(
-      () => _fraseConferida = false,
-      () => _fraseConferida = antes,
-    );
+    return _mudarOuVoltar(() => _fraseConferida = false, () {
+      // conferida depois (outra mudanca): fica
+      if (!_fraseConferida) _fraseConferida = antes;
+    });
   }
 
   /// Troca a pasta do backup automatico (`null` desliga). A falha antiga era da pasta antiga: sai. Numa pasta nova,
@@ -250,9 +264,11 @@ class Preferencias extends ChangeNotifier {
       _falhaDoBackup,
       _falhaDoBackupMs,
     );
+    var esqueceuOUltimo = false;
     return _mudarOuVoltar(
       () {
         if (pasta != null && pasta != _pastaDoBackup) {
+          esqueceuOUltimo = true;
           _ultimoBackupMs = null;
           _marcaDoUltimoBackup = null;
         }
@@ -261,11 +277,16 @@ class Preferencias extends ChangeNotifier {
         _falhaDoBackupMs = null;
       },
       () {
-        _pastaDoBackup = antes.$1;
-        _ultimoBackupMs = antes.$2;
-        _marcaDoUltimoBackup = antes.$3;
-        _falhaDoBackup = antes.$4;
-        _falhaDoBackupMs = antes.$5;
+        // so' o que ainda tem o valor que esta mudanca pos: um backup anotado depois fica
+        if (_pastaDoBackup == pasta) _pastaDoBackup = antes.$1;
+        if (esqueceuOUltimo && _ultimoBackupMs == null) {
+          _ultimoBackupMs = antes.$2;
+          _marcaDoUltimoBackup = antes.$3;
+        }
+        if (_falhaDoBackup == null && _falhaDoBackupMs == null) {
+          _falhaDoBackup = antes.$4;
+          _falhaDoBackupMs = antes.$5;
+        }
       },
     );
   }
