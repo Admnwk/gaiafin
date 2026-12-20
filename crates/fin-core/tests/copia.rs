@@ -9,7 +9,8 @@ mod comum;
 use comum::{conta, espaco, lancamento, relogio_de_teste, transferencia};
 use fin_core::banco::{em_claro, Banco, Chave};
 use fin_core::copia::{
-    self, abrir, conferir, gerar, restaurar, resumo, terminar_restauracao, Abertura, Quem, PREFIXO,
+    self, abrir, conferir, gerar, restaurar, resumo, terminar_restauracao, Abertura, Quem,
+    CABECALHO_MAXIMO, PREFIXO,
 };
 use fin_core::guarda::{Custo, Frase, Guarda, Tipo};
 use fin_core::tipos::Id;
@@ -364,6 +365,8 @@ fn formato_mais_novo_e_teto_sao_recusados_no_cabecalho() {
     assert_eq!(resumo(&antigo).map(|_| ()), Err(Erro::CopiaIlegivel));
     let grande = com_cabecalho(&bytes, |c| c["tamanho"] = (copia::TETO_BYTES + 1).into());
     assert_eq!(resumo(&grande).map(|_| ()), Err(Erro::CopiaGrande));
+    let no_teto = com_cabecalho(&bytes, |c| c["tamanho"] = copia::TETO_BYTES.into());
+    assert!(resumo(&no_teto).is_ok(), "o banco do tamanho do teto passa");
     // o cabecalho refeito com o mesmo conteudo nao confere: ele vai nos dados associados
     let igual = com_cabecalho(&bytes, |c| c["criado_ms"] = 1.into());
     let rascunho = tempfile::tempdir().expect("rascunho");
@@ -618,4 +621,125 @@ fn trocar_o_segredo_durante_a_restauracao_nao_se_perde() {
             "o PIN trocado continua abrindo"
         );
     }
+}
+
+#[test]
+fn o_teto_do_banco_e_meio_giga() {
+    assert_eq!(copia::TETO_BYTES, 536_870_912);
+    assert_eq!(CABECALHO_MAXIMO, 65_536);
+}
+
+#[test]
+fn o_cabecalho_pode_ter_ate_64_kib() {
+    let (origem, chave, _, _) = com_dados();
+    let bytes = backup(&origem, &chave);
+    // o JSON do cabecalho cresce com um campo que o leitor ignora, ate' o tamanho pedido
+    let com_tamanho = |alvo: usize| {
+        let base = com_cabecalho(&bytes, |c| c["enchimento"] = "".into());
+        let resto = &base[PREFIXO.len()..];
+        let atual = u32::from_le_bytes(resto[..4].try_into().expect("4")) as usize;
+        com_cabecalho(&bytes, |c| {
+            c["enchimento"] = " ".repeat(alvo - atual).into()
+        })
+    };
+    assert!(
+        resumo(&com_tamanho(CABECALHO_MAXIMO)).is_ok(),
+        "no limite passa"
+    );
+    assert_eq!(
+        resumo(&com_tamanho(CABECALHO_MAXIMO + 1)).map(|_| ()),
+        Err(Erro::CopiaIlegivel)
+    );
+}
+
+#[test]
+fn o_cabecalho_se_le_sem_o_conteudo_e_nao_se_le_cortado() {
+    let (origem, chave, _, _) = com_dados();
+    let bytes = backup(&origem, &chave);
+    let tamanho = u32::from_le_bytes(
+        bytes[PREFIXO.len()..PREFIXO.len() + 4]
+            .try_into()
+            .expect("4"),
+    ) as usize;
+    let so_o_cabecalho = &bytes[..PREFIXO.len() + 4 + tamanho];
+    assert_eq!(
+        resumo(so_o_cabecalho).expect("o cabecalho inteiro se le"),
+        resumo(&bytes).expect("resumo")
+    );
+    assert_eq!(
+        resumo(&so_o_cabecalho[..so_o_cabecalho.len() - 1]).map(|_| ()),
+        Err(Erro::CopiaIlegivel)
+    );
+}
+
+#[test]
+fn o_que_nao_aparece_no_registro() {
+    assert_eq!(format!("{:?}", Abertura::Frase("palavra")), "Frase(..)");
+    assert_eq!(format!("{:?}", Abertura::Senha("senha")), "Senha(..)");
+    assert_eq!(
+        format!(
+            "{:?}",
+            Quem::Novo {
+                segredo: PIN,
+                tipo: Tipo::Pin
+            }
+        ),
+        "Novo(..)"
+    );
+    assert_eq!(
+        format!(
+            "{:?}",
+            Quem::Atual {
+                segredo: PIN,
+                agora_ms: AGORA
+            }
+        ),
+        "Atual(..)"
+    );
+    let (origem, chave, frase, _) = com_dados();
+    let bytes = backup(&origem, &chave);
+    let aberto = abrir(&bytes, Abertura::Frase(frase.texto())).expect("abrir");
+    let texto = format!("{aberto:?}");
+    assert!(texto.starts_with("Aberto { resumo: Resumo {"), "{texto}");
+    assert!(texto.ends_with(".. }"), "{texto}");
+}
+
+#[test]
+fn primeira_vez_recusa_banco_ou_guarda_que_ja_existe() {
+    let (origem, chave, frase, _) = com_dados();
+    let bytes = backup(&origem, &chave);
+    let novo = Quem::Novo {
+        segredo: PIN,
+        tipo: Tipo::Pin,
+    };
+    // so' o banco, sem guarda
+    let so_banco = Lugar::novo();
+    drop(so_banco.abrir(&Chave::sortear().expect("chave")));
+    let aberto = abrir(&bytes, Abertura::Frase(frase.texto())).expect("abrir");
+    assert_eq!(
+        restaurar(aberto, &so_banco.guarda(), novo).map(|_| ()),
+        Err(Erro::GuardaJaExiste)
+    );
+    // so' a guarda, sem banco
+    let so_guarda = Lugar::novo();
+    so_guarda.guarda().criar(PIN, Tipo::Pin).expect("criar");
+    let aberto = abrir(&bytes, Abertura::Frase(frase.texto())).expect("abrir");
+    assert_eq!(
+        restaurar(aberto, &so_guarda.guarda(), novo).map(|_| ()),
+        Err(Erro::GuardaJaExiste)
+    );
+    assert!(!so_guarda.banco().exists());
+}
+
+#[test]
+fn a_restauracao_que_caiu_antes_da_guarda_nova_e_desfeita() {
+    let (lugar, chave, _, _) = com_dados();
+    let banco_novo = lugar.pasta.path().join("fin.db.restaurando");
+    std::fs::write(&banco_novo, b"meio banco").expect("gravar");
+    terminar_restauracao(&lugar.guarda()).expect("terminar");
+    assert!(!banco_novo.exists());
+    assert_eq!(
+        lugar.guarda().abrir(PIN, AGORA).expect("abre").expor(),
+        chave.expor()
+    );
 }

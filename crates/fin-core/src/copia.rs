@@ -47,7 +47,7 @@ pub const TETO_BYTES: u64 = 512 * 1024 * 1024;
 const VERSAO: u32 = 1;
 
 /// O maior cabecalho aceito, em bytes: arquivo estragado nao pede memoria a toa.
-const CABECALHO_MAXIMO: usize = 64 * 1024;
+pub const CABECALHO_MAXIMO: usize = 64 * 1024;
 
 const TAMANHO_DO_SAL: usize = 16;
 const TAMANHO_DO_NONCE: usize = 12;
@@ -161,6 +161,11 @@ impl std::fmt::Debug for Quem<'_> {
 /// [`Erro::CopiaGrande`] acima de [`TETO_BYTES`]; [`Erro::SemGuarda`] e [`Erro::GuardaIlegivel`] da guarda;
 /// [`Erro::Banco`], [`Erro::Arquivo`] e [`Erro::Sorteio`] nas falhas do banco e do sistema.
 pub fn gerar(banco: &Banco, chave: &Chave, guarda: &Guarda) -> Result<Vec<u8>, Erro> {
+    gerar_ate(banco, chave, guarda, TETO_BYTES)
+}
+
+/// [`gerar`] com outro teto, para o teste chegar a ele sem um banco de meio giga.
+fn gerar_ate(banco: &Banco, chave: &Chave, guarda: &Guarda, teto: u64) -> Result<Vec<u8>, Erro> {
     let _trava = guarda.travar_a_criada()?;
     let (frase, senha) = guarda.embrulhos_do_backup()?;
     let copia = com_sufixo(guarda.banco(), ".copia");
@@ -170,7 +175,7 @@ pub fn gerar(banco: &Banco, chave: &Chave, guarda: &Guarda) -> Result<Vec<u8>, E
     apagar_banco(&copia)?;
     let conteudo = lida?;
     let tamanho = u64::try_from(conteudo.len()).map_err(|_| Erro::CopiaGrande)?;
-    if tamanho > TETO_BYTES {
+    if tamanho > teto {
         return Err(Erro::CopiaGrande);
     }
     let mut sal = [0u8; TAMANHO_DO_SAL];
@@ -516,4 +521,78 @@ fn apagar_banco(caminho: &Path) -> Result<(), Erro> {
         apagar_arquivo(&com_sufixo(caminho, sufixo))?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod testes {
+    use super::{apagar_arquivo, conferir_arquivo, gerar_ate, partes, TETO_BYTES};
+    use crate::banco::Banco;
+    use crate::banco::Chave;
+    use crate::guarda::{Custo, Guarda, Tipo};
+    use crate::Erro;
+
+    #[test]
+    fn o_teto_vale_para_o_banco_maior_que_ele_e_nao_para_o_igual() {
+        let pasta = tempfile::tempdir().expect("pasta");
+        let caminho = pasta.path().join("fin.db");
+        let piso = Custo::novo(Custo::MEMORIA_MINIMA_KIB, Custo::VOLTAS_MINIMAS).expect("piso");
+        let guarda = Guarda::do_banco(&caminho).com_custo(piso);
+        let (chave, _) = guarda.criar("28041793", Tipo::Pin).expect("criar");
+        let banco = Banco::abrir(&caminho, &chave).expect("abrir");
+        let feito = gerar_ate(&banco, &chave, &guarda, TETO_BYTES).expect("gerar");
+        let tamanho = partes(&feito).expect("partes").cabecalho.tamanho;
+        assert!(
+            gerar_ate(&banco, &chave, &guarda, tamanho).is_ok(),
+            "igual ao teto passa"
+        );
+        assert_eq!(
+            gerar_ate(&banco, &chave, &guarda, tamanho - 1).map(|_| ()),
+            Err(Erro::CopiaGrande)
+        );
+    }
+
+    #[test]
+    fn o_banco_de_dentro_e_conferido_pagina_a_pagina() {
+        let pasta = tempfile::tempdir().expect("pasta");
+        let caminho = pasta.path().join("conferir.db");
+        let chave = Chave::sortear().expect("chave");
+        {
+            let banco = Banco::abrir(&caminho, &chave).expect("abrir");
+            banco
+                .gravar_meta("um", &"x".repeat(20_000))
+                .expect("gravar");
+            banco
+                .con
+                .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
+                .expect("checkpoint");
+        }
+        conferir_arquivo(&caminho, &chave).expect("o banco inteiro confere");
+        assert_eq!(
+            conferir_arquivo(&caminho, &Chave::sortear().expect("outra")),
+            Err(Erro::CopiaIlegivel)
+        );
+        let mut bytes = std::fs::read(&caminho).expect("ler");
+        let meio = bytes.len() - 4096 - 100;
+        bytes[meio] ^= 0x01;
+        std::fs::write(&caminho, &bytes).expect("gravar");
+        assert_eq!(conferir_arquivo(&caminho, &chave), Err(Erro::CopiaIlegivel));
+        std::fs::write(
+            &caminho,
+            b"nao e banco nenhum, so' texto comprido o bastante",
+        )
+        .expect("gravar");
+        assert!(conferir_arquivo(&caminho, &chave).is_err());
+    }
+
+    #[test]
+    fn apagar_o_que_nao_existe_passa_e_o_que_nao_sai_avisa() {
+        let pasta = tempfile::tempdir().expect("pasta");
+        apagar_arquivo(&pasta.path().join("nao-existe")).expect("o que nao existe ja' saiu");
+        let dentro = pasta.path().join("pasta");
+        std::fs::create_dir(&dentro).expect("pasta");
+        assert!(
+            apagar_arquivo(&dentro).is_err(),
+            "uma pasta nao sai como arquivo"
+        );
+    }
 }
