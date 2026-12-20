@@ -661,7 +661,11 @@ fn o_historico_cobre_todos_os_registros() {
 fn a_marca_anda_a_cada_escrita_e_so_nela() {
     let mut b = bancada();
     let vazio = b.banco.marca().expect("marca");
-    assert_eq!(bancada().banco.marca(), Ok(vazio), "todo banco vazio e' igual");
+    assert_eq!(
+        bancada().banco.marca(),
+        Ok(vazio),
+        "todo banco vazio e' igual"
+    );
     let (casa, carteira, reserva) = historico(&mut b.banco);
     assert_ne!(b.banco.marca(), Ok(vazio));
 
