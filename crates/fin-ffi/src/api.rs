@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use zeroize::Zeroize;
 
+pub mod copia;
 pub mod importacao;
 
 /// O arquivo do banco de quem usa, dentro da pasta do aplicativo.
@@ -180,7 +181,10 @@ pub struct SituacaoDaGuarda {
 /// # Errors
 /// A [`Falha`] com o codigo do erro do nucleo.
 pub fn situacao_da_guarda(pasta: String) -> Result<Option<SituacaoDaGuarda>, Falha> {
-    let situacao = guarda_da(&pasta).situacao(agora_ms())?;
+    let guarda = guarda_da(&pasta);
+    // a restauracao de um backup que ficou no meio termina (ou se desfaz) antes de qualquer abertura
+    fin_core::copia::terminar_restauracao(&guarda)?;
+    let situacao = guarda.situacao(agora_ms())?;
     Ok(situacao.map(|s| SituacaoDaGuarda {
         tipo: s.tipo.into(),
         erros: s.erros,
