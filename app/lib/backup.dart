@@ -109,9 +109,18 @@ class DestinoDoCanal implements DestinoDoBackup {
   @override
   Future<String?> escolherPasta() => _chamar<String>('escolherPasta');
 
+  /// Resposta vazia do canal nao e' "nao": e' falha do canal, e a tela diz que nao conseguiu.
+  Future<bool> _sim(String metodo, Map<String, Object?> argumentos) async {
+    final resposta = await _chamar<bool>(metodo, argumentos);
+    if (resposta == null) {
+      throw const Falha(codigo: 'arquivo.falha', esperaS: 0);
+    }
+    return resposta;
+  }
+
   @override
-  Future<bool> pastaValida(String pasta) async =>
-      await _chamar<bool>('pastaValida', {'pasta': pasta}) ?? false;
+  Future<bool> pastaValida(String pasta) =>
+      _sim('pastaValida', {'pasta': pasta});
 
   @override
   Future<String> gravar(String pasta, String nome, Uint8List bytes) async {
@@ -137,7 +146,8 @@ class DestinoDoCanal implements DestinoDoBackup {
   @override
   Future<List<BackupNaPasta>> listar(String pasta) async {
     final lidos =
-        await _chamar<List<Object?>>('listar', {'pasta': pasta}) ?? const [];
+        await _chamar<List<Object?>>('listar', {'pasta': pasta}) ??
+        (throw const Falha(codigo: 'arquivo.falha', esperaS: 0));
     return [
       for (final lido in lidos)
         if (lido is Map && lido['nome'] is String && lido['ms'] is int)
@@ -151,9 +161,8 @@ class DestinoDoCanal implements DestinoDoBackup {
       _chamar<void>('apagar', {'pasta': pasta, 'nome': nome});
 
   @override
-  Future<bool> exportar(String nomeSugerido, Uint8List bytes) async =>
-      await _chamar<bool>('exportar', {'nome': nomeSugerido, 'bytes': bytes}) ??
-      false;
+  Future<bool> exportar(String nomeSugerido, Uint8List bytes) =>
+      _sim('exportar', {'nome': nomeSugerido, 'bytes': bytes});
 
   @override
   Future<Uint8List?> escolherBackup() async {
