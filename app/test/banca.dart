@@ -71,8 +71,18 @@ class DestinoDeMentira implements DestinoDoBackup {
     return pasta;
   }
 
+  /// Lancado (uma vez) pela proxima conferencia da pasta.
+  Object? excecaoNaValidacao;
+
   @override
-  Future<bool> pastaValida(String pasta) async => pastas.containsKey(pasta);
+  Future<bool> pastaValida(String pasta) async {
+    final excecao = excecaoNaValidacao;
+    if (excecao != null) {
+      excecaoNaValidacao = null;
+      throw excecao;
+    }
+    return pastas.containsKey(pasta);
+  }
 
   @override
   Future<String> gravar(String pasta, String nome, Uint8List bytes) async {

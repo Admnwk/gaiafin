@@ -163,6 +163,9 @@ class NucleoDeMentira with _Importacao implements Nucleo {
   /// Lancado (uma vez) pela proxima leitura das contas.
   Object? excecaoNasContas;
 
+  /// Lancado (uma vez) pela proxima leitura dos movimentos.
+  Object? excecaoNosMovimentos;
+
   /// As faturas cuja leitura falha.
   Set<String> faturasQueFalham = {};
 
@@ -514,6 +517,7 @@ class NucleoDeMentira with _Importacao implements Nucleo {
     String espaco,
     FiltroDeMovimentos filtro,
   ) async {
+    _lancar(() => excecaoNosMovimentos, () => excecaoNosMovimentos = null);
     final palavras = _dobra(filtro.texto ?? '')
         .split(RegExp(r'\s+'))
         .where((p) => p.isNotEmpty)
@@ -1391,8 +1395,14 @@ class NucleoDeMentira with _Importacao implements Nucleo {
     _trocarPelo(copia);
   }
 
+  /// Lancado (uma vez) pela proxima pergunta se ha' senha do backup.
+  Object? excecaoNaSenhaDoBackup;
+
   @override
-  Future<bool> temSenhaDoBackup() async => senhaDoBackup != null;
+  Future<bool> temSenhaDoBackup() async {
+    _lancar(() => excecaoNaSenhaDoBackup, () => excecaoNaSenhaDoBackup = null);
+    return senhaDoBackup != null;
+  }
 
   @override
   Future<void> definirSenhaDoBackup(String segredo, String? senha) async {
@@ -1543,8 +1553,18 @@ class CofreDeMentira implements CofreDoAparelho {
     return Uint8List.fromList(chave!);
   }
 
+  /// Lancado (uma vez) pelo proximo apagar: um cofre que quebrou.
+  Object? excecaoAoApagar;
+
   @override
-  Future<void> apagar() async => chave = null;
+  Future<void> apagar() async {
+    final excecao = excecaoAoApagar;
+    if (excecao != null) {
+      excecaoAoApagar = null;
+      throw excecao;
+    }
+    chave = null;
+  }
 }
 
 /// As preferencias na memoria.

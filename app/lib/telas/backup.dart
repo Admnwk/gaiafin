@@ -211,9 +211,8 @@ class _EstadoDaTelaDoBackup extends State<TelaDoBackup> with UmaDeCadaVez {
               null => 'Não foi possível ler agora.',
             }),
             enabled: !ocupado,
-            onTap: () => _abrir(
-              TelaSenhaDoBackup(sessao: _sessao, temSenha: _temSenha ?? false),
-            ),
+            onTap: () =>
+                _abrir(TelaSenhaDoBackup(sessao: _sessao, temSenha: _temSenha)),
           ),
           ListTile(
             key: const Key('restaurar_backup'),
@@ -253,7 +252,9 @@ class TelaSenhaDoBackup extends StatefulWidget {
   });
 
   final Sessao sessao;
-  final bool temSenha;
+
+  /// `null` quando nao deu para ler: o botao de tirar aparece (tirar sem senha nao faz mal).
+  final bool? temSenha;
 
   @override
   State<TelaSenhaDoBackup> createState() => _EstadoDaSenhaDoBackup();
@@ -392,7 +393,7 @@ class _EstadoDaSenhaDoBackup extends State<TelaSenhaDoBackup>
             onPressed: ocupado ? null : _confirmar,
             child: const Text('Definir'),
           ),
-          if (widget.temSenha) ...[
+          if (widget.temSenha ?? true) ...[
             const SizedBox(height: 8),
             TextButton(
               key: const Key('tirar_senha_do_backup'),

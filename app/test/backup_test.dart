@@ -364,4 +364,77 @@ void main() {
     await banca.sessao.novaFrase(pin);
     expect(banca.nucleo.backupsFeitos, 2);
   });
+
+  group('achados da revisao 52414fb', () {
+    test('depois de restaurar por cima, o cofre que quebra nao impede as listas do backup', () async {
+      final banca = await _aberta(biometria: true);
+      await banca.sessao.ligarBiometria();
+      await _lancar(banca);
+      await _comPasta(banca);
+      banca.cofre.excecaoAoApagar = StateError('cofre quebrou');
+      final bytes = banca.nucleo.backupDeOutroAparelho();
+      await banca.sessao.restaurarPorCima(
+        bytes,
+        AberturaDoBackup.frase,
+        fraseDeMentira,
+        pin,
+      );
+      expect(banca.sessao.fase, Fase.aberta);
+      expect(banca.nucleo.chaveDoBanco, 9);
+      // as listas sao as do banco restaurado (sem o lancamento de antes)
+      expect(banca.sessao.posicao, isNotNull);
+      expect(banca.nucleo.lancados, isEmpty);
+      // a chave velha nao ficou valendo para a biometria
+      expect(banca.preferencias.biometria, isFalse);
+    });
+
+    test(
+      'a leitura que diz se ha lancamento falhar nao tranca o resto',
+      () async {
+        final banca = await _aberta();
+        await _lancar(banca);
+        final versao = banca.sessao.versao;
+        banca.nucleo.excecaoNosMovimentos = StateError('quebrou');
+        await banca.sessao.recarregar();
+        expect(banca.sessao.versao, greaterThan(versao));
+      },
+    );
+
+    test(
+      'a pasta so e invalida quando se perdeu, nao quando a leitura falhou',
+      () async {
+        final banca = await _aberta();
+        await _comPasta(banca);
+        banca.destino.excecaoNaValidacao = const Falha(
+          codigo: 'arquivo.falha',
+          esperaS: 0,
+        );
+        expect(
+          await _codigo(banca.sessao.pastaDoBackupValida),
+          'arquivo.falha',
+        );
+        banca.destino.excecaoNaValidacao = const Falha(
+          codigo: 'backup.pasta_perdida',
+          esperaS: 0,
+        );
+        expect(await banca.sessao.pastaDoBackupValida(), isFalse);
+      },
+    );
+
+    test('pasta nova com o primeiro backup falhando: o automatico grava nela sem esperar 20 h', () async {
+      final banca = await _aberta();
+      await _comPasta(banca);
+      banca.destino.proximaPasta = 'pasta-nova';
+      banca.destino.falhaAoGravar = 'arquivo.falha';
+      expect(
+        await _codigo(banca.sessao.escolherPastaDoBackup),
+        'arquivo.falha',
+      );
+      expect(banca.destino.pastas['pasta-nova'], isEmpty);
+      banca.agora = banca.agora.add(const Duration(minutes: 10));
+      await banca.sessao.backupAutomatico();
+      expect(banca.destino.pastas['pasta-nova'], hasLength(1));
+      expect(banca.preferencias.falhaDoBackup, isNull);
+    });
+  });
 }

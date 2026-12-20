@@ -416,10 +416,16 @@ class Sessao extends ChangeNotifier {
     final categorias = await nucleo.categorias(espaco.id);
     // o saldo de hoje: parcela e lancamento de data futura ainda nao sairam da conta
     final posicao = await nucleo.posicao(espaco.id, ate: paraIso(hoje));
-    final temLancamento = (await nucleo.movimentos(
-      espaco.id,
-      const FiltroDeMovimentos(limite: 1),
-    )).isNotEmpty;
+    var temLancamento = _temLancamento;
+    try {
+      temLancamento = (await nucleo.movimentos(
+        espaco.id,
+        const FiltroDeMovimentos(limite: 1),
+      )).isNotEmpty;
+    } on Object catch (erro, pilha) {
+      // CALADO-OK: o cartao do backup fica como estava; o saldo e as listas abrem
+      if (erro is! Falha) _relatar(erro, pilha, 'ao ver se ha lancamento');
+    }
     final totais = await nucleo.totais(
       espaco.id,
       paraIso(DateTime(hoje.year, hoje.month)),
@@ -498,8 +504,10 @@ class Sessao extends ChangeNotifier {
     if (pasta == null) return false;
     try {
       return await destino.pastaValida(pasta);
-    } on Falha {
-      return false;
+    } on Falha catch (falha) {
+      // so' a pasta perdida e' "pasta invalida"; outra falha sobe (a tela nao afirma o que nao leu)
+      if (falha.codigo == 'backup.pasta_perdida') return false;
+      rethrow;
     }
   }
 
@@ -643,20 +651,43 @@ class Sessao extends ChangeNotifier {
     await _naFilaDoBackup(
       () => nucleo.restaurarPorCima(bytes, abertura, texto, segredo),
     );
-    await preferencias.esquecerUltimoBackup();
-    await preferencias.marcarFrase(
-      conferida: abertura == AberturaDoBackup.frase,
-    );
+    // o banco ja' e' o do backup: o que vem depois nao pode impedir as listas dele de abrir, nem fazer a tela dizer
+    // que a restauracao falhou
+    try {
+      await preferencias.esquecerUltimoBackup();
+      await preferencias.marcarFrase(
+        conferida: abertura == AberturaDoBackup.frase,
+      );
+      await _refazerBiometria();
+    } on Object catch (erro, pilha) {
+      // CALADO-OK: os dados ja' sao os do backup; o que faltou aparece nos Ajustes (biometria, frase)
+      _relatar(erro, pilha, 'depois de restaurar');
+    } finally {
+      await _abrirListas(demonstracao: false);
+    }
+  }
+
+  /// A chave do cofre era a do banco que saiu: sai do cofre e, com a biometria ligada, entra a nova (pede o dedo).
+  /// Qualquer passo que falhar deixa a biometria desligada, nunca a chave velha valendo.
+  Future<void> _refazerBiometria() async {
     final comBiometria = preferencias.biometria;
-    await desligarBiometria();
-    if (comBiometria) {
-      try {
-        await ligarBiometria();
-      } on Falha {
-        // CALADO-OK: a biometria aparece desligada nos Ajustes; o PIN ou a senha abrem
+    try {
+      await desligarBiometria();
+    } on Object catch (erro, pilha) {
+      // CALADO-OK: a biometria aparece desligada nos Ajustes; o PIN ou a senha abrem
+      _relatar(erro, pilha, 'ao apagar a chave velha do cofre');
+      await preferencias.usarBiometria(false);
+      return;
+    }
+    if (!comBiometria) return;
+    try {
+      await ligarBiometria();
+    } on Object catch (erro, pilha) {
+      // CALADO-OK: recusada ou cancelada, a biometria fica desligada nos Ajustes; o PIN ou a senha abrem
+      if (erro is! Falha) {
+        _relatar(erro, pilha, 'ao guardar a chave nova no cofre');
       }
     }
-    await _abrirListas(demonstracao: false);
   }
 
   Future<bool> temSenhaDoBackup() => nucleo.temSenhaDoBackup();

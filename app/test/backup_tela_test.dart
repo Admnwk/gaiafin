@@ -324,4 +324,21 @@ void main() {
     expect(find.byKey(const Key('abrir_backup')), findsNothing);
     expect(find.byKey(const Key('cartao_do_backup')), findsNothing);
   });
+
+  testWidgets('sem ler se ha senha do backup, a tela nao finge que nao ha', (
+    tester,
+  ) async {
+    final banca = await _aberto(tester);
+    banca.nucleo.senhaDoBackup = 'uma senha longa do backup';
+    banca.nucleo.excecaoNaSenhaDoBackup = const Falha(
+      codigo: 'banco.falha',
+      esperaS: 0,
+    );
+    await _irAoBackup(tester);
+    expect(find.text('Não foi possível ler agora.'), findsOneWidget);
+    await tocar(tester, find.byKey(const Key('senha_do_backup')));
+    await tester.enterText(find.byKey(const Key('segredo_atual')), pin);
+    await tocar(tester, find.byKey(const Key('confirmar_segredo')));
+    expect(find.byKey(const Key('tirar_senha_do_backup')), findsOneWidget);
+  });
 }

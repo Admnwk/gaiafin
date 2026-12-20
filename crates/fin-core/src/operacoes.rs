@@ -12,6 +12,7 @@
 use crate::banco::Banco;
 use crate::tabelas::{existe, ler, Tabela};
 use crate::Erro;
+use blake2::{Blake2b128, Digest};
 use fin_tipos::{
     Campos, Categoria, Conta, Espaco, Id, Lancamento, MoldePlanilha, Mudanca, Objetivo, Operacao,
     Pulo, Recorrencia, RegraDeCategoria, Relogio, Teto, Transferencia,
@@ -143,17 +144,46 @@ impl Banco {
         aparelho(&self.con)
     }
 
-    /// O relogio da ultima operacao do registro (daqui ou recebida), como e' guardado; 0 sem operacao. Muda a cada
-    /// escrita aceita e so' nela: o backup automatico so' grava se ela mudou desde o ultimo.
+    /// Uma impressao do que o banco guarda: muda a cada escrita aceita (operacao daqui ou recebida, extrato
+    /// importado, item da caixa resolvido) e so' nela. O backup automatico so' grava se ela mudou desde o ultimo.
+    ///
+    /// Entra o registro de operacoes inteiro pela contagem e pelo maior relogio (ele so' cresce; a recebida pode
+    /// ficar atras do maior, mas aumenta a contagem) e o que fica fora dele: as importacoes (so' crescem) e a
+    /// situacao de cada item da caixa. Dois bancos com o mesmo conteudo tem a mesma marca.
     ///
     /// # Errors
     /// [`Erro::Banco`] se a leitura falhar.
     pub fn marca(&self) -> Result<i64, Erro> {
-        Ok(self
-            .con
-            .query_row("SELECT coalesce(max(relogio), 0) FROM operacao", [], |l| {
-                l.get(0)
-            })?)
+        let mut impressao = Blake2b128::new();
+        let (operacoes, maior, importacoes): (i64, i64, i64) = self.con.query_row(
+            "SELECT (SELECT count(*) FROM operacao), (SELECT coalesce(max(relogio), 0) FROM operacao),
+                    (SELECT count(*) FROM importacao)",
+            [],
+            |l| Ok((l.get(0)?, l.get(1)?, l.get(2)?)),
+        )?;
+        for n in [operacoes, maior, importacoes] {
+            impressao.update(n.to_le_bytes());
+        }
+        let mut caixa = self.con.prepare(
+            "SELECT id, situacao, coalesce(lancamento_id, ''), coalesce(transferencia_id, ''),
+                    coalesce(resolvido_em, -1)
+             FROM caixa ORDER BY id",
+        )?;
+        let mut linhas = caixa.query([])?;
+        while let Some(l) = linhas.next()? {
+            for coluna in 0..4 {
+                let texto: String = l.get(coluna)?;
+                // o tamanho antes de cada texto: "ab"+"c" nao vira o mesmo que "a"+"bc" (a marca so' e' comparada
+                // no mesmo aparelho: o tamanho do usize nao importa)
+                impressao.update(texto.len().to_le_bytes());
+                impressao.update(texto.as_bytes());
+            }
+            impressao.update(l.get::<_, i64>(4)?.to_le_bytes());
+        }
+        let feita = impressao.finalize();
+        let mut primeiros = [0u8; 8];
+        primeiros.copy_from_slice(&feita[..8]);
+        Ok(i64::from_le_bytes(primeiros))
     }
 
     /// Todas as operacoes do registro, na ordem do relogio (e, no empate, do aparelho).

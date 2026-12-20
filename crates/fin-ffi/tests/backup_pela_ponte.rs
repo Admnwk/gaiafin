@@ -285,7 +285,6 @@ fn a_marca_muda_com_a_escrita_e_volta_igual_ao_reabrir() {
     assert_eq!(codigo(marca_do_banco()), "sessao.fechada");
     let (pasta, _frase, espaco) = com_banco(10_000, PIN, "Casa");
     let marca = marca_do_banco().expect("marca");
-    assert_ne!(marca, 0);
     assert_eq!(marca_do_banco(), Ok(marca), "ler nao muda");
     salvar_conta(
         espaco,
@@ -305,7 +304,7 @@ fn a_marca_muda_com_a_escrita_e_volta_igual_ao_reabrir() {
     )
     .expect("conta");
     let depois = marca_do_banco().expect("marca");
-    assert!(depois > marca, "{depois} > {marca}");
+    assert_ne!(depois, marca);
     fechar();
     abrir_com_segredo(texto(&pasta), PIN.to_string()).expect("abrir");
     assert_eq!(marca_do_banco(), Ok(depois));

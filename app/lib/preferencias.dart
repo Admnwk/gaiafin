@@ -159,8 +159,13 @@ class Preferencias extends ChangeNotifier {
   Future<void> marcarFrase({required bool conferida}) =>
       _mudar(() => _fraseConferida = conferida);
 
-  /// Troca a pasta do backup automatico (`null` desliga). A falha antiga era da pasta antiga: sai.
+  /// Troca a pasta do backup automatico (`null` desliga). A falha antiga era da pasta antiga: sai. Numa pasta nova,
+  /// o ultimo backup (que ficou na outra) deixa de contar: o automatico grava nela sem esperar as 20 h.
   Future<void> usarPastaDoBackup(String? pasta) => _mudar(() {
+    if (pasta != null && pasta != _pastaDoBackup) {
+      _ultimoBackupMs = null;
+      _marcaDoUltimoBackup = null;
+    }
     _pastaDoBackup = pasta;
     _falhaDoBackup = null;
     _falhaDoBackupMs = null;
