@@ -23,11 +23,26 @@ android {
         versionName = flutter.versionName
     }
 
+    // A chave do projeto vem do ambiente (o fluxo de release a monta a partir dos segredos do repositorio). Sem ela,
+    // o pacote local sai com a chave de depuracao: serve para testar, nao para atualizar um app instalado da release.
+    val chave = System.getenv("GAIAFIN_ANDROID_KEYSTORE")?.takeIf { it.isNotEmpty() }
+    signingConfigs {
+        if (chave != null) {
+            create("projeto") {
+                val senha = System.getenv("GAIAFIN_ANDROID_KEYSTORE_SENHA")
+                    ?: error("GAIAFIN_ANDROID_KEYSTORE sem GAIAFIN_ANDROID_KEYSTORE_SENHA")
+                storeFile = file(chave)
+                storeType = "PKCS12"
+                storePassword = senha
+                keyAlias = "gaiafin"
+                keyPassword = senha
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // Ainda sem chave propria: o pacote de teste sai assinado com a chave de depuracao. A assinatura de
-            // verdade entra junto com a primeira versao publicada.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (chave != null) "projeto" else "debug")
         }
     }
 }

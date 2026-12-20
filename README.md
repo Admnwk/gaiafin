@@ -4,18 +4,21 @@ Gerenciador de finanças pessoais para o celular e para o Windows, com os dados 
 
 ## Estado
 
-**Em construção: ainda não há versão para usar.** O que existe hoje:
+**Versão alpha: para experimentar, com backup.** Funciona no Android e no Windows:
 
-* o núcleo em Rust: espaços, contas, categorias, lançamentos e transferências gravados num banco cifrado, com o
-  dinheiro em centavos inteiros, o saldo de cada conta e os totais do período. Toda escrita fica num registro de
-  operações, que refaz o banco em outro aparelho;
-* a guarda da chave do banco: PIN ou senha, frase de recuperação de 24 palavras e, no Android, a biometria do
-  aparelho;
-* o aplicativo essencial, para Android e Windows: primeira abertura, bloqueio, início com saldo, busca e filtro,
-  lançar (inclusive escrevendo tudo numa linha, como `mercado 84,90 carteira`), contas, categorias, duas
-  aparências em claro e escuro e um modo com dados de exemplo, que não grava nada.
+* banco cifrado por inteiro no aparelho, aberto por PIN ou senha, com frase de recuperação de 24 palavras e, no
+  Android, biometria;
+* contas, categorias, lançamentos e transferências, com busca e filtro; lançar escrevendo tudo numa linha, como
+  `mercado 84,90 carteira`;
+* cartão de crédito com fatura, fechamento, vencimento e parcelas;
+* contas fixas que aparecem como previstas e só viram lançamento quando confirmadas; agenda do mês;
+* teto do mês e por categoria, "posso gastar hoje" e metas com prazo;
+* importação de extrato (OFX ou CSV) para uma caixa de confirmação, sem duplicar;
+* backup cifrado, automático numa pasta escolhida, e levar os dados de um aparelho para o outro.
 
-Ainda não há cartão de crédito, contas fixas, metas, importação de extrato nem sincronização entre aparelhos.
+Ainda não há leitura do aviso de compra do banco, câmera para o Pix nem sincronização entre aparelhos.
+
+Para instalar: [docs/INSTALACAO.md](docs/INSTALACAO.md). Para começar: [docs/PRIMEIROS_PASSOS.md](docs/PRIMEIROS_PASSOS.md).
 
 ## O que o projeto pretende ser
 
@@ -65,6 +68,10 @@ cargo ndk -t arm64-v8a -o app/android/app/src/main/jniLibs build -p fin-ffi --re
 cd app
 flutter build apk
 ```
+
+O `--release` precisa do JDK 21 (o lint do Android Gradle Plugin usa a API dele). Sem as variáveis
+`GAIAFIN_ANDROID_KEYSTORE` e `GAIAFIN_ANDROID_KEYSTORE_SENHA`, o APK sai assinado com a chave de depuração: serve
+para testar, não para atualizar o aplicativo instalado de uma release.
 
 Os testes das telas:
 

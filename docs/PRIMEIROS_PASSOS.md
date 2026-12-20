@@ -1,0 +1,89 @@
+# Primeiros passos
+
+Um passeio pelo gaiafin, na ordem em que as coisas aparecem. Para só olhar antes, escolha **Ver com dados de
+exemplo** na primeira tela: é um banco descartável, e nada do que se faz nele fica gravado.
+
+## 1. PIN ou senha, e a frase de recuperação
+
+Na primeira abertura, escolha um PIN (8 a 12 dígitos, sem sequência nem dígito repetido) ou uma senha (8
+caracteres ou mais). Os dados ficam num banco cifrado, e o PIN ou a senha abrem a chave dele.
+
+Em seguida aparece a **frase de recuperação**: 24 palavras. Anote em papel, na ordem, e guarde longe do aparelho.
+O aplicativo pede algumas palavras para conferir a anotação. A frase é o único jeito de entrar se o PIN for
+esquecido (**Esqueci o PIN** na tela de bloqueio) e abre os backups. Não há servidor nem "esqueci a senha" por
+e-mail: sem o PIN e sem a frase, os dados não abrem.
+
+No Android, dá para ligar a biometria (digital ou rosto). O PIN continua valendo.
+
+Errar o PIN cinco vezes faz o aplicativo esperar 30 segundos antes da próxima tentativa, e a espera dobra a cada
+erro, até uma hora.
+
+## 2. Contas e lançamentos
+
+Em **Contas**, cadastre onde o dinheiro está: carteira, conta corrente, poupança e cartão de crédito. Cada conta
+começa com o saldo que tem hoje; dívida (conta no vermelho, fatura em aberto) entra marcada como tal.
+
+O botão **Lançar** registra despesa, receita ou transferência. Dá para escrever tudo numa linha só, como
+`mercado 84,90 carteira`: o aplicativo separa o valor, a conta e a categoria. Logo depois de salvar aparece
+**Desfazer**.
+
+O **Início** mostra o saldo de todas as contas, as entradas e saídas do mês e os lançamentos por dia, com busca e
+filtro. O botão de olho troca os valores por bolinhas, para mostrar a tela a alguém.
+
+## 3. Cartão de crédito
+
+Na conta do cartão, informe o dia do fechamento, o dia do vencimento e de qual conta sai o pagamento. A compra
+cai na fatura certa: a feita no dia do fechamento ou depois vai para a fatura seguinte.
+
+Compra parcelada: no Lançar, escolha em quantas vezes. Cada parcela aparece no mês da fatura em que será cobrada,
+e as parcelas somam exatamente o total.
+
+Para pagar a fatura, toque em **Pagar** na tela do cartão: é uma transferência da conta de pagamento para o
+cartão. Pagamento parcial deixa o resto em aberto.
+
+## 4. Contas fixas e a Agenda
+
+Aluguel, assinatura, salário: cadastre em **Agenda > Contas fixas**, com a repetição (mensal, semanal ou anual) e o
+começo. A cada vez, a conta aparece como prevista; vira lançamento quando você confirma, com o valor que de fato
+pagou. Nada é lançado sozinho. **Pular desta vez** deixa aquele mês de fora.
+
+Quando o mesmo gasto se repete nos últimos meses, o aplicativo sugere transformá-lo em conta fixa. Você aceita ou
+dispensa a sugestão.
+
+A **Agenda** mostra o mês com as fixas, as faturas a vencer e o que já está marcado para datas futuras.
+
+## 5. Plano e metas
+
+Em **Plano**, ponha um teto para o mês e, se quiser, para cada categoria. A barra fica amarela em 80% e vermelha
+em 100%; nada é bloqueado.
+
+O cartão **Posso gastar hoje**, no Início, divide pelo número de dias que faltam o que sobra do teto (ou da renda
+prevista, sem teto), já descontadas as fixas a pagar e o aporte das metas. Toque nele para ver a conta inteira.
+
+Uma **meta** tem um valor, um prazo e uma conta onde o dinheiro dela fica guardado. O aplicativo sugere quanto
+guardar por mês e diz se a meta está em dia.
+
+## 6. Importar o extrato do banco
+
+Em **Contas**, escolha **Importar extrato** e o arquivo que o site ou o aplicativo do banco deixa baixar (OFX ou
+planilha CSV). Na planilha, o aplicativo tenta reconhecer as colunas e pede para você conferir.
+
+O que chega vai para a caixa **A confirmar**: nada entra no saldo antes de você olhar. Lançamentos que já existem
+não são duplicados. Uma linha do extrato pode virar lançamento, transferência entre suas contas ou pagamento de
+fatura. Com as **Regras de categoria** (em Ajustes) ("tem 'padaria' → Alimentação"), as próximas importações já chegam com a
+categoria escolhida.
+
+## 7. Backup
+
+Em **Ajustes > Backup dos dados**:
+
+* **Pasta do backup automático**: escolha uma pasta (no Android, pelo seletor do sistema; vale um cartão de
+  memória ou uma pasta sincronizada com a nuvem). O aplicativo grava ali um backup por dia, quando houve mudança,
+  e guarda os 7 mais novos.
+* **Fazer um backup agora** e **Salvar um backup em outro lugar**, para um backup avulso.
+* **Senha do backup** (opcional, 12 caracteres ou mais): uma segunda forma de abrir os backups, além da frase de
+  recuperação. O PIN nunca abre um backup.
+* **Restaurar um backup** troca todos os dados pelos do backup. Antes disso, o aplicativo salva um backup do que
+  havia.
+
+O backup sai cifrado. Quem pegar o arquivo sem a frase ou a senha do backup não lê nada.
