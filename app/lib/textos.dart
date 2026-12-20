@@ -77,6 +77,18 @@ const Map<String, String> _erros = {
   'cofre.invalidado':
       'A biometria do aparelho mudou. Entre com o seu segredo e ligue de novo.',
   'cofre.falha': 'A biometria não funcionou.',
+  'backup.nao_e_backup': 'Esse arquivo não é um backup do gaiafin.',
+  'backup.ilegivel':
+      'O backup está danificado ou incompleto. Escolha outro arquivo.',
+  'backup.grande': 'Esse backup é grande demais para este aparelho.',
+  'backup.sem_senha':
+      'Esse backup não tem senha própria. Use a frase de recuperação.',
+  'backup.senha_errada': 'Essa não é a senha deste backup.',
+  'backup.pasta_perdida':
+      'A pasta do backup sumiu ou não aceita mais gravar. Escolha a pasta de novo.',
+  'backup.sem_pasta': 'Escolha antes a pasta do backup.',
+  'backup.sem_copia_do_atual':
+      'Nada mudou: sem guardar antes os dados atuais, o backup não entra.',
 };
 
 String textoDoErro(String codigo) =>

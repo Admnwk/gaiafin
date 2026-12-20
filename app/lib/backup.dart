@@ -1,0 +1,250 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import 'dart:io';
+
+import 'package:file_selector/file_selector.dart';
+import 'package:flutter/services.dart';
+
+import 'ponte/api.dart' show Falha;
+
+/// Quantos backups ficam na pasta do automatico: os mais novos; os mais velhos que estes saem.
+const int backupsGuardados = 7;
+
+/// O prefixo e a extensao dos backups que o aplicativo grava (e os unicos que ele apaga na pasta).
+const String prefixoDoBackup = 'gaiafin-';
+const String extensaoDoBackup = '.gfbak';
+
+/// O nome do backup feito no instante: `gaiafin-AAAA-MM-DD-HHMM.gfbak`, na hora do aparelho.
+String nomeDoBackup(DateTime instante) {
+  String dois(int n) => n.toString().padLeft(2, '0');
+  return '$prefixoDoBackup${instante.year.toString().padLeft(4, '0')}-'
+      '${dois(instante.month)}-${dois(instante.day)}-'
+      '${dois(instante.hour)}${dois(instante.minute)}$extensaoDoBackup';
+}
+
+/// O nome e' de um backup gravado pelo aplicativo (o seletor pode ter acrescentado " (1)" antes da extensao).
+bool nomeDeBackup(String nome) =>
+    nome.startsWith(prefixoDoBackup) && nome.endsWith(extensaoDoBackup);
+
+/// Como todo backup comeca (o mesmo prefixo de `fin-core/src/copia.rs`).
+final Uint8List _inicioDoBackup = Uint8List.fromList('GAIAFIN-BACKUP\n'.codeUnits);
+
+/// Os bytes comecam como um backup do aplicativo (so' o prefixo; quem confere o resto e' o nucleo).
+bool comecaComoBackup(Uint8List bytes) {
+  if (bytes.length < _inicioDoBackup.length) return false;
+  for (var i = 0; i < _inicioDoBackup.length; i++) {
+    if (bytes[i] != _inicioDoBackup[i]) return false;
+  }
+  return true;
+}
+
+/// Um backup encontrado na pasta.
+class BackupNaPasta {
+  const BackupNaPasta(this.nome, this.modificadoMs);
+
+  final String nome;
+
+  /// Quando o arquivo foi gravado, em milissegundos desde 1970 (o que o sistema de arquivos diz).
+  final int modificadoMs;
+}
+
+/// Onde os backups sao gravados e de onde vem o backup a restaurar. A pasta e' uma ficha que so' o destino
+/// entende (no Android, a permissao da pasta escolhida no seletor do sistema; no computador, o caminho).
+///
+/// Falhas: `backup.pasta_perdida` (a pasta sumiu ou a permissao caiu: escolher de novo) e `arquivo.falha`.
+abstract class DestinoDoBackup {
+  /// Abre o seletor de pastas; `null` se quem usa desistiu.
+  Future<String?> escolherPasta();
+
+  /// A pasta ainda existe e o aplicativo pode gravar nela.
+  Future<bool> pastaValida(String pasta);
+
+  /// Grava o arquivo novo na pasta e devolve o nome com que ele ficou (o sistema pode mudar o nome para nao
+  /// apagar um que ja' exista).
+  Future<String> gravar(String pasta, String nome, Uint8List bytes);
+
+  /// Le de volta um arquivo da pasta.
+  Future<Uint8List> ler(String pasta, String nome);
+
+  /// Os backups do aplicativo que estao na pasta (so' os de nome `gaiafin-*.gfbak`).
+  Future<List<BackupNaPasta>> listar(String pasta);
+
+  /// Apaga um arquivo da pasta. Apagar o que ja' nao existe nao falha.
+  Future<void> apagar(String pasta, String nome);
+
+  /// Salva o arquivo onde quem usa escolher; `false` se desistiu.
+  Future<bool> exportar(String nomeSugerido, Uint8List bytes);
+
+  /// Escolhe o arquivo de backup a restaurar e devolve o conteudo; `null` se desistiu.
+  Future<Uint8List?> escolherBackup();
+}
+
+/// O destino de cada sistema.
+DestinoDoBackup destinoDoSistema() =>
+    Platform.isAndroid ? const DestinoDoCanal() : const DestinoEmDisco();
+
+/// No Android, pelo canal do aparelho: a pasta escolhida no seletor do sistema fica com permissao guardada, sem
+/// pedir acesso aos arquivos.
+class DestinoDoCanal implements DestinoDoBackup {
+  const DestinoDoCanal();
+
+  static const MethodChannel _canal = MethodChannel('gaiafin/arquivos');
+
+  Future<T?> _chamar<T>(String metodo, [Map<String, Object?>? argumentos]) async {
+    try {
+      return await _canal.invokeMethod<T>(metodo, argumentos);
+    } on PlatformException catch (e) {
+      // o canal devolve so' o codigo, como o nucleo
+      throw Falha(codigo: e.code, esperaS: 0);
+    }
+  }
+
+  @override
+  Future<String?> escolherPasta() => _chamar<String>('escolherPasta');
+
+  @override
+  Future<bool> pastaValida(String pasta) async =>
+      await _chamar<bool>('pastaValida', {'pasta': pasta}) ?? false;
+
+  @override
+  Future<String> gravar(String pasta, String nome, Uint8List bytes) async {
+    final gravado = await _chamar<String>('gravar', {
+      'pasta': pasta,
+      'nome': nome,
+      'bytes': bytes,
+    });
+    if (gravado == null) throw const Falha(codigo: 'arquivo.falha', esperaS: 0);
+    return gravado;
+  }
+
+  @override
+  Future<Uint8List> ler(String pasta, String nome) async {
+    final bytes = await _chamar<Uint8List>('ler', {'pasta': pasta, 'nome': nome});
+    if (bytes == null) throw const Falha(codigo: 'arquivo.falha', esperaS: 0);
+    return bytes;
+  }
+
+  @override
+  Future<List<BackupNaPasta>> listar(String pasta) async {
+    final lidos = await _chamar<List<Object?>>('listar', {'pasta': pasta}) ?? const [];
+    return [
+      for (final lido in lidos)
+        if (lido is Map && lido['nome'] is String && lido['ms'] is int)
+          if (nomeDeBackup(lido['nome'] as String))
+            BackupNaPasta(lido['nome'] as String, lido['ms'] as int),
+    ];
+  }
+
+  @override
+  Future<void> apagar(String pasta, String nome) =>
+      _chamar<void>('apagar', {'pasta': pasta, 'nome': nome});
+
+  @override
+  Future<bool> exportar(String nomeSugerido, Uint8List bytes) async =>
+      await _chamar<bool>('exportar', {'nome': nomeSugerido, 'bytes': bytes}) ??
+      false;
+
+  @override
+  Future<Uint8List?> escolherBackup() async {
+    // sem filtro: o `.gfbak` nao tem tipo conhecido no Android e sairia apagado na lista; o nucleo reconhece o
+    // backup pelo conteudo
+    final arquivo = await openFile();
+    return arquivo?.readAsBytes();
+  }
+}
+
+/// No computador, direto no disco: a pasta e' o caminho escolhido.
+class DestinoEmDisco implements DestinoDoBackup {
+  const DestinoEmDisco();
+
+  static const _tipo = XTypeGroup(
+    label: 'Backup do gaiafin',
+    extensions: ['gfbak'],
+  );
+
+  String _caminho(String pasta, String nome) =>
+      '$pasta${Platform.pathSeparator}$nome';
+
+  Future<T> _noDisco<T>(Future<T> Function() fazer, {String? pasta}) async {
+    if (pasta != null && !await Directory(pasta).exists()) {
+      throw const Falha(codigo: 'backup.pasta_perdida', esperaS: 0);
+    }
+    try {
+      return await fazer();
+    } on FileSystemException {
+      throw const Falha(codigo: 'arquivo.falha', esperaS: 0);
+    }
+  }
+
+  @override
+  Future<String?> escolherPasta() =>
+      getDirectoryPath(confirmButtonText: 'Usar esta pasta');
+
+  @override
+  Future<bool> pastaValida(String pasta) => Directory(pasta).exists();
+
+  /// Grava num temporario e troca de nome: o backup nunca fica pela metade com o nome de backup.
+  @override
+  Future<String> gravar(String pasta, String nome, Uint8List bytes) =>
+      _noDisco(pasta: pasta, () async {
+        var livre = nome;
+        for (var n = 1; await File(_caminho(pasta, livre)).exists(); n++) {
+          livre = nome.replaceFirst(extensaoDoBackup, ' ($n)$extensaoDoBackup');
+        }
+        final temporario = File(_caminho(pasta, '$livre.parcial'));
+        try {
+          await temporario.writeAsBytes(bytes, flush: true);
+          await temporario.rename(_caminho(pasta, livre));
+        } on FileSystemException {
+          // CALADO-OK: a falha da gravacao sobe logo abaixo; aqui so' sai o pedaco que ficou
+          await temporario.delete().then((_) {}, onError: (Object _) {});
+          rethrow;
+        }
+        return livre;
+      });
+
+  @override
+  Future<Uint8List> ler(String pasta, String nome) =>
+      _noDisco(pasta: pasta, () => File(_caminho(pasta, nome)).readAsBytes());
+
+  @override
+  Future<List<BackupNaPasta>> listar(String pasta) =>
+      _noDisco(pasta: pasta, () async {
+        final achados = <BackupNaPasta>[];
+        await for (final item in Directory(pasta).list(followLinks: false)) {
+          if (item is! File) continue;
+          final nome = item.path.split(Platform.pathSeparator).last;
+          if (!nomeDeBackup(nome)) continue;
+          final modificado = await item.lastModified();
+          achados.add(BackupNaPasta(nome, modificado.millisecondsSinceEpoch));
+        }
+        return achados;
+      });
+
+  @override
+  Future<void> apagar(String pasta, String nome) =>
+      _noDisco(pasta: pasta, () async {
+        final arquivo = File(_caminho(pasta, nome));
+        if (await arquivo.exists()) await arquivo.delete();
+      });
+
+  @override
+  Future<bool> exportar(String nomeSugerido, Uint8List bytes) async {
+    final local = await getSaveLocation(
+      acceptedTypeGroups: const [_tipo],
+      suggestedName: nomeSugerido,
+      confirmButtonText: 'Salvar',
+    );
+    if (local == null) return false;
+    await _noDisco(() => File(local.path).writeAsBytes(bytes, flush: true));
+    return true;
+  }
+
+  @override
+  Future<Uint8List?> escolherBackup() async {
+    final arquivo = await openFile(acceptedTypeGroups: const [_tipo]);
+    return arquivo?.readAsBytes();
+  }
+}

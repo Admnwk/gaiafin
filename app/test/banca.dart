@@ -10,6 +10,8 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gaiafin/aplicativo.dart';
 import 'package:gaiafin/arquivo.dart';
+import 'package:gaiafin/backup.dart';
+import 'package:gaiafin/nucleo.dart' show Falha;
 import 'package:gaiafin/preferencias.dart';
 import 'package:gaiafin/sessao.dart';
 import 'package:material_ui/material_ui.dart';
@@ -35,6 +37,95 @@ class ArquivosDeMentira implements EscolherArquivo {
   }
 }
 
+/// O destino do backup do teste: pastas na memoria. [proximaPasta] e [proximoBackup] sao o que o seletor devolve
+/// (e esquece); sem eles, quem usa desistiu.
+class DestinoDeMentira implements DestinoDoBackup {
+  DestinoDeMentira(this._agora);
+
+  final DateTime Function() _agora;
+
+  /// Os arquivos de cada pasta: nome -> (bytes, quando).
+  final pastas = <String, Map<String, (Uint8List, int)>>{};
+  String? proximaPasta;
+  Uint8List? proximoBackup;
+
+  /// O codigo da falha que a proxima gravacao lanca.
+  String? falhaAoGravar;
+
+  /// O que a proxima leitura devolve no lugar do gravado (o arquivo estragou no caminho).
+  Uint8List? lidoNoLugar;
+
+  /// Quem usa desiste do seletor do exportar.
+  bool desistirDeExportar = false;
+  final exportados = <(String, Uint8List)>[];
+
+  Map<String, (Uint8List, int)> _da(String pasta) =>
+      pastas[pasta] ?? (throw const Falha(codigo: 'backup.pasta_perdida', esperaS: 0));
+
+  @override
+  Future<String?> escolherPasta() async {
+    final pasta = proximaPasta;
+    proximaPasta = null;
+    if (pasta != null) pastas.putIfAbsent(pasta, () => {});
+    return pasta;
+  }
+
+  @override
+  Future<bool> pastaValida(String pasta) async => pastas.containsKey(pasta);
+
+  @override
+  Future<String> gravar(String pasta, String nome, Uint8List bytes) async {
+    final arquivos = _da(pasta);
+    final falha = falhaAoGravar;
+    if (falha != null) {
+      falhaAoGravar = null;
+      throw Falha(codigo: falha, esperaS: 0);
+    }
+    var livre = nome;
+    for (var n = 1; arquivos.containsKey(livre); n++) {
+      livre = nome.replaceFirst(extensaoDoBackup, ' ($n)$extensaoDoBackup');
+    }
+    arquivos[livre] = (Uint8List.fromList(bytes), _agora().millisecondsSinceEpoch);
+    return livre;
+  }
+
+  @override
+  Future<Uint8List> ler(String pasta, String nome) async {
+    final trocado = lidoNoLugar;
+    if (trocado != null) {
+      lidoNoLugar = null;
+      return trocado;
+    }
+    final arquivo = _da(pasta)[nome];
+    if (arquivo == null) throw const Falha(codigo: 'arquivo.falha', esperaS: 0);
+    return arquivo.$1;
+  }
+
+  @override
+  Future<List<BackupNaPasta>> listar(String pasta) async => [
+    for (final MapEntry(:key, :value) in _da(pasta).entries)
+      if (nomeDeBackup(key)) BackupNaPasta(key, value.$2),
+  ];
+
+  @override
+  Future<void> apagar(String pasta, String nome) async =>
+      _da(pasta).remove(nome);
+
+  @override
+  Future<bool> exportar(String nomeSugerido, Uint8List bytes) async {
+    if (desistirDeExportar) return false;
+    exportados.add((nomeSugerido, bytes));
+    return true;
+  }
+
+  @override
+  Future<Uint8List?> escolherBackup() async {
+    final bytes = proximoBackup;
+    proximoBackup = null;
+    return bytes;
+  }
+}
+
 /// O aplicativo montado sobre o nucleo de mentira, com o relogio na mao do teste.
 class Banca {
   Banca({bool biometria = false}) : cofre = CofreDeMentira(pronto: biometria) {
@@ -45,9 +136,12 @@ class Banca {
       cofre: cofre,
       preferencias: preferencias,
       arquivos: arquivos,
+      destino: destino,
       agora: () => agora,
     );
   }
+
+  late final destino = DestinoDeMentira(() => agora);
 
   final nucleo = NucleoDeMentira();
   final arquivos = ArquivosDeMentira();

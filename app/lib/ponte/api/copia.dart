@@ -22,6 +22,14 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 Future<Uint8List> fazerBackup({required String pasta}) =>
     RustLib.instance.api.crateApiCopiaFazerBackup(pasta: pasta);
 
+/// A marca do banco aberto: muda a cada escrita aceita. O backup automatico so' grava se ela mudou desde o
+/// ultimo backup.
+///
+/// # Errors
+/// `sessao.fechada`; `banco.falha` se a leitura falhar.
+Future<PlatformInt64> marcaDoBanco() =>
+    RustLib.instance.api.crateApiCopiaMarcaDoBanco();
+
 /// Confere o backup relido do lugar onde foi gravado, com a chave do banco aberto: so' depois disso ele conta
 /// como feito. `rascunho` e' a pasta temporaria do aplicativo.
 ///

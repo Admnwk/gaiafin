@@ -654,3 +654,46 @@ fn o_historico_cobre_todos_os_registros() {
         1
     );
 }
+
+// ---------------------------------------------------------------- marca (o backup automatico so' grava se mudou)
+
+#[test]
+fn a_marca_anda_a_cada_escrita_e_so_nela() {
+    let mut b = bancada();
+    assert_eq!(b.banco.marca(), Ok(0), "banco novo, sem operacao");
+    let (casa, carteira, reserva) = historico(&mut b.banco);
+    let ultima = b.banco.operacoes().expect("operacoes");
+    let ultima = ultima.iter().map(|o| o.relogio).max().expect("ha operacao");
+    assert_eq!(b.banco.marca(), Ok(ultima.inteiro()));
+
+    // leitura e escrita recusada nao mexem na marca
+    let marca = b.banco.marca().expect("marca");
+    retrato(&b.banco, casa, [carteira, reserva]);
+    assert!(b
+        .banco
+        .criar(casa, campos_do_lancamento(carteira, 0, "2026-12-14"))
+        .is_err());
+    assert_eq!(b.banco.marca(), Ok(marca));
+
+    // uma escrita aceita muda
+    lancamento(&mut b.banco, casa, carteira, -100, "2026-12-14");
+    let depois = b.banco.marca().expect("marca");
+    assert!(depois > marca, "{depois} > {marca}");
+
+    // sobrevive a fechar e abrir
+    let b = b.reabrir();
+    assert_eq!(b.banco.marca(), Ok(depois));
+}
+
+#[test]
+fn a_marca_conta_tambem_o_que_veio_de_outro_aparelho() {
+    let mut origem = bancada();
+    historico(&mut origem.banco);
+    let mut destino = bancada();
+    destino
+        .banco
+        .receber(&origem.banco.operacoes().expect("operacoes"))
+        .expect("receber");
+    assert_eq!(destino.banco.marca(), origem.banco.marca());
+    assert_ne!(destino.banco.marca(), Ok(0));
+}

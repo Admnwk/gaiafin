@@ -9,7 +9,8 @@
 //! assim que usados.
 
 use super::{
-    abrir_sessao, agora_ms, encerrar, guarda_da, sessao, Falha, Sessao, TipoDeSegredo, BANCO,
+    abrir_sessao, agora_ms, com_banco, encerrar, guarda_da, sessao, Falha, Sessao, TipoDeSegredo,
+    BANCO,
 };
 use fin_core::banco::{Banco, Chave};
 use fin_core::copia::{self, Abertura, Quem};
@@ -74,6 +75,15 @@ pub fn fazer_backup(pasta: String) -> Result<Vec<u8>, Falha> {
         .as_ref()
         .ok_or_else(|| Falha::da_ponte("sessao.demonstracao"))?;
     Ok(copia::gerar(&sessao.banco, chave, &guarda_da(&pasta))?)
+}
+
+/// A marca do banco aberto: muda a cada escrita aceita. O backup automatico so' grava se ela mudou desde o
+/// ultimo backup.
+///
+/// # Errors
+/// `sessao.fechada`; `banco.falha` se a leitura falhar.
+pub fn marca_do_banco() -> Result<i64, Falha> {
+    com_banco(|banco| banco.marca())
 }
 
 /// Confere o backup relido do lugar onde foi gravado, com a chave do banco aberto: so' depois disso ele conta

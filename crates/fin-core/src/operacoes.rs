@@ -143,6 +143,19 @@ impl Banco {
         aparelho(&self.con)
     }
 
+    /// O relogio da ultima operacao do registro (daqui ou recebida), como e' guardado; 0 sem operacao. Muda a cada
+    /// escrita aceita e so' nela: o backup automatico so' grava se ela mudou desde o ultimo.
+    ///
+    /// # Errors
+    /// [`Erro::Banco`] se a leitura falhar.
+    pub fn marca(&self) -> Result<i64, Erro> {
+        Ok(self
+            .con
+            .query_row("SELECT coalesce(max(relogio), 0) FROM operacao", [], |l| {
+                l.get(0)
+            })?)
+    }
+
     /// Todas as operacoes do registro, na ordem do relogio (e, no empate, do aparelho).
     ///
     /// # Errors

@@ -6,7 +6,7 @@
 //! e a senha do backup.
 
 use fin_ffi::api::copia::{
-    conferir_backup, definir_senha_do_backup, fazer_backup, restaurar_backup_na_primeira_vez,
+    conferir_backup, definir_senha_do_backup, fazer_backup, marca_do_banco, restaurar_backup_na_primeira_vez,
     restaurar_backup_por_cima, resumo_do_backup, senha_do_backup_aceita, tem_senha_do_backup,
     AberturaDoBackup,
 };
@@ -277,4 +277,36 @@ fn dois_toques_em_restaurar_por_cima_terminam_com_a_sessao_no_backup() {
     assert!(resultados.iter().all(Result::is_ok), "{resultados:?}");
     assert_eq!(estado_da_sessao(), EstadoDaSessao::Aberta);
     assert_eq!(posicao(espaco, None).expect("posicao").total, 900);
+}
+
+#[test]
+fn a_marca_muda_com_a_escrita_e_volta_igual_ao_reabrir() {
+    let _vez = vez();
+    assert_eq!(codigo(marca_do_banco()), "sessao.fechada");
+    let (pasta, _frase, espaco) = com_banco(10_000, PIN, "Casa");
+    let marca = marca_do_banco().expect("marca");
+    assert_ne!(marca, 0);
+    assert_eq!(marca_do_banco(), Ok(marca), "ler nao muda");
+    salvar_conta(
+        espaco,
+        None,
+        DadosDaConta {
+            nome: "Outra".to_string(),
+            tipo: TipoDeConta::Corrente,
+            saldo_inicial: 0,
+            arquivada: false,
+            cor: None,
+            icone: None,
+            dia_fechamento: None,
+            dia_vencimento: None,
+            limite: None,
+            conta_pagamento: None,
+        },
+    )
+    .expect("conta");
+    let depois = marca_do_banco().expect("marca");
+    assert!(depois > marca, "{depois} > {marca}");
+    fechar();
+    abrir_com_segredo(texto(&pasta), PIN.to_string()).expect("abrir");
+    assert_eq!(marca_do_banco(), Ok(depois));
 }

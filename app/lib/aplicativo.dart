@@ -138,6 +138,8 @@ class _EstadoDoAplicativo extends State<Aplicativo>
         }
         _naTela = false;
         _acertarOsRelogios();
+        // saiu da tela: no Android o sistema pode encerrar o aplicativo a qualquer momento depois daqui
+        unawaited(_sessao.backupAutomatico());
       case .resumed:
         final saiu = _saiuDaTela;
         _saiuDaTela = null;
