@@ -365,7 +365,17 @@ class Sessao extends ChangeNotifier {
     try {
       await preferencias.usarBiometria(true);
     } on Object {
-      await cofre.apagar();
+      try {
+        await cofre.apagar();
+      } on Object catch (erro, pilha) {
+        // CALADO-OK: a chave pode ter ficado no cofre, mas com a biometria desligada (abaixo) ninguem a le; o
+        // proximo ligar escreve por cima e o desligar tenta apagar de novo
+        _relatar(
+          erro,
+          pilha,
+          'ao tirar do cofre a chave da biometria que nao gravou',
+        );
+      }
       try {
         await preferencias.usarBiometria(false);
       } on Object catch (erro, pilha) {
@@ -563,17 +573,29 @@ class Sessao extends ChangeNotifier {
         await destino.apagar(pasta, nome).then((_) {}, onError: (Object _) {});
         rethrow;
       }
-      await preferencias.backupFeito(
-        ms: agora().millisecondsSinceEpoch,
-        marca: marca,
-      );
+      // gravado e conferido: e' backup feito, mesmo que a preferencia nao grave (fica fora do catch abaixo)
+      try {
+        await preferencias.backupFeito(
+          ms: agora().millisecondsSinceEpoch,
+          marca: marca,
+        );
+      } on Object catch (erro, pilha) {
+        // CALADO-OK: o backup esta' na pasta; a memoria ja' conta com ele nesta sessao e, se o disco nao guardar,
+        // o automatico da proxima abertura so' grava mais um
+        _relatar(erro, pilha, 'ao anotar o backup feito');
+      }
     } on Object catch (erro, pilha) {
       final codigo = erro is Falha ? erro.codigo : 'arquivo.falha';
       if (erro is! Falha) _relatar(erro, pilha, 'ao fazer o backup');
-      await preferencias.backupFalhou(
-        codigo: codigo,
-        ms: agora().millisecondsSinceEpoch,
-      );
+      try {
+        await preferencias.backupFalhou(
+          codigo: codigo,
+          ms: agora().millisecondsSinceEpoch,
+        );
+      } on Object catch (erroAoAnotar, pilhaAoAnotar) {
+        // CALADO-OK: a falha do backup e' a que sobe (a tela a mostra); a memoria ja' guarda o motivo para o aviso
+        _relatar(erroAoAnotar, pilhaAoAnotar, 'ao anotar a falha do backup');
+      }
       rethrow;
     }
     await _apagarOsVelhos(pasta);
@@ -601,7 +623,9 @@ class Sessao extends ChangeNotifier {
 
   /// O backup automatico: com pasta, fora dos dados de exemplo, se o ultimo tem [intervaloDoAutomaticoMs] ou mais
   /// e o banco mudou desde ele. Nao lanca: quem chama e' o ciclo de vida; a falha fica para o aviso.
+  /// Antes, a preferencia que o disco recusou e' gravada de novo (o aplicativo pode ser encerrado daqui em diante).
   Future<void> backupAutomatico() async {
+    await preferencias.regravarSeFaltou();
     if (_fase != Fase.aberta || _demonstracao) return;
     await _backupAutomatico();
   }

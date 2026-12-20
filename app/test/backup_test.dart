@@ -6,6 +6,7 @@
 library;
 
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -505,5 +506,55 @@ void main() {
       expect(banca.preferencias.fraseConferida, isFalse);
       expect(banca.sessao.fase, Fase.aberta);
     });
+  });
+
+  group('achados da revisao 2a8fc02', () {
+    test('backup gravado e conferido com a preferencia recusada: e\' backup feito e os velhos saem', () async {
+      final banca = await _aberta();
+      await _comPasta(banca);
+      for (var i = 0; i < backupsGuardados; i++) {
+        banca.agora = banca.agora.add(const Duration(days: 1));
+        await banca.sessao.fazerBackup();
+      }
+      banca.agora = banca.agora.add(const Duration(days: 1));
+      banca.armazem.excecaoAoGravar = const FileSystemException('disco');
+      await banca.sessao.fazerBackup();
+      expect(banca.preferencias.falhaDoBackup, isNull);
+      expect(_nomes(banca), hasLength(backupsGuardados));
+    });
+
+    test('backup que falha com a preferencia recusada: o codigo do backup chega a quem pediu', () async {
+      final banca = await _aberta();
+      await _comPasta(banca);
+      banca.destino.falhaAoGravar = 'arquivo.sem_espaco';
+      banca.armazem.excecaoAoGravar = const FileSystemException('disco');
+      expect(await _codigo(banca.sessao.fazerBackup), 'arquivo.sem_espaco');
+    });
+
+    test('frase nova com o disco recusando: a preferencia e\' regravada ao sair da tela', () async {
+      final banca = await _aberta();
+      await banca.preferencias.marcarFrase(conferida: true);
+      expect(banca.armazem.valores['frase_conferida'], isTrue);
+      banca.armazem.excecaoAoGravar = const FileSystemException('disco');
+      await banca.sessao.novaFrase(pin);
+      expect(banca.preferencias.fraseConferida, isFalse);
+      await banca.sessao.backupAutomatico();
+      expect(banca.armazem.valores['frase_conferida'], isFalse);
+    });
+
+    test(
+      'biometria que nao grava com o cofre que nao apaga: desligada na memoria',
+      () async {
+        final banca = await _aberta(biometria: true);
+        banca.armazem.excecaoAoGravar = const FileSystemException('disco');
+        banca.cofre.excecaoAoApagar = StateError('cofre');
+        await expectLater(
+          banca.sessao.ligarBiometria(),
+          throwsA(isA<FileSystemException>()),
+        );
+        expect(banca.preferencias.biometria, isFalse);
+        expect(await banca.sessao.podeAbrirComBiometria(), isFalse);
+      },
+    );
   });
 }

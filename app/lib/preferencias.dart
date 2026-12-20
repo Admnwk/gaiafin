@@ -150,8 +150,22 @@ class Preferencias extends ChangeNotifier {
       'sem_backup_desde_ms': _semBackupDesdeMs,
     };
     final feita = _gravacao.then((_) => _armazem.gravar(valores));
-    _gravacao = feita.then<void>((_) {}, onError: (Object _) {});
+    // a gravacao leva o mapa inteiro: a ultima que deu certo deixa o disco igual a' memoria
+    _gravacao = feita.then<void>(
+      (_) => _faltouGravar = false,
+      onError: (Object _) => _faltouGravar = true,
+    );
     return feita;
+  }
+
+  /// A ultima gravacao foi recusada: o disco esta' atras da memoria.
+  bool _faltouGravar = false;
+
+  /// Grava de novo o mapa inteiro se a ultima gravacao foi recusada (a frase nova por conferir, por exemplo, nao
+  /// pode voltar como conferida na proxima abertura). Nao lanca: a falha vai ao registro de erros.
+  Future<void> regravarSeFaltou() async {
+    await _gravacao;
+    if (_faltouGravar) await _mudarGosto(() {}, 'que tinha ficado para tras');
   }
 
   /// Gosto tocado na tela (tema, valores a' mostra, sugestao dispensada): vale na hora, mesmo que o disco recuse.
@@ -160,8 +174,8 @@ class Preferencias extends ChangeNotifier {
     try {
       await _mudar(mudanca);
     } on Object catch (erro, pilha) {
-      // CALADO-OK: a escolha vale na tela ate' fechar; na proxima abertura volta a' gravada, e a proxima gravacao
-      // leva o mapa inteiro
+      // CALADO-OK: a escolha vale na tela ate' fechar; a proxima gravacao (ou o `regravarSeFaltou` ao sair da
+      // tela) leva o mapa inteiro; se nenhuma der certo, a proxima abertura volta a' gravada
       FlutterError.reportError(
         FlutterErrorDetails(
           exception: erro,
