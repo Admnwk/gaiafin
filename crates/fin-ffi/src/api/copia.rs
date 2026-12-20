@@ -8,8 +8,10 @@
 //! quem usa escolheu no seletor do sistema, no computador direto no disco). Frase, senha e segredo sao zerados
 //! assim que usados.
 
-use super::{abrir_sessao, agora_ms, fechar_sessao, guarda_da, sessao, Falha, TipoDeSegredo};
-use fin_core::banco::Chave;
+use super::{
+    abrir_sessao, agora_ms, encerrar, guarda_da, sessao, Falha, Sessao, TipoDeSegredo, BANCO,
+};
+use fin_core::banco::{Banco, Chave};
 use fin_core::copia::{self, Abertura, Quem};
 use fin_core::Erro;
 use std::path::Path;
@@ -163,12 +165,25 @@ fn restaurar_por_cima(
     texto: &str,
     segredo: &str,
 ) -> Result<(), Falha> {
+    // a trava da sessao fica presa do comeco ao fim, como em `trocar_sessao`: dois toques em Restaurar passam um de
+    // cada vez, e nenhuma chamada usa o banco no meio da troca
+    let mut atual = sessao();
+    let anterior = {
+        let aberta = atual
+            .as_ref()
+            .ok_or_else(|| Falha::da_ponte("sessao.fechada"))?;
+        let chave = aberta
+            .chave
+            .as_ref()
+            .ok_or_else(|| Falha::da_ponte("sessao.demonstracao"))?;
+        Chave::de_bytes(*chave.expor())
+    };
     let guarda = guarda_da(pasta);
-    let anterior = chave_da_sessao()?;
     // tudo que pode ser recusado e' conferido com a sessao aberta: o segredo e o backup
     guarda.abrir(segredo, agora_ms())?;
     let aberto = abrir_o_backup(bytes, abertura, texto)?;
-    fechar_sessao();
+    encerrar(atual.take());
+    let caminho = Path::new(pasta).join(BANCO);
     match copia::restaurar(
         aberto,
         &guarda,
@@ -177,10 +192,18 @@ fn restaurar_por_cima(
             agora_ms: agora_ms(),
         },
     ) {
-        Ok(chave) => abrir_sessao(pasta, chave),
+        Ok(chave) => {
+            *atual = Some(Sessao::do_banco(Banco::abrir(&caminho, &chave)?, chave));
+            Ok(())
+        }
         Err(e) => {
-            // o banco que havia ficou como estava: a sessao volta para ele
-            abrir_sessao(pasta, anterior)?;
+            // a troca que ficou no meio termina antes de reabrir; reabre o banco que havia e, se ele nao abrir
+            // mais (a troca chegou a acontecer), a sessao fica fechada e o PIN abre de novo. O erro e' o da causa.
+            // CALADO-OK: quem usa ve o erro da restauracao e, sem sessao, a tela de desbloqueio
+            let _ = copia::terminar_restauracao(&guarda);
+            if let Ok(banco) = Banco::abrir(&caminho, &anterior) {
+                *atual = Some(Sessao::do_banco(banco, anterior));
+            }
             Err(e.into())
         }
     }

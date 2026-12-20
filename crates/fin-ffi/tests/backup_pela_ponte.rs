@@ -245,3 +245,36 @@ fn a_situacao_da_guarda_termina_a_restauracao_pendente() {
     assert!(!banco_novo.exists() && !guarda_nova.exists());
     abrir_com_segredo(texto(&pasta), PIN.to_string()).expect("o banco que havia abre");
 }
+
+#[test]
+fn dois_toques_em_restaurar_por_cima_terminam_com_a_sessao_no_backup() {
+    let _vez = vez();
+    let (origem, frase, espaco) = com_banco(900, PIN, "Origem");
+    let bytes = fazer_backup(texto(&origem)).expect("backup");
+    fechar();
+    let (destino, _, _) = com_banco(777, OUTRO_PIN, "Daqui");
+    let largada = std::sync::Barrier::new(2);
+    let resultados: Vec<Result<(), Falha>> = std::thread::scope(|s| {
+        let toques: Vec<_> = (0..2)
+            .map(|_| {
+                s.spawn(|| {
+                    largada.wait();
+                    restaurar_backup_por_cima(
+                        texto(&destino),
+                        bytes.clone(),
+                        AberturaDoBackup::Frase,
+                        frase.clone(),
+                        OUTRO_PIN.to_string(),
+                    )
+                })
+            })
+            .collect();
+        toques
+            .into_iter()
+            .map(|t| t.join().expect("toque"))
+            .collect()
+    });
+    assert!(resultados.iter().all(Result::is_ok), "{resultados:?}");
+    assert_eq!(estado_da_sessao(), EstadoDaSessao::Aberta);
+    assert_eq!(posicao(espaco, None).expect("posicao").total, 900);
+}

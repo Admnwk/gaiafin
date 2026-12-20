@@ -64,6 +64,17 @@ struct Sessao {
     descartar: Vec<PathBuf>,
 }
 
+impl Sessao {
+    /// A sessao do banco de quem usa, aberto com a chave.
+    fn do_banco(banco: Banco, chave: Chave) -> Self {
+        Self {
+            banco,
+            chave: Some(chave),
+            descartar: Vec::new(),
+        }
+    }
+}
+
 static SESSAO: Mutex<Option<Sessao>> = Mutex::new(None);
 
 /// A sessao, mesmo que uma chamada anterior tenha parado no meio: o que ela guarda continua valendo.
@@ -120,11 +131,10 @@ fn guarda_da(pasta: &str) -> Guarda {
 
 fn abrir_sessao(pasta: &str, chave: Chave) -> Result<(), Falha> {
     trocar_sessao(|| {
-        Ok(Sessao {
-            banco: Banco::abrir(&Path::new(pasta).join(BANCO), &chave)?,
-            chave: Some(chave),
-            descartar: Vec::new(),
-        })
+        Ok(Sessao::do_banco(
+            Banco::abrir(&Path::new(pasta).join(BANCO), &chave)?,
+            chave,
+        ))
     })
 }
 
