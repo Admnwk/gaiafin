@@ -109,7 +109,7 @@ class Arquivos(private val tela: ComponentActivity) {
         }
         if (!guardada) return false
         return try {
-            consultar(pasta) { }
+            consultar(pasta) { _, _, _ -> }
             true
         } catch (e: SecurityException) {
             false
