@@ -139,15 +139,19 @@ class Preferencias extends ChangeNotifier {
   /// Muda e grava; a falha do disco volta a quem pediu e a memoria volta ao de antes ([voltar] so' desfaz o campo
   /// que ainda tem o valor que esta mudanca pos). Se outra mudanca entrou depois, a gravacao dela levou o mapa com
   /// esta mudanca: o mapa desfeito e' gravado de novo, para o disco nao ficar com o que a tela disse ter falhado.
-  Future<void> _mudarOuVoltar(VoidCallback mudanca, VoidCallback voltar) async {
+  Future<void> _mudarOuVoltar(
+    VoidCallback mudanca,
+    void Function({required bool outraDepois}) voltar,
+  ) async {
     final gravacao = _mudar(mudanca);
     final esta = _mudancas;
     try {
       await gravacao;
     } on Object {
-      voltar();
+      final outraDepois = _mudancas != esta;
+      voltar(outraDepois: outraDepois);
       notifyListeners();
-      if (_mudancas != esta) {
+      if (outraDepois) {
         try {
           await _mudar(() {});
         } on Object catch (erro, pilha) {
@@ -246,7 +250,9 @@ class Preferencias extends ChangeNotifier {
   Future<void> _porConferir() {
     final antes = _fraseConferida;
     // a frase nao trocou: a memoria volta a' que o disco guarda
-    return _mudarOuVoltar(() => _fraseConferida = false, () {
+    return _mudarOuVoltar(() => _fraseConferida = false, ({
+      required outraDepois,
+    }) {
       // conferida depois (outra mudanca): fica
       if (!_fraseConferida) _fraseConferida = antes;
     });
@@ -276,17 +282,17 @@ class Preferencias extends ChangeNotifier {
         _falhaDoBackup = null;
         _falhaDoBackupMs = null;
       },
-      () {
-        // so' o que ainda tem o valor que esta mudanca pos: um backup anotado depois fica
+      ({required outraDepois}) {
+        // a pasta, so' se ainda e' a que esta mudanca pos; o ultimo backup e a falha, so' sem outra mudanca depois
+        // (um backup anotado depois tambem os deixa nulos, e a falha antiga nao pode voltar por cima dele)
         if (_pastaDoBackup == pasta) _pastaDoBackup = antes.$1;
-        if (esqueceuOUltimo && _ultimoBackupMs == null) {
+        if (outraDepois) return;
+        if (esqueceuOUltimo) {
           _ultimoBackupMs = antes.$2;
           _marcaDoUltimoBackup = antes.$3;
         }
-        if (_falhaDoBackup == null && _falhaDoBackupMs == null) {
-          _falhaDoBackup = antes.$4;
-          _falhaDoBackupMs = antes.$5;
-        }
+        _falhaDoBackup = antes.$4;
+        _falhaDoBackupMs = antes.$5;
       },
     );
   }

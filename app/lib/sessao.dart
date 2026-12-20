@@ -310,6 +310,23 @@ class Sessao extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// O nucleo recusou ao CONFERIR, antes de gravar qualquer coisa: o segredo (`guarda.rs` `abrir_lido`), o backup
+  /// (`copia.rs` `abrir`) ou a sessao. Depois da troca so' saem `arquivo.*` e `banco.*`.
+  static bool _recusadoAoConferir(Object erro) =>
+      erro is Falha &&
+      const {
+        'guarda.segredo_errado',
+        'guarda.aguarde',
+        'guarda.frase_errada',
+        'backup.senha_errada',
+        'backup.sem_senha',
+        'backup.nao_e_backup',
+        'backup.ilegivel',
+        'backup.grande',
+        'sessao.fechada',
+        'sessao.demonstracao',
+      }.contains(erro.codigo);
+
   void _relatar(Object erro, StackTrace pilha, String quando) {
     FlutterError.reportError(
       FlutterErrorDetails(
@@ -345,9 +362,12 @@ class Sessao extends ChangeNotifier {
     final String frase;
     try {
       frase = await nucleo.novaFrase(segredo);
-    } on Object {
-      // PIN errado, por exemplo: a frase velha segue valendo e segue conferida
-      if (conferidaAntes) await preferencias.marcarFrase(conferida: true);
+    } on Object catch (erro) {
+      // PIN errado, por exemplo: a frase velha segue valendo e segue conferida. Outra falha pode vir depois de a
+      // guarda trocar de nome (`trocar_nome` sincroniza a pasta depois do rename): fica por conferir
+      if (conferidaAntes && _recusadoAoConferir(erro)) {
+        await preferencias.marcarFrase(conferida: true);
+      }
       rethrow;
     }
     if (preferencias.pastaDoBackup != null) {
@@ -723,9 +743,10 @@ class Sessao extends ChangeNotifier {
       await _naFilaDoBackup(
         () => nucleo.restaurarPorCima(bytes, abertura, texto, segredo),
       );
-    } on Object {
-      // o banco nao trocou: a frase dele segue como estava
-      if (!pelaFrase && conferidaAntes) {
+    } on Object catch (erro) {
+      // recusado ao conferir, o banco nao trocou e a frase dele segue como estava; outra falha pode vir depois da
+      // troca (a ponte diz "a troca chegou a acontecer"): fica por conferir
+      if (!pelaFrase && conferidaAntes && _recusadoAoConferir(erro)) {
         await preferencias.marcarFrase(conferida: true);
       }
       rethrow;

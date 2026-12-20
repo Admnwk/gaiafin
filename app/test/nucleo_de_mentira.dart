@@ -1393,7 +1393,15 @@ class NucleoDeMentira with _Importacao implements Nucleo {
     final copia = _lerBackup(bytes);
     _abrirCopia(copia, abertura, texto);
     _trocarPelo(copia);
+    final depois = excecaoDepoisDaTroca;
+    if (depois != null) {
+      excecaoDepoisDaTroca = null;
+      throw depois;
+    }
   }
+
+  /// Lancado (uma vez) pela proxima restauracao por cima DEPOIS de trocar o banco (a pasta que nao sincronizou).
+  Object? excecaoDepoisDaTroca;
 
   /// Lancado (uma vez) pela proxima pergunta se ha' senha do backup.
   Object? excecaoNaSenhaDoBackup;

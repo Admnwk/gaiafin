@@ -315,6 +315,23 @@ void main() {
       expect(armazem.valores['frase_conferida'], isTrue);
     });
 
+    test(
+      'pasta recusada com um backup anotado atras: a falha antiga nao volta',
+      () async {
+        final armazem = ArmazemDeMentira();
+        final preferencias = Preferencias(armazem);
+        await preferencias.backupFalhou(codigo: 'arquivo.falha', ms: 1);
+        armazem.excecaoAoGravar = const FileSystemException('disco');
+        final pasta = preferencias.usarPastaDoBackup('P');
+        final feito = preferencias.backupFeito(ms: 2, marca: 3);
+        await expectLater(pasta, throwsA(isA<FileSystemException>()));
+        await feito;
+        expect(preferencias.falhaDoBackup, isNull);
+        expect(preferencias.ultimoBackupMs, 2);
+        expect(armazem.valores['falha_do_backup'], isNull);
+      },
+    );
+
     test('gosto que nao grava vale na tela e nao derruba quem tocou', () async {
       final armazem = ArmazemDeMentira()..recusasAoGravar = 4;
       final preferencias = Preferencias(armazem);

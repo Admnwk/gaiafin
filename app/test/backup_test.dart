@@ -658,4 +658,51 @@ void main() {
       expect(banca.preferencias.pastaDoBackup, _pasta);
     });
   });
+
+  group('achados da revisao c3ecdf1', () {
+    test('restaurar pela senha que falha depois da troca: a frase do backup fica por conferir', () async {
+      final banca = await _aberta();
+      await banca.preferencias.marcarFrase(conferida: true);
+      final bytes = banca.nucleo.backupDeOutroAparelho(
+        senha: 'uma senha longa do backup',
+      );
+      banca.nucleo.excecaoDepoisDaTroca = const Falha(
+        codigo: 'arquivo.falha',
+        esperaS: 0,
+      );
+      await expectLater(
+        banca.sessao.restaurarPorCima(
+          bytes,
+          AberturaDoBackup.senha,
+          'uma senha longa do backup',
+          pin,
+        ),
+        throwsA(isA<Falha>()),
+      );
+      expect(banca.preferencias.fraseConferida, isFalse);
+    });
+
+    test(
+      'restaurar pela senha errada do backup: a frase segue conferida',
+      () async {
+        final banca = await _aberta();
+        await banca.preferencias.marcarFrase(conferida: true);
+        final bytes = banca.nucleo.backupDeOutroAparelho(
+          senha: 'uma senha longa do backup',
+        );
+        expect(
+          await _codigo(
+            () => banca.sessao.restaurarPorCima(
+              bytes,
+              AberturaDoBackup.senha,
+              'outra senha longa qualquer',
+              pin,
+            ),
+          ),
+          'backup.senha_errada',
+        );
+        expect(banca.preferencias.fraseConferida, isTrue);
+      },
+    );
+  });
 }
