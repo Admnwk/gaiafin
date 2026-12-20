@@ -6,7 +6,115 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../nucleo.dart';
 import '../pecas.dart';
+
+/// Quantas palavras tem a frase de recuperacao.
+const int palavrasDaFrase = 24;
+
+/// As palavras digitadas, sem os espacos.
+List<String> palavrasDe(String texto) =>
+    texto.trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
+
+/// Digitar a frase de recuperacao: o campo, a contagem das palavras e as palavras da lista que completam a que esta'
+/// sendo digitada. Serve a recuperacao do acesso e a restauracao do backup.
+class CampoDaFrase extends StatefulWidget {
+  const CampoDaFrase({
+    super.key,
+    required this.controle,
+    required this.nucleo,
+    required this.aoMudar,
+    this.erro,
+  });
+
+  final TextEditingController controle;
+  final Nucleo nucleo;
+  final String? erro;
+
+  /// O texto mudou (digitado ou completado).
+  final VoidCallback aoMudar;
+
+  @override
+  State<CampoDaFrase> createState() => _EstadoDoCampoDaFrase();
+}
+
+class _EstadoDoCampoDaFrase extends State<CampoDaFrase> {
+  /// A frase escondida, para quem digita perto de outros. Comeca a' mostra: digitar 24 palavras sem ver erra
+  /// facil, e a captura de tela ja' fica de fora no Android.
+  bool _oculta = false;
+
+  /// As palavras da lista que completam a que esta' sendo digitada.
+  List<String> _sugestoes() {
+    final texto = widget.controle.text;
+    if (texto.isEmpty || texto.endsWith(' ') || texto.endsWith('\n')) {
+      return const [];
+    }
+    final palavras = palavrasDe(texto);
+    if (palavras.isEmpty || palavras.last.length < 2) return const [];
+    final achadas = widget.nucleo.completarPalavra(palavras.last, 4);
+    return achadas.length == 1 && achadas.first == palavras.last.toLowerCase()
+        ? const []
+        : achadas;
+  }
+
+  void _completar(String palavra) {
+    final palavras = palavrasDe(widget.controle.text)..removeLast();
+    final texto = '${[...palavras, palavra].join(' ')} ';
+    widget.controle.value = TextEditingValue(
+      text: texto,
+      selection: TextSelection.collapsed(offset: texto.length),
+    );
+    widget.aoMudar();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final quantas = palavrasDe(widget.controle.text).length;
+    return Column(
+      crossAxisAlignment: .stretch,
+      children: [
+        TextField(
+          key: const Key('frase'),
+          controller: widget.controle,
+          // escondido, o texto e' de uma linha so' (o campo de senha nao quebra linha)
+          obscureText: _oculta,
+          minLines: _oculta ? 1 : 4,
+          maxLines: _oculta ? 1 : 8,
+          autofocus: true,
+          autocorrect: false,
+          enableSuggestions: false,
+          keyboardType: TextInputType.visiblePassword,
+          decoration: InputDecoration(
+            hintText: 'primeira segunda terceira…',
+            helperText: '$quantas de $palavrasDaFrase palavras',
+            errorText: widget.erro,
+            errorMaxLines: 3,
+            suffixIcon: IconButton(
+              key: const Key('ocultar_frase'),
+              tooltip: _oculta ? 'Mostrar a frase' : 'Esconder a frase',
+              icon: Icon(_oculta ? Icons.visibility : Icons.visibility_off),
+              onPressed: () => setState(() => _oculta = !_oculta),
+            ),
+          ),
+          onChanged: (_) => widget.aoMudar(),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          children: [
+            // as sugestoes mostram a palavra digitada: com a frase escondida, somem
+            if (!_oculta)
+              for (final palavra in _sugestoes())
+                ActionChip(
+                  label: Text(palavra),
+                  onPressed: () => _completar(palavra),
+                ),
+          ],
+        ),
+      ],
+    );
+  }
+}
 
 /// Mostra as palavras da frase de recuperacao, numeradas, para quem usa anotar.
 class MostrarFrase extends StatelessWidget {

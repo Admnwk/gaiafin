@@ -48,6 +48,10 @@ const escritasDoNucleo = {
   'casarTransferencia',
   'parearItens',
   'salvarRegra',
+  'fazerBackup',
+  'restaurarNaPrimeiraVez',
+  'restaurarPorCima',
+  'definirSenhaDoBackup',
 };
 
 /// O que so' le (ou fecha, que pode repetir sem estrago).
@@ -79,6 +83,11 @@ const leiturasDoNucleo = {
   'caixa',
   'itensNaCaixa',
   'regras',
+  'marca',
+  'conferirBackup',
+  'resumoDoBackup',
+  'temSenhaDoBackup',
+  'senhaDoBackupAceita',
 };
 
 const escritasDaSessao = {
@@ -92,6 +101,13 @@ const escritasDaSessao = {
   'desligarBiometria',
   'entrarNaDemonstracao',
   'concluirPrimeiraVez',
+  'escolherPastaDoBackup',
+  'esquecerPastaDoBackup',
+  'fazerBackup',
+  'exportarBackup',
+  'restaurarNaPrimeiraVez',
+  'restaurarPorCima',
+  'definirSenhaDoBackup',
 };
 
 /// `bloquear` fecha e pode repetir; `recarregar` e `depoisDeGravar` so' leem; `conta`/`categoria` procuram na lista.
@@ -104,6 +120,11 @@ const leiturasDaSessao = {
   'conferirODia',
   'conta',
   'categoria',
+  'backupAutomatico',
+  'pastaDoBackupValida',
+  'escolherBackup',
+  'resumoDoBackup',
+  'temSenhaDoBackup',
 };
 
 /// Os nomes dos metodos publicos declarados no corpo da classe [classe] de [fonte], qualquer que seja o retorno

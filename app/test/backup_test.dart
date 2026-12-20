@@ -1,0 +1,509 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+/// O backup pela sessao: fazer, conferir o relido, guardar os 7 mais novos, o automatico, exportar e restaurar.
+library;
+
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:gaiafin/backup.dart';
+import 'package:gaiafin/nucleo.dart';
+import 'package:gaiafin/sessao.dart';
+
+import 'banca.dart';
+
+const _pasta = 'pasta-do-backup';
+
+/// Uma sessao aberta com os dados de quem usa.
+Future<Banca> _aberta({bool biometria = false}) async {
+  final banca = Banca(biometria: biometria);
+  await banca.sessao.iniciar();
+  await banca.sessao.criar(pin, TipoDeSegredo.pin);
+  await banca.sessao.concluirPrimeiraVez();
+  return banca;
+}
+
+Future<void> _lancar(Banca banca, {int valor = -1500}) async {
+  final sessao = banca.sessao;
+  await banca.nucleo.salvarLancamento(
+    sessao.espaco,
+    null,
+    DadosDoLancamento(
+      conta: sessao.contas.first.id,
+      valor: valor,
+      data: sessao.hoje,
+      descricao: 'padaria',
+    ),
+  );
+  await sessao.depoisDeGravar();
+}
+
+Future<void> _comPasta(Banca banca) async {
+  banca.destino.proximaPasta = _pasta;
+  expect(await banca.sessao.escolherPastaDoBackup(), isTrue);
+}
+
+List<String> _nomes(Banca banca) =>
+    banca.destino.pastas[_pasta]!.keys.toList()..sort();
+
+Future<String> _codigo(Future<Object?> Function() fazer) async {
+  try {
+    await fazer();
+  } on Falha catch (f) {
+    return f.codigo;
+  }
+  fail('devia falhar');
+}
+
+void main() {
+  test('o nome do backup leva a data e a hora do aparelho', () {
+    expect(
+      nomeDoBackup(DateTime(2026, 3, 4, 5, 6)),
+      'gaiafin-2026-03-04-0506.gfbak',
+    );
+    expect(nomeDeBackup('gaiafin-2026-03-04-0506 (1).gfbak'), isTrue);
+    expect(nomeDeBackup('gaiafin-2026-03-04-0506.gfbak.parcial'), isFalse);
+    expect(nomeDeBackup('outro-2026.gfbak'), isFalse);
+    expect(
+      comecaComoBackup(Uint8List.fromList(utf8.encode('GAIAFIN-BACKUP\nx'))),
+      isTrue,
+    );
+    expect(
+      comecaComoBackup(Uint8List.fromList(utf8.encode('GAIAFIN'))),
+      isFalse,
+    );
+  });
+
+  test(
+    'sem pasta nao ha backup; escolher a pasta ja grava o primeiro, conferido',
+    () async {
+      final banca = await _aberta();
+      expect(await _codigo(banca.sessao.fazerBackup), 'backup.sem_pasta');
+      expect(banca.nucleo.backupsFeitos, 0);
+
+      // desistiu do seletor: nada muda
+      expect(await banca.sessao.escolherPastaDoBackup(), isFalse);
+      expect(banca.preferencias.pastaDoBackup, isNull);
+
+      await _comPasta(banca);
+      expect(banca.preferencias.pastaDoBackup, _pasta);
+      expect(_nomes(banca), ['gaiafin-2026-12-14-1000.gfbak']);
+      expect(
+        banca.preferencias.ultimoBackupMs,
+        banca.agora.millisecondsSinceEpoch,
+      );
+      expect(banca.preferencias.falhaDoBackup, isNull);
+      expect(await banca.sessao.pastaDoBackupValida(), isTrue);
+    },
+  );
+
+  test(
+    'o relido que nao confere sai da pasta e nao conta como feito',
+    () async {
+      final banca = await _aberta();
+      await _comPasta(banca);
+      final ultimo = banca.preferencias.ultimoBackupMs;
+      banca.agora = banca.agora.add(const Duration(hours: 1));
+      banca.destino.lidoNoLugar = banca.nucleo.backupDeOutroAparelho();
+
+      expect(await _codigo(banca.sessao.fazerBackup), 'backup.ilegivel');
+      expect(_nomes(banca), ['gaiafin-2026-12-14-1000.gfbak']);
+      expect(banca.preferencias.ultimoBackupMs, ultimo);
+      expect(banca.preferencias.falhaDoBackup, 'backup.ilegivel');
+      expect(banca.sessao.backupPedeAtencao, isTrue);
+
+      // o proximo que da' certo limpa o aviso
+      await banca.sessao.fazerBackup();
+      expect(banca.preferencias.falhaDoBackup, isNull);
+      expect(banca.sessao.backupPedeAtencao, isFalse);
+    },
+  );
+
+  test(
+    'a pasta guarda os 7 mais novos e nao apaga o que nao e backup',
+    () async {
+      final banca = await _aberta();
+      await _comPasta(banca);
+      final pasta = banca.destino.pastas[_pasta]!;
+      // nome de backup, conteudo de outro programa, mais velho que todos: fica
+      pasta['gaiafin-2000-01-01-0000.gfbak'] = (
+        Uint8List.fromList(utf8.encode('nao sou backup')),
+        0,
+      );
+      pasta['notas.txt'] = (Uint8List(3), 0);
+      for (var i = 0; i < 9; i++) {
+        banca.agora = banca.agora.add(const Duration(days: 1));
+        await banca.sessao.fazerBackup();
+      }
+      final nomes = _nomes(banca);
+      expect(nomes, contains('gaiafin-2000-01-01-0000.gfbak'));
+      expect(nomes, contains('notas.txt'));
+      final nossos = nomes.where((n) => n.startsWith('gaiafin-2026')).toList();
+      expect(nossos, hasLength(backupsGuardados));
+      expect(nossos.first, 'gaiafin-2026-12-17-1000.gfbak');
+      expect(nossos.last, 'gaiafin-2026-12-23-1000.gfbak');
+    },
+  );
+
+  test('dois backups no mesmo minuto nao se apagam', () async {
+    final banca = await _aberta();
+    await _comPasta(banca);
+    await banca.sessao.fazerBackup();
+    expect(_nomes(banca), [
+      'gaiafin-2026-12-14-1000 (1).gfbak',
+      'gaiafin-2026-12-14-1000.gfbak',
+    ]);
+  });
+
+  group('o automatico', () {
+    test('so grava com 20 h desde o ultimo e o banco mudado', () async {
+      final banca = await _aberta();
+      await _comPasta(banca);
+      expect(banca.nucleo.backupsFeitos, 1);
+
+      // mudou, mas faz pouco tempo
+      await _lancar(banca);
+      banca.agora = banca.agora.add(const Duration(hours: 19));
+      await banca.sessao.backupAutomatico();
+      expect(banca.nucleo.backupsFeitos, 1);
+
+      // tempo de sobra e mudou: grava
+      banca.agora = banca.agora.add(const Duration(hours: 1));
+      await banca.sessao.backupAutomatico();
+      expect(banca.nucleo.backupsFeitos, 2);
+
+      // tempo de sobra e nada mudou: nao grava
+      banca.agora = banca.agora.add(const Duration(days: 3));
+      await banca.sessao.backupAutomatico();
+      expect(banca.nucleo.backupsFeitos, 2);
+    });
+
+    test('o relogio do aparelho recuado grava', () async {
+      final banca = await _aberta();
+      await _comPasta(banca);
+      await _lancar(banca);
+      banca.agora = banca.agora.subtract(const Duration(days: 2));
+      await banca.sessao.backupAutomatico();
+      expect(banca.nucleo.backupsFeitos, 2);
+    });
+
+    test('grava ao bloquear, antes de fechar o banco', () async {
+      final banca = await _aberta();
+      await _comPasta(banca);
+      await _lancar(banca);
+      banca.agora = banca.agora.add(const Duration(days: 1));
+      await banca.sessao.bloquear();
+      expect(banca.sessao.fase, Fase.bloqueada);
+      expect(banca.nucleo.backupsFeitos, 2);
+      expect(banca.nucleo.aberto, isFalse);
+    });
+
+    test('a falha nao para nada e fica no aviso', () async {
+      final banca = await _aberta();
+      await _comPasta(banca);
+      await _lancar(banca);
+      banca.agora = banca.agora.add(const Duration(days: 1));
+      banca.destino.pastas.remove(_pasta);
+      await banca.sessao.backupAutomatico();
+      expect(banca.preferencias.falhaDoBackup, 'backup.pasta_perdida');
+      expect(banca.sessao.backupPedeAtencao, isTrue);
+      expect(await banca.sessao.pastaDoBackupValida(), isFalse);
+      await banca.sessao.bloquear();
+      expect(banca.sessao.fase, Fase.bloqueada);
+    });
+
+    test('sem pasta e nos dados de exemplo nao grava', () async {
+      final banca = await _aberta();
+      await _lancar(banca);
+      banca.agora = banca.agora.add(const Duration(days: 1));
+      await banca.sessao.backupAutomatico();
+      expect(banca.nucleo.backupsFeitos, 0);
+
+      await _comPasta(banca);
+      await banca.sessao.bloquear();
+      await banca.sessao.entrarNaDemonstracao();
+      banca.agora = banca.agora.add(const Duration(days: 2));
+      await banca.sessao.backupAutomatico();
+      await banca.sessao.bloquear();
+      expect(banca.nucleo.backupsFeitos, 1);
+      expect(await _codigo(banca.sessao.exportarBackup), 'sessao.fechada');
+    });
+  });
+
+  test('o aviso do Inicio: com lancamento e sem backup ha 7 dias', () async {
+    final banca = await _aberta();
+    expect(banca.sessao.backupPedeAtencao, isFalse, reason: 'sem lancamento');
+    // sem backup nenhum, os 7 dias contam de quando o banco foi visto com lancamento
+    banca.agora = banca.agora.add(const Duration(days: 30));
+    await _lancar(banca);
+    expect(
+      banca.preferencias.semBackupDesdeMs,
+      banca.agora.millisecondsSinceEpoch,
+    );
+    expect(banca.sessao.backupPedeAtencao, isFalse);
+    banca.agora = banca.agora.add(const Duration(days: 7));
+    expect(banca.sessao.backupPedeAtencao, isTrue, reason: 'nunca fez');
+
+    await _comPasta(banca);
+    expect(banca.sessao.backupPedeAtencao, isFalse);
+    banca.agora = banca.agora.add(const Duration(days: 6, hours: 23));
+    expect(banca.sessao.backupPedeAtencao, isFalse);
+    banca.agora = banca.agora.add(const Duration(hours: 1));
+    expect(banca.sessao.backupPedeAtencao, isTrue);
+  });
+
+  test('exportar confere e entrega ao seletor; desistir nao falha', () async {
+    final banca = await _aberta();
+    expect(await banca.sessao.exportarBackup(), isTrue);
+    expect(banca.destino.exportados.single.$1, 'gaiafin-2026-12-14-1000.gfbak');
+    banca.destino.desistirDeExportar = true;
+    expect(await banca.sessao.exportarBackup(), isFalse);
+  });
+
+  group('restaurar', () {
+    test('na primeira vez, pela frase do outro aparelho', () async {
+      final banca = Banca();
+      await banca.sessao.iniciar();
+      expect(banca.sessao.fase, Fase.primeiraVez);
+      final bytes = banca.nucleo.backupDeOutroAparelho(chave: 9);
+      final resumo = await banca.sessao.resumoDoBackup(bytes);
+      expect(resumo.temSenha, isFalse);
+
+      await banca.sessao.restaurarNaPrimeiraVez(
+        bytes,
+        AberturaDoBackup.frase,
+        fraseDeMentira,
+        pin,
+        TipoDeSegredo.pin,
+      );
+      expect(banca.sessao.fase, Fase.aberta);
+      expect(banca.nucleo.chaveDoBanco, 9);
+      expect(banca.preferencias.fraseConferida, isTrue);
+    });
+
+    test(
+      'por cima, sem pasta, desistir de exportar o atual cancela tudo',
+      () async {
+        final banca = await _aberta();
+        await _lancar(banca);
+        final antes = banca.nucleo.lancados;
+        banca.destino.desistirDeExportar = true;
+        final bytes = banca.nucleo.backupDeOutroAparelho();
+        expect(
+          await _codigo(
+            () => banca.sessao.restaurarPorCima(
+              bytes,
+              AberturaDoBackup.frase,
+              fraseDeMentira,
+              pin,
+            ),
+          ),
+          'backup.sem_copia_do_atual',
+        );
+        expect(banca.nucleo.lancados, antes);
+        expect(banca.nucleo.chaveDoBanco, 7);
+      },
+    );
+
+    test('por cima, com pasta: o atual vai antes para a pasta e a biometria e refeita', () async {
+      final banca = await _aberta(biometria: true);
+      await banca.sessao.ligarBiometria();
+      expect(banca.cofre.chave!.first, 7);
+      await _lancar(banca);
+      await _comPasta(banca);
+      banca.agora = banca.agora.add(const Duration(minutes: 5));
+      final bytes = banca.nucleo.backupDeOutroAparelho(
+        senha: 'uma senha longa do backup',
+      );
+
+      await banca.sessao.restaurarPorCima(
+        bytes,
+        AberturaDoBackup.senha,
+        'uma senha longa do backup',
+        pin,
+      );
+      expect(_nomes(banca), hasLength(2), reason: 'o atual foi guardado antes');
+      expect(banca.nucleo.lancados, isEmpty);
+      expect(banca.nucleo.chaveDoBanco, 9);
+      expect(banca.cofre.chave!.first, 9, reason: 'a chave do cofre e a nova');
+      expect(banca.preferencias.biometria, isTrue);
+      expect(banca.preferencias.ultimoBackupMs, isNull);
+      expect(banca.preferencias.fraseConferida, isFalse);
+      expect(banca.sessao.fase, Fase.aberta);
+    });
+
+    test('por cima com o PIN errado nao troca nada', () async {
+      final banca = await _aberta();
+      await _lancar(banca);
+      await _comPasta(banca);
+      final antes = banca.nucleo.lancados;
+      final bytes = banca.nucleo.backupDeOutroAparelho();
+      expect(
+        await _codigo(
+          () => banca.sessao.restaurarPorCima(
+            bytes,
+            AberturaDoBackup.frase,
+            fraseDeMentira,
+            '99999999',
+          ),
+        ),
+        'guarda.segredo_errado',
+      );
+      expect(banca.nucleo.lancados, antes);
+      expect(banca.preferencias.ultimoBackupMs, isNotNull);
+    });
+  });
+
+  test('a frase nova ja grava um backup que abre com ela', () async {
+    final banca = await _aberta();
+    await _comPasta(banca);
+    banca.agora = banca.agora.add(const Duration(minutes: 1));
+    await banca.sessao.novaFrase(pin);
+    expect(banca.nucleo.backupsFeitos, 2);
+  });
+
+  group('achados da revisao 52414fb', () {
+    test('depois de restaurar por cima, o cofre que quebra nao impede as listas do backup', () async {
+      final banca = await _aberta(biometria: true);
+      await banca.sessao.ligarBiometria();
+      await _lancar(banca);
+      await _comPasta(banca);
+      banca.cofre.excecaoAoApagar = StateError('cofre quebrou');
+      final bytes = banca.nucleo.backupDeOutroAparelho();
+      await banca.sessao.restaurarPorCima(
+        bytes,
+        AberturaDoBackup.frase,
+        fraseDeMentira,
+        pin,
+      );
+      expect(banca.sessao.fase, Fase.aberta);
+      expect(banca.nucleo.chaveDoBanco, 9);
+      // as listas sao as do banco restaurado (sem o lancamento de antes)
+      expect(banca.sessao.posicao, isNotNull);
+      expect(banca.nucleo.lancados, isEmpty);
+      // a chave velha nao ficou valendo para a biometria
+      expect(banca.preferencias.biometria, isFalse);
+    });
+
+    test(
+      'a leitura que diz se ha lancamento falhar nao tranca o resto',
+      () async {
+        final banca = await _aberta();
+        await _lancar(banca);
+        final versao = banca.sessao.versao;
+        banca.nucleo.excecaoNosMovimentos = StateError('quebrou');
+        await banca.sessao.recarregar();
+        expect(banca.sessao.versao, greaterThan(versao));
+      },
+    );
+
+    test(
+      'a pasta so e invalida quando se perdeu, nao quando a leitura falhou',
+      () async {
+        final banca = await _aberta();
+        await _comPasta(banca);
+        banca.destino.excecaoNaValidacao = const Falha(
+          codigo: 'arquivo.falha',
+          esperaS: 0,
+        );
+        expect(
+          await _codigo(banca.sessao.pastaDoBackupValida),
+          'arquivo.falha',
+        );
+        banca.destino.excecaoNaValidacao = const Falha(
+          codigo: 'backup.pasta_perdida',
+          esperaS: 0,
+        );
+        expect(await banca.sessao.pastaDoBackupValida(), isFalse);
+      },
+    );
+
+    test('pasta nova com o primeiro backup falhando: o automatico grava nela sem esperar 20 h', () async {
+      final banca = await _aberta();
+      await _comPasta(banca);
+      banca.destino.proximaPasta = 'pasta-nova';
+      banca.destino.falhaAoGravar = 'arquivo.falha';
+      expect(
+        await _codigo(banca.sessao.escolherPastaDoBackup),
+        'arquivo.falha',
+      );
+      expect(banca.destino.pastas['pasta-nova'], isEmpty);
+      banca.agora = banca.agora.add(const Duration(minutes: 10));
+      await banca.sessao.backupAutomatico();
+      expect(banca.destino.pastas['pasta-nova'], hasLength(1));
+      expect(banca.preferencias.falhaDoBackup, isNull);
+    });
+  });
+
+  group('achados da revisao b1582a9', () {
+    test('a leitura de "ha lancamento" que falha logo ao abrir nao esconde o aviso', () async {
+      final banca = await _aberta();
+      await _lancar(banca);
+      await banca.sessao.bloquear();
+      banca.nucleo.excecaoNosMovimentos = const Falha(
+        codigo: 'banco.falha',
+        esperaS: 0,
+      );
+      await banca.sessao.abrir(pin);
+      banca.agora = banca.agora.add(const Duration(days: 7));
+      expect(banca.sessao.backupPedeAtencao, isTrue);
+    });
+
+    test('preferencia que nao grava depois de restaurar nao deixa a chave velha no cofre', () async {
+      final banca = await _aberta(biometria: true);
+      await banca.sessao.ligarBiometria();
+      expect(banca.cofre.chave!.first, 7);
+      final bytes = banca.nucleo.backupDeOutroAparelho();
+      banca.armazem.excecaoAoGravar = StateError('disco recusou');
+      await banca.sessao.restaurarPorCima(
+        bytes,
+        AberturaDoBackup.frase,
+        fraseDeMentira,
+        pin,
+      );
+      expect(banca.nucleo.chaveDoBanco, 9);
+      expect(banca.cofre.chave?.first, isNot(7));
+      expect(banca.sessao.fase, Fase.aberta);
+    });
+  });
+
+  group('achados da revisao 6325cc9', () {
+    test(
+      'a leitura que falha num banco vazio nao anota "sem backup desde"',
+      () async {
+        final banca = await _aberta();
+        banca.nucleo.excecaoNosMovimentos = const Falha(
+          codigo: 'banco.falha',
+          esperaS: 0,
+        );
+        await banca.sessao.recarregar();
+        expect(banca.preferencias.semBackupDesdeMs, isNull);
+        banca.agora = banca.agora.add(const Duration(days: 8));
+        await banca.sessao.recarregar();
+        expect(banca.sessao.backupPedeAtencao, isFalse);
+      },
+    );
+
+    test('o disco que recusa esquecer o ultimo backup nao deixa a frase do backup como conferida', () async {
+      final banca = await _aberta();
+      await banca.preferencias.marcarFrase(conferida: true);
+      final bytes = banca.nucleo.backupDeOutroAparelho(
+        senha: 'uma senha longa do backup',
+      );
+      // depois de restaurar: as duas de desligar a biometria e a de esquecer o ultimo backup
+      banca.armazem.recusasAoGravar = 3;
+      await banca.sessao.restaurarPorCima(
+        bytes,
+        AberturaDoBackup.senha,
+        'uma senha longa do backup',
+        pin,
+      );
+      expect(banca.preferencias.ultimoBackupMs, isNull);
+      expect(banca.preferencias.fraseConferida, isFalse);
+      expect(banca.sessao.fase, Fase.aberta);
+    });
+  });
+}

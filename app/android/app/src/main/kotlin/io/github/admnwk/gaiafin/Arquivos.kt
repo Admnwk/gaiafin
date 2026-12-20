@@ -1,0 +1,239 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package io.github.admnwk.gaiafin
+
+import android.content.Intent
+import android.net.Uri
+import android.provider.DocumentsContract
+import android.provider.DocumentsContract.Document
+import androidx.activity.ComponentActivity
+import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.contract.ActivityResultContracts
+import io.flutter.plugin.common.MethodCall
+import io.flutter.plugin.common.MethodChannel
+import java.io.FileNotFoundException
+import java.io.IOException
+
+/**
+ * A pasta dos backups e o arquivo exportado, pelo seletor do sistema: sem pedir acesso aos arquivos do aparelho.
+ *
+ * A pasta escolhida fica com permissao guardada (sobrevive a reiniciar o aparelho; cai se a pasta for movida ou
+ * apagada). A "pasta" que o aplicativo guarda e' o endereco dela no seletor.
+ *
+ * Criado junto com a tela: os seletores sao registrados antes de ela abrir, como o sistema exige.
+ */
+class Arquivos(private val tela: ComponentActivity) {
+    private var esperandoPasta: MethodChannel.Result? = null
+    private var esperandoExportar: Pair<MethodChannel.Result, ByteArray>? = null
+
+    private val seletorDePasta: ActivityResultLauncher<Uri?> =
+        tela.registerForActivityResult(ActivityResultContracts.OpenDocumentTree(), ::pastaEscolhida)
+
+    private val seletorDeDestino: ActivityResultLauncher<String> =
+        tela.registerForActivityResult(
+            ActivityResultContracts.CreateDocument(TIPO),
+            ::destinoEscolhido,
+        )
+
+    fun atender(chamada: MethodCall, resposta: MethodChannel.Result) {
+        try {
+            when (chamada.method) {
+                "escolherPasta" -> escolherPasta(resposta)
+                "pastaValida" -> resposta.success(pastaValida(pasta(chamada)))
+                "gravar" -> resposta.success(gravar(pasta(chamada), nome(chamada), bytes(chamada)))
+                "ler" -> resposta.success(ler(pasta(chamada), nome(chamada)))
+                "listar" -> resposta.success(listar(pasta(chamada)))
+                "apagar" -> {
+                    apagar(pasta(chamada), nome(chamada))
+                    resposta.success(null)
+                }
+                "exportar" -> exportar(nome(chamada), bytes(chamada), resposta)
+                else -> resposta.notImplemented()
+            }
+        } catch (e: SecurityException) {
+            resposta.error(PASTA_PERDIDA, null, null)
+        } catch (e: FileNotFoundException) {
+            resposta.error(PASTA_PERDIDA, null, null)
+        } catch (e: IllegalArgumentException) {
+            // pasta que o provedor nao reconhece mais (apagada, cartao removido)
+            resposta.error(PASTA_PERDIDA, null, null)
+        } catch (e: IOException) {
+            resposta.error(FALHA, null, null)
+        }
+    }
+
+    private fun pasta(chamada: MethodCall): Uri =
+        Uri.parse(chamada.argument<String>("pasta") ?: throw IllegalArgumentException())
+
+    private fun nome(chamada: MethodCall): String =
+        chamada.argument<String>("nome") ?: throw IOException()
+
+    private fun bytes(chamada: MethodCall): ByteArray =
+        chamada.argument<ByteArray>("bytes") ?: throw IOException()
+
+    private fun escolherPasta(resposta: MethodChannel.Result) {
+        // um seletor por vez: o pedido anterior que ficou sem resposta recebe "desistiu"
+        esperandoPasta?.success(null)
+        esperandoPasta = resposta
+        seletorDePasta.launch(null)
+    }
+
+    private fun pastaEscolhida(pasta: Uri?) {
+        val resposta = esperandoPasta ?: return
+        esperandoPasta = null
+        if (pasta == null) {
+            resposta.success(null)
+            return
+        }
+        try {
+            val leituraEEscrita =
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            tela.contentResolver.takePersistableUriPermission(pasta, leituraEEscrita)
+            // so' a pasta em uso fica com permissao: a anterior e' devolvida ao sistema
+            for (antiga in tela.contentResolver.persistedUriPermissions) {
+                if (antiga.uri != pasta) {
+                    tela.contentResolver.releasePersistableUriPermission(antiga.uri, leituraEEscrita)
+                }
+            }
+            resposta.success(pasta.toString())
+        } catch (e: SecurityException) {
+            resposta.error(PASTA_PERDIDA, null, null)
+        }
+    }
+
+    private fun pastaValida(pasta: Uri): Boolean {
+        val guardada = tela.contentResolver.persistedUriPermissions.any {
+            it.uri == pasta && it.isReadPermission && it.isWritePermission
+        }
+        if (!guardada) return false
+        return try {
+            consultar(pasta) { _, _, _ -> }
+            true
+        } catch (e: SecurityException) {
+            false
+        } catch (e: IllegalArgumentException) {
+            false
+        } catch (e: FileNotFoundException) {
+            false
+        }
+    }
+
+    private fun documentoDaPasta(pasta: Uri): Uri =
+        DocumentsContract.buildDocumentUriUsingTree(pasta, DocumentsContract.getTreeDocumentId(pasta))
+
+    /** Percorre os arquivos da pasta: identificador, nome e quando foi gravado. */
+    private fun consultar(pasta: Uri, cada: (String, String, Long) -> Unit) {
+        val filhos = DocumentsContract.buildChildDocumentsUriUsingTree(
+            pasta,
+            DocumentsContract.getTreeDocumentId(pasta),
+        )
+        val colunas = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_LAST_MODIFIED)
+        val cursor = tela.contentResolver.query(filhos, colunas, null, null, null)
+            ?: throw FileNotFoundException()
+        cursor.use {
+            while (it.moveToNext()) {
+                val id = it.getString(0) ?: continue
+                val nome = it.getString(1) ?: continue
+                cada(id, nome, if (it.isNull(2)) 0L else it.getLong(2))
+            }
+        }
+    }
+
+    private fun achar(pasta: Uri, nome: String): Uri? {
+        var achado: Uri? = null
+        consultar(pasta) { id, nomeDele, _ ->
+            if (achado == null && nomeDele == nome) {
+                achado = DocumentsContract.buildDocumentUriUsingTree(pasta, id)
+            }
+        }
+        return achado
+    }
+
+    /** Cria o arquivo (o sistema acrescenta " (1)" se o nome ja' existir) e devolve o nome com que ficou. */
+    private fun gravar(pasta: Uri, nome: String, bytes: ByteArray): String {
+        val novo = DocumentsContract.createDocument(tela.contentResolver, documentoDaPasta(pasta), TIPO, nome)
+            ?: throw IOException()
+        try {
+            escrever(novo, bytes)
+        } catch (e: IOException) {
+            // o pedaco gravado sai; a falha volta para o aplicativo
+            apagarSemFalhar(novo)
+            throw e
+        }
+        return nomeDe(novo) ?: nome
+    }
+
+    private fun escrever(destino: Uri, bytes: ByteArray) {
+        val saida = tela.contentResolver.openOutputStream(destino, "wt") ?: throw IOException()
+        saida.use { it.write(bytes) }
+    }
+
+    private fun apagarSemFalhar(documento: Uri) {
+        try {
+            DocumentsContract.deleteDocument(tela.contentResolver, documento)
+        } catch (e: Exception) {
+            // CALADO-OK: o aplicativo ve a falha da gravacao; o arquivo incompleto nao e' lido (o conteudo nao confere)
+        }
+    }
+
+    private fun nomeDe(documento: Uri): String? {
+        val cursor = tela.contentResolver.query(
+            documento,
+            arrayOf(Document.COLUMN_DISPLAY_NAME),
+            null,
+            null,
+            null,
+        ) ?: return null
+        return cursor.use { if (it.moveToFirst()) it.getString(0) else null }
+    }
+
+    private fun ler(pasta: Uri, nome: String): ByteArray {
+        val documento = achar(pasta, nome) ?: throw FileNotFoundException()
+        val entrada = tela.contentResolver.openInputStream(documento) ?: throw IOException()
+        return entrada.use { it.readBytes() }
+    }
+
+    private fun listar(pasta: Uri): List<Map<String, Any>> {
+        val achados = mutableListOf<Map<String, Any>>()
+        consultar(pasta) { _, nome, ms -> achados.add(mapOf("nome" to nome, "ms" to ms)) }
+        return achados
+    }
+
+    private fun apagar(pasta: Uri, nome: String) {
+        val documento = achar(pasta, nome) ?: return
+        DocumentsContract.deleteDocument(tela.contentResolver, documento)
+    }
+
+    private fun exportar(nome: String, bytes: ByteArray, resposta: MethodChannel.Result) {
+        esperandoExportar?.first?.success(false)
+        esperandoExportar = resposta to bytes
+        seletorDeDestino.launch(nome)
+    }
+
+    private fun destinoEscolhido(destino: Uri?) {
+        val (resposta, bytes) = esperandoExportar ?: return
+        esperandoExportar = null
+        if (destino == null) {
+            resposta.success(false)
+            return
+        }
+        try {
+            escrever(destino, bytes)
+            resposta.success(true)
+        } catch (e: IOException) {
+            apagarSemFalhar(destino)
+            resposta.error(FALHA, null, null)
+        } catch (e: SecurityException) {
+            resposta.error(FALHA, null, null)
+        }
+    }
+
+    companion object {
+        const val CANAL = "gaiafin/arquivos"
+        private const val TIPO = "application/octet-stream"
+        private const val PASTA_PERDIDA = "backup.pasta_perdida"
+        private const val FALHA = "arquivo.falha"
+    }
+}

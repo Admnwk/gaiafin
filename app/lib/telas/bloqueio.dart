@@ -11,10 +11,8 @@ import '../pecas.dart';
 import '../sessao.dart';
 import '../textos.dart';
 import '../uma_vez.dart';
+import 'frase.dart';
 import 'segredo.dart';
-
-/// Quantas palavras tem a frase de recuperacao.
-const int palavrasDaFrase = 24;
 
 /// O aplicativo fechado: pede o PIN (ou a senha), oferece a biometria e, para quem esqueceu, a frase.
 class TelaBloqueio extends StatefulWidget {
@@ -276,45 +274,11 @@ class _EstadoDeRecuperar extends State<_Recuperar> {
   bool _escolhendo = false;
   String? _erro;
 
-  /// A frase escondida, para quem digita perto de outros. Comeca a' mostra: digitar 24 palavras sem ver erra
-  /// facil, e a captura de tela ja' fica de fora no Android.
-  bool _oculta = false;
-
-  List<String> get _palavras => _frase.text
-      .trim()
-      .split(RegExp(r'\s+'))
-      .where((p) => p.isNotEmpty)
-      .toList();
-
   @override
   void dispose() {
     _frase.clear();
     _frase.dispose();
     super.dispose();
-  }
-
-  /// As palavras da lista que completam a que esta' sendo digitada.
-  List<String> _sugestoes() {
-    final texto = _frase.text;
-    if (texto.isEmpty || texto.endsWith(' ') || texto.endsWith('\n')) {
-      return const [];
-    }
-    final palavras = _palavras;
-    if (palavras.isEmpty || palavras.last.length < 2) return const [];
-    final achadas = widget.sessao.nucleo.completarPalavra(palavras.last, 4);
-    return achadas.length == 1 && achadas.first == palavras.last.toLowerCase()
-        ? const []
-        : achadas;
-  }
-
-  void _completar(String palavra) {
-    final palavras = _palavras..removeLast();
-    final texto = '${[...palavras, palavra].join(' ')} ';
-    _frase.value = TextEditingValue(
-      text: texto,
-      selection: TextSelection.collapsed(offset: texto.length),
-    );
-    setState(() => _erro = null);
   }
 
   Future<void> _recuperar(String segredo, TipoDeSegredo tipo) async {
@@ -335,7 +299,7 @@ class _EstadoDeRecuperar extends State<_Recuperar> {
   @override
   Widget build(BuildContext context) {
     final tema = Theme.of(context);
-    final quantas = _palavras.length;
+    final quantas = palavrasDe(_frase.text).length;
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (saiu, _) {
@@ -376,47 +340,11 @@ class _EstadoDeRecuperar extends State<_Recuperar> {
                         ),
                       ),
                       const SizedBox(height: 16),
-                      TextField(
-                        key: const Key('frase'),
-                        controller: _frase,
-                        // escondido, o texto e' de uma linha so' (o campo de senha nao quebra linha)
-                        obscureText: _oculta,
-                        minLines: _oculta ? 1 : 4,
-                        maxLines: _oculta ? 1 : 8,
-                        autofocus: true,
-                        autocorrect: false,
-                        enableSuggestions: false,
-                        keyboardType: TextInputType.visiblePassword,
-                        decoration: InputDecoration(
-                          hintText: 'primeira segunda terceira…',
-                          helperText: '$quantas de $palavrasDaFrase palavras',
-                          errorText: _erro,
-                          errorMaxLines: 3,
-                          suffixIcon: IconButton(
-                            key: const Key('ocultar_frase'),
-                            tooltip: _oculta
-                                ? 'Mostrar a frase'
-                                : 'Esconder a frase',
-                            icon: Icon(
-                              _oculta ? Icons.visibility : Icons.visibility_off,
-                            ),
-                            onPressed: () => setState(() => _oculta = !_oculta),
-                          ),
-                        ),
-                        onChanged: (_) => setState(() => _erro = null),
-                      ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
-                        children: [
-                          // as sugestoes mostram a palavra digitada: com a frase escondida, somem
-                          if (!_oculta)
-                            for (final palavra in _sugestoes())
-                              ActionChip(
-                                label: Text(palavra),
-                                onPressed: () => _completar(palavra),
-                              ),
-                        ],
+                      CampoDaFrase(
+                        controle: _frase,
+                        nucleo: widget.sessao.nucleo,
+                        erro: _erro,
+                        aoMudar: () => setState(() => _erro = null),
                       ),
                       const SizedBox(height: 16),
                       FilledButton(

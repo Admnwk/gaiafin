@@ -1104,3 +1104,30 @@ fn o_mesmo_molde_guardado_em_dois_aparelhos_chega_sem_travar_e_converge() {
         Ok(Some(molde()))
     );
 }
+
+#[test]
+fn importar_e_descartar_mudam_a_marca_sem_operacao_nova() {
+    // o backup automatico so' grava se a marca mudou: o extrato na caixa e o item descartado tambem vao no backup
+    let mut b = bancada();
+    let casa = espaco(&mut b.banco, "Casa");
+    let banco_x = conta(&mut b.banco, casa.id, "Banco X");
+    let antes = b.banco.marca().expect("marca");
+    b.banco
+        .importar(casa.id, banco_x.id, Formato::Ofx, ARQUIVO, &extrato(), &[])
+        .expect("importar");
+    let importado = b.banco.marca().expect("marca");
+    assert_ne!(importado, antes);
+
+    // o mesmo arquivo de novo: so' repetidas, mas a importacao fica anotada
+    b.banco
+        .importar(casa.id, banco_x.id, Formato::Ofx, ARQUIVO, &extrato(), &[])
+        .expect("importar de novo");
+    let de_novo = b.banco.marca().expect("marca");
+    assert_ne!(de_novo, importado);
+
+    let item = b.banco.caixa(casa.id).expect("caixa")[0].id;
+    b.banco.descartar_item(item).expect("descartar");
+    let descartado = b.banco.marca().expect("marca");
+    assert_ne!(descartado, de_novo);
+    assert_eq!(b.banco.marca(), Ok(descartado), "ler nao muda");
+}

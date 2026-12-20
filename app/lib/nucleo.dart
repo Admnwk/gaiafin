@@ -6,6 +6,8 @@ import 'dart:typed_data';
 
 import 'ponte/api.dart' as ponte;
 import 'ponte/api.dart';
+import 'ponte/api/copia.dart' as copia;
+import 'ponte/api/copia.dart';
 import 'ponte/api/importacao.dart' as importacao;
 import 'ponte/api/importacao.dart';
 
@@ -53,6 +55,7 @@ export 'ponte/api.dart'
         TipoDeRegistro,
         TipoDeSegredo,
         Totais;
+export 'ponte/api/copia.dart' show AberturaDoBackup, ResumoDoBackup;
 export 'ponte/api/importacao.dart'
     show
         AjusteDoItem,
@@ -209,6 +212,45 @@ abstract class Nucleo {
   );
 
   Future<Autoteste> autoteste();
+
+  // ---------------------------------------------------------------- backup
+
+  /// A marca do banco aberto: muda a cada escrita aceita.
+  Future<int> marca();
+
+  /// O backup do banco aberto: os bytes do arquivo.
+  Future<Uint8List> fazerBackup();
+
+  /// Confere o backup relido do lugar onde foi gravado, com a chave do banco aberto.
+  Future<ResumoDoBackup> conferirBackup(Uint8List bytes);
+
+  /// O que o cabecalho do backup diz, sem abrir.
+  Future<ResumoDoBackup> resumoDoBackup(Uint8List bytes);
+
+  /// Primeira abertura: restaura o backup e grava o PIN ou a senha novos; a sessao fica aberta.
+  Future<void> restaurarNaPrimeiraVez(
+    Uint8List bytes,
+    AberturaDoBackup abertura,
+    String texto,
+    String segredo,
+    TipoDeSegredo tipo,
+  );
+
+  /// Restaura o backup no lugar do banco aberto; o PIN ou a senha atuais confirmam e continuam abrindo.
+  Future<void> restaurarPorCima(
+    Uint8List bytes,
+    AberturaDoBackup abertura,
+    String texto,
+    String segredo,
+  );
+
+  Future<bool> temSenhaDoBackup();
+
+  /// Define, troca ou (com `null`) tira a senha do backup. Pede o PIN ou a senha atuais.
+  Future<void> definirSenhaDoBackup(String segredo, String? senha);
+
+  /// A senha do backup pode ser usada (12 caracteres ou mais).
+  bool senhaDoBackupAceita(String senha);
 }
 
 /// O nucleo de verdade, pela ponte. [pasta] e' onde o banco mora; [pastaTemporaria], onde o autoteste grava.
@@ -511,4 +553,59 @@ class NucleoDaPonte implements Nucleo {
 
   @override
   Future<Autoteste> autoteste() => ponte.autoteste(pasta: pastaTemporaria);
+
+  @override
+  Future<int> marca() => copia.marcaDoBanco();
+
+  @override
+  Future<Uint8List> fazerBackup() => copia.fazerBackup(pasta: pasta);
+
+  @override
+  Future<ResumoDoBackup> conferirBackup(Uint8List bytes) =>
+      copia.conferirBackup(rascunho: pastaTemporaria, bytes: bytes);
+
+  @override
+  Future<ResumoDoBackup> resumoDoBackup(Uint8List bytes) =>
+      copia.resumoDoBackup(bytes: bytes);
+
+  @override
+  Future<void> restaurarNaPrimeiraVez(
+    Uint8List bytes,
+    AberturaDoBackup abertura,
+    String texto,
+    String segredo,
+    TipoDeSegredo tipo,
+  ) => copia.restaurarBackupNaPrimeiraVez(
+    pasta: pasta,
+    bytes: bytes,
+    abertura: abertura,
+    texto: texto,
+    segredo: segredo,
+    tipo: tipo,
+  );
+
+  @override
+  Future<void> restaurarPorCima(
+    Uint8List bytes,
+    AberturaDoBackup abertura,
+    String texto,
+    String segredo,
+  ) => copia.restaurarBackupPorCima(
+    pasta: pasta,
+    bytes: bytes,
+    abertura: abertura,
+    texto: texto,
+    segredo: segredo,
+  );
+
+  @override
+  Future<bool> temSenhaDoBackup() => copia.temSenhaDoBackup(pasta: pasta);
+
+  @override
+  Future<void> definirSenhaDoBackup(String segredo, String? senha) =>
+      copia.definirSenhaDoBackup(pasta: pasta, segredo: segredo, senha: senha);
+
+  @override
+  bool senhaDoBackupAceita(String senha) =>
+      copia.senhaDoBackupAceita(senha: senha);
 }

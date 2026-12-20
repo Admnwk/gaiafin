@@ -2,9 +2,12 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import 'arquivo.dart';
+import 'backup.dart';
 import 'cofre.dart';
 import 'demonstracao.dart';
 import 'formatos.dart';
@@ -34,8 +37,13 @@ class Sessao extends ChangeNotifier {
     required this.cofre,
     required this.preferencias,
     this.arquivos = const SeletorDoSistema(),
+    DestinoDoBackup? destino,
     DateTime Function()? agora,
-  }) : agora = agora ?? DateTime.now;
+  }) : agora = agora ?? DateTime.now,
+       destino = destino ?? _destinoDoSistema;
+
+  /// O destino do backup de cada sistema, quando quem cria a sessao nao da' outro.
+  static DestinoDoBackup get _destinoDoSistema => destinoDoSistema();
 
   final Nucleo nucleo;
   final CofreDoAparelho cofre;
@@ -43,6 +51,9 @@ class Sessao extends ChangeNotifier {
 
   /// De onde vem o arquivo do extrato a importar.
   final EscolherArquivo arquivos;
+
+  /// Onde os backups sao gravados e de onde vem o backup a restaurar.
+  final DestinoDoBackup destino;
 
   /// O relogio do aparelho: quem diz que dia e' hoje e' o aplicativo, nao o nucleo.
   final DateTime Function() agora;
@@ -67,6 +78,12 @@ class Sessao extends ChangeNotifier {
 
   /// Ligar e desligar a biometria, um passo de cada vez e na ordem em que foram pedidos.
   Future<void> _filaDaBiometria = Future<void>.value();
+
+  /// Os backups, um de cada vez: o automatico ao sair da tela e o do bloqueio nao gravam dois juntos.
+  Future<void> _filaDoBackup = Future<void>.value();
+
+  /// O banco de quem usa tem pelo menos um lancamento (para o aviso de "sem backup").
+  bool _temLancamento = false;
 
   Fase get fase => _fase;
 
@@ -98,6 +115,17 @@ class Sessao extends ChangeNotifier {
 
   /// O aparelho tem biometria pronta para usar.
   bool get biometriaDisponivel => _biometriaDisponivel;
+
+  /// O cartao do Inicio sobre o backup: o ultimo falhou, ou ha' lancamentos e nenhum backup ha' 7 dias ou mais
+  /// (sem backup nenhum, 7 dias desde que o banco foi visto com lancamento).
+  bool get backupPedeAtencao {
+    if (_fase != Fase.aberta || _demonstracao) return false;
+    if (preferencias.falhaDoBackup != null) return true;
+    if (!_temLancamento) return false;
+    final desde = preferencias.ultimoBackupMs ?? preferencias.semBackupDesdeMs;
+    return desde != null &&
+        agora().millisecondsSinceEpoch - desde >= semBackupAvisaMs;
+  }
 
   /// Muda a cada gravacao: as listas que dependem do banco releem quando ela muda.
   int get versao => _versao;
@@ -246,6 +274,7 @@ class Sessao extends ChangeNotifier {
   Future<void> bloquear() async {
     // a tela sai ANTES de fechar o banco: nada fica tocavel enquanto ele fecha, e a leitura no meio nao volta
     _leitura++;
+    final deQuemUsa = _fase == Fase.aberta && !_demonstracao;
     _espaco = null;
     _contas = const [];
     _categorias = const [];
@@ -254,10 +283,14 @@ class Sessao extends ChangeNotifier {
     _plano = null;
     _metas = const [];
     _falhaNoPlano = null;
+    _temLancamento = false;
     _dia = null;
     _demonstracao = false;
     _fase = Fase.carregando;
     notifyListeners();
+    // com a tela ja' fechada, o automatico grava antes de o banco fechar (e o que estava gravando termina)
+    if (deQuemUsa) await _backupAutomatico();
+    await _filaDoBackup;
     try {
       await nucleo.fechar();
     } on Object catch (erro, pilha) {
@@ -302,9 +335,21 @@ class Sessao extends ChangeNotifier {
   }
 
   /// Gera uma frase de recuperacao nova. A antiga deixa de valer na hora, e a nova fica por conferir.
+  /// Com pasta do backup, ja' grava um backup que abre com a frase nova (os antigos seguem com a antiga); a falha
+  /// desse backup fica no aviso do backup, nao impede a frase.
   Future<String> novaFrase(String segredo) async {
     final frase = await nucleo.novaFrase(segredo);
     await preferencias.marcarFrase(conferida: false);
+    if (preferencias.pastaDoBackup != null) {
+      try {
+        await fazerBackup();
+      } on Object catch (erro, pilha) {
+        // CALADO-OK: a falha fica em preferencias.falhaDoBackup, e o Inicio e os Ajustes mostram o motivo
+        if (erro is! Falha) {
+          _relatar(erro, pilha, 'ao gravar o backup da frase nova');
+        }
+      }
+    }
     return frase;
   }
 
@@ -372,6 +417,21 @@ class Sessao extends ChangeNotifier {
     final categorias = await nucleo.categorias(espaco.id);
     // o saldo de hoje: parcela e lancamento de data futura ainda nao sairam da conta
     final posicao = await nucleo.posicao(espaco.id, ate: paraIso(hoje));
+    var temLancamento = _temLancamento;
+    // so' a leitura que deu certo anota "sem backup desde" no disco
+    var viuLancamento = false;
+    try {
+      temLancamento = (await nucleo.movimentos(
+        espaco.id,
+        const FiltroDeMovimentos(limite: 1),
+      )).isNotEmpty;
+      viuLancamento = temLancamento;
+    } on Object catch (erro, pilha) {
+      // CALADO-OK: o saldo e as listas abrem; o aviso do backup segue a data ja' anotada (sem anotar data nova sem
+      // ter visto lancamento). A mesma leitura falhando aparece na lista do Inicio, que mostra o erro.
+      temLancamento = true;
+      if (erro is! Falha) _relatar(erro, pilha, 'ao ver se ha lancamento');
+    }
     final totais = await nucleo.totais(
       espaco.id,
       paraIso(DateTime(hoje.year, hoje.month)),
@@ -393,6 +453,14 @@ class Sessao extends ChangeNotifier {
     // bloqueou no meio, ou uma leitura mais nova comecou: esta resposta e' velha e nao entra
     if (leitura != _leitura) return;
     _dia = hoje;
+    _temLancamento = temLancamento;
+    if (viuLancamento &&
+        !_demonstracao &&
+        preferencias.ultimoBackupMs == null &&
+        preferencias.semBackupDesdeMs == null) {
+      // CALADO-OK: preferencia que nao gravou volta a ser anotada na proxima leitura
+      unawaited(preferencias.semBackupDesde(agora().millisecondsSinceEpoch));
+    }
     _contas = contas;
     _categorias = categorias;
     _posicao = posicao;
@@ -403,7 +471,256 @@ class Sessao extends ChangeNotifier {
     _versao++;
     notifyListeners();
   }
+
+  // ---------------------------------------------------------------- backup
+
+  /// O banco aberto e' o de quem usa (nao os dados de exemplo).
+  void _exigirDadosDeQuemUsa() {
+    if (_fase != Fase.aberta) {
+      throw const Falha(codigo: 'sessao.fechada', esperaS: 0);
+    }
+    if (_demonstracao) {
+      throw const Falha(codigo: 'sessao.demonstracao', esperaS: 0);
+    }
+  }
+
+  Future<T> _naFilaDoBackup<T>(Future<T> Function() passo) {
+    final feito = _filaDoBackup.then((_) => passo());
+    _filaDoBackup = feito.then<void>((_) {}, onError: (Object _) {});
+    return feito;
+  }
+
+  /// Escolhe a pasta do backup automatico no seletor do sistema e ja' grava o primeiro backup nela. `false` se
+  /// quem usa desistiu; a falha do primeiro backup volta para a tela (e a pasta fica escolhida).
+  Future<bool> escolherPastaDoBackup() async {
+    _exigirDadosDeQuemUsa();
+    final pasta = await destino.escolherPasta();
+    if (pasta == null) return false;
+    await preferencias.usarPastaDoBackup(pasta);
+    await fazerBackup();
+    return true;
+  }
+
+  /// Desliga o backup automatico (os backups que ja' estao na pasta ficam la').
+  Future<void> esquecerPastaDoBackup() => preferencias.usarPastaDoBackup(null);
+
+  /// A pasta escolhida ainda existe e aceita gravar.
+  Future<bool> pastaDoBackupValida() async {
+    final pasta = preferencias.pastaDoBackup;
+    if (pasta == null) return false;
+    try {
+      return await destino.pastaValida(pasta);
+    } on Falha catch (falha) {
+      // so' a pasta perdida e' "pasta invalida"; outra falha sobe (a tela nao afirma o que nao leu)
+      if (falha.codigo == 'backup.pasta_perdida') return false;
+      rethrow;
+    }
+  }
+
+  /// Grava um backup na pasta do automatico, rele do destino, confere ate' o fim e so' entao conta como feito;
+  /// depois apaga os mais velhos alem de [backupsGuardados]. A falha volta para quem pediu e fica guardada para o
+  /// aviso do Inicio e dos Ajustes.
+  Future<void> fazerBackup() {
+    _exigirDadosDeQuemUsa();
+    return _naFilaDoBackup(_fazerBackup);
+  }
+
+  /// Sem conferir a fase: o bloqueio chama com a tela ja' fechada e o banco ainda aberto.
+  Future<void> _fazerBackup() async {
+    final pasta = preferencias.pastaDoBackup;
+    if (pasta == null) {
+      throw const Falha(codigo: 'backup.sem_pasta', esperaS: 0);
+    }
+    try {
+      // a marca antes dos bytes: uma escrita no meio deixa a marca velha, e o proximo automatico grava de novo
+      final marca = await nucleo.marca();
+      final bytes = await nucleo.fazerBackup();
+      final nome = await destino.gravar(pasta, nomeDoBackup(agora()), bytes);
+      try {
+        await nucleo.conferirBackup(await destino.ler(pasta, nome));
+      } on Object {
+        // o que foi gravado e nao confere nao e' backup: sai da pasta (a falha da conferencia sobe abaixo)
+        await destino.apagar(pasta, nome).then((_) {}, onError: (Object _) {});
+        rethrow;
+      }
+      await preferencias.backupFeito(
+        ms: agora().millisecondsSinceEpoch,
+        marca: marca,
+      );
+    } on Object catch (erro, pilha) {
+      final codigo = erro is Falha ? erro.codigo : 'arquivo.falha';
+      if (erro is! Falha) _relatar(erro, pilha, 'ao fazer o backup');
+      await preferencias.backupFalhou(
+        codigo: codigo,
+        ms: agora().millisecondsSinceEpoch,
+      );
+      rethrow;
+    }
+    await _apagarOsVelhos(pasta);
+  }
+
+  /// Mantem os [backupsGuardados] mais novos da pasta. So' apaga o que tem nome de backup do aplicativo E
+  /// comeca como um backup: arquivo de outro programa com nome parecido fica.
+  Future<void> _apagarOsVelhos(String pasta) async {
+    try {
+      final achados = await destino.listar(pasta)
+        ..sort((a, b) {
+          final porData = b.modificadoMs.compareTo(a.modificadoMs);
+          return porData != 0 ? porData : b.nome.compareTo(a.nome);
+        });
+      for (final velho in achados.skip(backupsGuardados)) {
+        final bytes = await destino.ler(pasta, velho.nome);
+        if (!comecaComoBackup(bytes)) continue;
+        await destino.apagar(pasta, velho.nome);
+      }
+    } on Object catch (erro, pilha) {
+      // CALADO-OK: o backup novo ja' conferiu e conta; a pasta so' fica com mais de 7 ate' a proxima limpeza
+      _relatar(erro, pilha, 'ao apagar os backups antigos');
+    }
+  }
+
+  /// O backup automatico: com pasta, fora dos dados de exemplo, se o ultimo tem [intervaloDoAutomaticoMs] ou mais
+  /// e o banco mudou desde ele. Nao lanca: quem chama e' o ciclo de vida; a falha fica para o aviso.
+  Future<void> backupAutomatico() async {
+    if (_fase != Fase.aberta || _demonstracao) return;
+    await _backupAutomatico();
+  }
+
+  Future<void> _backupAutomatico() async {
+    if (preferencias.pastaDoBackup == null) return;
+    final ultimo = preferencias.ultimoBackupMs;
+    if (ultimo != null &&
+        agora().millisecondsSinceEpoch - ultimo < intervaloDoAutomaticoMs &&
+        // relogio do aparelho recuado: grava (melhor um a mais que nenhum)
+        agora().millisecondsSinceEpoch >= ultimo) {
+      return;
+    }
+    try {
+      await _naFilaDoBackup(() async {
+        if (await nucleo.marca() == preferencias.marcaDoUltimoBackup) return;
+        await _fazerBackup();
+      });
+    } on Object catch (erro, pilha) {
+      // CALADO-OK: a falha fica em preferencias.falhaDoBackup; o Inicio e os Ajustes mostram o motivo
+      if (erro is! Falha) _relatar(erro, pilha, 'no backup automatico');
+    }
+  }
+
+  /// Faz um backup e salva onde quem usa escolher. `false` se desistiu. O backup e' conferido antes de sair.
+  Future<bool> exportarBackup() async {
+    _exigirDadosDeQuemUsa();
+    final bytes = await nucleo.fazerBackup();
+    await nucleo.conferirBackup(bytes);
+    return destino.exportar(nomeDoBackup(agora()), bytes);
+  }
+
+  /// Escolhe o arquivo do backup a restaurar; `null` se desistiu.
+  Future<Uint8List?> escolherBackup() => destino.escolherBackup();
+
+  /// O que o cabecalho do backup diz, para quem escolheu confirmar.
+  Future<ResumoDoBackup> resumoDoBackup(Uint8List bytes) =>
+      nucleo.resumoDoBackup(bytes);
+
+  /// Primeira abertura pelo backup: os dados do backup, o PIN ou a senha novos.
+  Future<void> restaurarNaPrimeiraVez(
+    Uint8List bytes,
+    AberturaDoBackup abertura,
+    String texto,
+    String segredo,
+    TipoDeSegredo tipo,
+  ) async {
+    await nucleo.restaurarNaPrimeiraVez(bytes, abertura, texto, segredo, tipo);
+    await preferencias.esquecerUltimoBackup();
+    // quem abriu pela frase sabe a frase; pela senha do backup, a frase de quem fez o backup segue por conferir
+    await preferencias.marcarFrase(
+      conferida: abertura == AberturaDoBackup.frase,
+    );
+    await _abrirListas(demonstracao: false);
+  }
+
+  /// Troca o banco aberto pelo do backup. Antes, o banco atual vira um backup: na pasta do automatico ou, sem
+  /// pasta, exportado onde quem usa escolher (desistir de exportar cancela a restauracao). O PIN ou a senha atuais
+  /// confirmam e continuam abrindo. A chave do cofre era a do banco que saiu: e' apagada e, com a biometria
+  /// ligada, guardada de novo (pede o dedo; recusada, a biometria desliga).
+  Future<void> restaurarPorCima(
+    Uint8List bytes,
+    AberturaDoBackup abertura,
+    String texto,
+    String segredo,
+  ) async {
+    _exigirDadosDeQuemUsa();
+    if (preferencias.pastaDoBackup != null) {
+      await fazerBackup();
+    } else if (!await exportarBackup()) {
+      throw const Falha(codigo: 'backup.sem_copia_do_atual', esperaS: 0);
+    }
+    await _naFilaDoBackup(
+      () => nucleo.restaurarPorCima(bytes, abertura, texto, segredo),
+    );
+    // o banco ja' e' o do backup: o que vem depois nao pode impedir as listas dele de abrir, nem fazer a tela dizer
+    // que a restauracao falhou. A biometria vem primeiro e sozinha: a chave velha no cofre nao pode sobrar porque
+    // uma preferencia nao gravou.
+    try {
+      await _refazerBiometria();
+    } on Object catch (erro, pilha) {
+      // CALADO-OK: a biometria aparece desligada nos Ajustes; o PIN ou a senha abrem
+      _relatar(erro, pilha, 'ao refazer a biometria depois de restaurar');
+    }
+    // cada uma muda na memoria antes de gravar (`Preferencias._mudar`) e tem o proprio try: a que o disco recusa
+    // nao impede a outra de mudar (o automatico desta sessao ve o "ultimo backup" esquecido; a frase do backup
+    // nao aparece como conferida)
+    try {
+      await preferencias.esquecerUltimoBackup();
+    } on Object catch (erro, pilha) {
+      // CALADO-OK: a memoria ja' mudou; no disco, a proxima gravacao das preferencias leva o mapa inteiro
+      _relatar(erro, pilha, 'ao esquecer o ultimo backup depois de restaurar');
+    }
+    try {
+      await preferencias.marcarFrase(
+        conferida: abertura == AberturaDoBackup.frase,
+      );
+    } on Object catch (erro, pilha) {
+      // CALADO-OK: a memoria ja' mudou; no disco, a proxima gravacao das preferencias leva o mapa inteiro
+      _relatar(erro, pilha, 'ao marcar a frase depois de restaurar');
+    }
+    await _abrirListas(demonstracao: false);
+  }
+
+  /// A chave do cofre era a do banco que saiu: sai do cofre e, com a biometria ligada, entra a nova (pede o dedo).
+  /// Qualquer passo que falhar deixa a biometria desligada, nunca a chave velha valendo.
+  Future<void> _refazerBiometria() async {
+    final comBiometria = preferencias.biometria;
+    try {
+      await desligarBiometria();
+    } on Object catch (erro, pilha) {
+      // CALADO-OK: a biometria aparece desligada nos Ajustes; o PIN ou a senha abrem
+      _relatar(erro, pilha, 'ao apagar a chave velha do cofre');
+      await preferencias.usarBiometria(false);
+      return;
+    }
+    if (!comBiometria) return;
+    try {
+      await ligarBiometria();
+    } on Object catch (erro, pilha) {
+      // CALADO-OK: recusada ou cancelada, a biometria fica desligada nos Ajustes; o PIN ou a senha abrem
+      if (erro is! Falha) {
+        _relatar(erro, pilha, 'ao guardar a chave nova no cofre');
+      }
+    }
+  }
+
+  Future<bool> temSenhaDoBackup() => nucleo.temSenhaDoBackup();
+
+  /// Define, troca ou (com `null`) tira a senha do backup. Os backups feitos antes seguem com a senha de antes.
+  Future<void> definirSenhaDoBackup(String segredo, String? senha) =>
+      nucleo.definirSenhaDoBackup(segredo, senha);
 }
+
+/// Sem backup ha' este tempo, com lancamentos, o Inicio avisa.
+const int semBackupAvisaMs = 7 * 24 * 60 * 60 * 1000;
+
+/// O automatico so' grava se o ultimo backup tem pelo menos isto.
+const int intervaloDoAutomaticoMs = 20 * 60 * 60 * 1000;
 
 /// Cria no espaco as categorias de comeco, com as partes de cada uma.
 Future<void> criarCategoriasPadrao(Nucleo nucleo, String espaco) async {

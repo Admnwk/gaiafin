@@ -9,6 +9,7 @@ import '../pecas.dart';
 import '../sessao.dart';
 import '../textos.dart';
 import '../uma_vez.dart';
+import 'backup.dart';
 import 'categorias.dart';
 import 'frase.dart';
 import 'regras.dart';
@@ -117,6 +118,15 @@ class TelaAjustes extends StatelessWidget {
             onChanged: preferencias.ocultar,
           ),
           if (!exemplo) ...[
+            titulo('Backup'),
+            ListTile(
+              key: const Key('abrir_backup'),
+              contentPadding: const .symmetric(horizontal: 20),
+              leading: const Icon(Icons.backup_outlined),
+              title: const Text('Backup dos dados'),
+              subtitle: Text(situacaoDoBackup(sessao)),
+              onTap: () => abrirTelaDoBackup(context, sessao),
+            ),
             titulo('Segurança'),
             if (sessao.biometriaDisponivel)
               SwitchListTile(
@@ -209,105 +219,6 @@ class TelaAjustes extends StatelessWidget {
   }
 }
 
-/// Pede o segredo atual num campo so'. Serve a troca de segredo e a frase nova.
-class _PedirSegredo extends StatefulWidget {
-  const _PedirSegredo({
-    required this.tipo,
-    required this.explicacao,
-    required this.aoConfirmar,
-  });
-
-  final TipoDeSegredo tipo;
-  final String explicacao;
-
-  /// Recebe o segredo digitado; a falha que ela lancar aparece embaixo do campo.
-  final Future<void> Function(String segredo) aoConfirmar;
-
-  @override
-  State<_PedirSegredo> createState() => _EstadoDePedirSegredo();
-}
-
-class _EstadoDePedirSegredo extends State<_PedirSegredo> with UmaDeCadaVez {
-  final _campo = TextEditingController();
-  String? _erro;
-
-  @override
-  void dispose() {
-    _campo.clear();
-    _campo.dispose();
-    super.dispose();
-  }
-
-  Future<void> _confirmar() async {
-    if (_campo.text.isEmpty) return;
-    await umaVez(
-      () async {
-        setState(() => _erro = null);
-        await widget.aoConfirmar(_campo.text);
-      },
-      aoFalhar: (erro) => setState(() {
-        _erro = textoDaFalha(erro);
-        _campo.clear();
-      }),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final tema = Theme.of(context);
-    final pin = widget.tipo == .pin;
-    return Coluna(
-      largura: 420,
-      child: ListView(
-        padding: const .fromLTRB(24, 8, 24, 24),
-        children: [
-          Text(
-            pin ? 'Digite o PIN atual' : 'Digite a senha atual',
-            style: tema.textTheme.headlineSmall,
-          ),
-          const SizedBox(height: 8),
-          Text(
-            widget.explicacao,
-            style: tema.textTheme.bodyMedium?.copyWith(
-              color: tema.colorScheme.onSurfaceVariant,
-            ),
-          ),
-          const SizedBox(height: 20),
-          TextField(
-            key: const Key('segredo_atual'),
-            controller: _campo,
-            obscureText: true,
-            autofocus: true,
-            enabled: !ocupado,
-            autocorrect: false,
-            enableSuggestions: false,
-            keyboardType: pin ? TextInputType.number : TextInputType.text,
-            decoration: InputDecoration(
-              labelText: pin ? 'PIN atual' : 'Senha atual',
-              errorText: _erro,
-              errorMaxLines: 3,
-            ),
-            onChanged: (_) => setState(() => _erro = null),
-            onSubmitted: (_) => _confirmar(),
-          ),
-          const SizedBox(height: 20),
-          FilledButton(
-            key: const Key('confirmar_segredo'),
-            onPressed: ocupado ? null : _confirmar,
-            child: ocupado
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 3),
-                  )
-                : const Text('Continuar'),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 /// Trocar o PIN ou a senha: o atual, depois o novo duas vezes.
 class _TrocarSegredo extends StatefulWidget {
   const _TrocarSegredo({required this.sessao});
@@ -356,7 +267,7 @@ class _EstadoDeTrocarSegredo extends State<_TrocarSegredo> {
       appBar: AppBar(title: Text('Trocar o ${nomeDoSegredo(tipo)}')),
       body: SafeArea(
         child: _atual == null
-            ? _PedirSegredo(
+            ? PedirSegredo(
                 tipo: tipo,
                 explicacao: 'Antes de trocar, confirme que é você.',
                 aoConfirmar: (segredo) async =>
@@ -434,11 +345,14 @@ class _EstadoDeNovaFrase extends State<TelaNovaFrase> {
       appBar: AppBar(title: const Text('Frase de recuperação nova')),
       body: SafeArea(
         child: frase == null
-            ? _PedirSegredo(
+            ? PedirSegredo(
                 tipo: sessao.guarda?.tipo ?? .pin,
-                explicacao: 'A frase nova substitui a antiga na hora: tenha papel e caneta por perto.',
+                explicacao:
+                    'A frase nova substitui a antiga na hora: tenha papel e caneta por perto. Os backups já '
+                    'feitos continuam abrindo só com a frase antiga (ou com a senha do backup); com a pasta do '
+                    'backup escolhida, um backup novo, que abre com a frase nova, é gravado na hora.',
                 aoConfirmar: (segredo) async {
-                  // uma vez: _PedirSegredo._confirmar
+                  // uma vez: PedirSegredo._confirmar
                   final nova = await sessao.novaFrase(segredo);
                   if (mounted) setState(() => _frase = nova);
                 },

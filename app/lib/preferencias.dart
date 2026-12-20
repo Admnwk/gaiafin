@@ -57,6 +57,12 @@ class Preferencias extends ChangeNotifier {
   bool _biometria = false;
   bool _fraseConferida = false;
   Set<String> _dispensadas = {};
+  String? _pastaDoBackup;
+  int? _ultimoBackupMs;
+  int? _marcaDoUltimoBackup;
+  String? _falhaDoBackup;
+  int? _falhaDoBackupMs;
+  int? _semBackupDesdeMs;
 
   /// As gravacoes, uma de cada vez e na ordem: duas juntas podiam terminar ao contrario e deixar a velha valendo.
   Future<void> _gravacao = Future<void>.value();
@@ -75,6 +81,22 @@ class Preferencias extends ChangeNotifier {
   /// As sugestoes de conta fixa que quem usa dispensou (conta e descricao). Ficam so' neste aparelho.
   Set<String> get dispensadas => Set.unmodifiable(_dispensadas);
 
+  /// A pasta do backup automatico (a ficha que o destino entende); `null` sem pasta escolhida.
+  String? get pastaDoBackup => _pastaDoBackup;
+
+  /// Quando o ultimo backup conferido foi gravado (por este aparelho), em milissegundos desde 1970.
+  int? get ultimoBackupMs => _ultimoBackupMs;
+
+  /// A marca do banco no ultimo backup: o automatico so' grava de novo se ela mudou.
+  int? get marcaDoUltimoBackup => _marcaDoUltimoBackup;
+
+  /// O codigo da falha do ultimo backup tentado (`null` se o ultimo deu certo) e quando foi.
+  String? get falhaDoBackup => _falhaDoBackup;
+  int? get falhaDoBackupMs => _falhaDoBackupMs;
+
+  /// Desde quando o banco tem lancamento e nenhum backup feito por este aparelho (o aviso do Inicio conta daqui).
+  int? get semBackupDesdeMs => _semBackupDesdeMs;
+
   Future<void> carregar() async {
     final v = await _armazem.ler();
     _modo = ThemeMode.values.firstWhere(
@@ -91,8 +113,18 @@ class Preferencias extends ChangeNotifier {
               if (d is String) d,
           }
         : {};
+    final pasta = v['pasta_do_backup'];
+    _pastaDoBackup = pasta is String && pasta.isNotEmpty ? pasta : null;
+    _ultimoBackupMs = _inteiro(v['ultimo_backup_ms']);
+    _marcaDoUltimoBackup = _inteiro(v['marca_do_ultimo_backup']);
+    final falha = v['falha_do_backup'];
+    _falhaDoBackup = falha is String && falha.isNotEmpty ? falha : null;
+    _falhaDoBackupMs = _inteiro(v['falha_do_backup_ms']);
+    _semBackupDesdeMs = _inteiro(v['sem_backup_desde_ms']);
     notifyListeners();
   }
+
+  static int? _inteiro(Object? valor) => valor is int ? valor : null;
 
   Future<void> _mudar(VoidCallback mudanca) {
     mudanca();
@@ -103,6 +135,12 @@ class Preferencias extends ChangeNotifier {
       'biometria': _biometria,
       'frase_conferida': _fraseConferida,
       'sugestoes_dispensadas': _dispensadas.toList(),
+      'pasta_do_backup': _pastaDoBackup,
+      'ultimo_backup_ms': _ultimoBackupMs,
+      'marca_do_ultimo_backup': _marcaDoUltimoBackup,
+      'falha_do_backup': _falhaDoBackup,
+      'falha_do_backup_ms': _falhaDoBackupMs,
+      'sem_backup_desde_ms': _semBackupDesdeMs,
     };
     final feita = _gravacao.then((_) => _armazem.gravar(valores));
     _gravacao = feita.then<void>((_) {}, onError: (Object _) {});
@@ -120,4 +158,41 @@ class Preferencias extends ChangeNotifier {
 
   Future<void> marcarFrase({required bool conferida}) =>
       _mudar(() => _fraseConferida = conferida);
+
+  /// Troca a pasta do backup automatico (`null` desliga). A falha antiga era da pasta antiga: sai. Numa pasta nova,
+  /// o ultimo backup (que ficou na outra) deixa de contar: o automatico grava nela sem esperar as 20 h.
+  Future<void> usarPastaDoBackup(String? pasta) => _mudar(() {
+    if (pasta != null && pasta != _pastaDoBackup) {
+      _ultimoBackupMs = null;
+      _marcaDoUltimoBackup = null;
+    }
+    _pastaDoBackup = pasta;
+    _falhaDoBackup = null;
+    _falhaDoBackupMs = null;
+  });
+
+  /// Um backup foi gravado e conferido.
+  Future<void> backupFeito({required int ms, required int marca}) => _mudar(() {
+    _ultimoBackupMs = ms;
+    _marcaDoUltimoBackup = marca;
+    _falhaDoBackup = null;
+    _falhaDoBackupMs = null;
+  });
+
+  /// O backup tentado falhou: o Inicio e os Ajustes mostram o motivo ate' o proximo dar certo.
+  Future<void> backupFalhou({required String codigo, required int ms}) =>
+      _mudar(() {
+        _falhaDoBackup = codigo;
+        _falhaDoBackupMs = ms;
+      });
+
+  /// O banco foi trocado por um restaurado: o "ultimo backup" era do banco que saiu.
+  Future<void> esquecerUltimoBackup() => _mudar(() {
+    _ultimoBackupMs = null;
+    _marcaDoUltimoBackup = null;
+    _semBackupDesdeMs = null;
+  });
+
+  /// Anota a primeira vez que o banco foi visto com lancamento e sem backup.
+  Future<void> semBackupDesde(int ms) => _mudar(() => _semBackupDesdeMs = ms);
 }

@@ -108,7 +108,7 @@ class NucleoDeMentira with _Importacao implements Nucleo {
   /// O codigo da falha que a proxima gravacao lanca.
   String? falhaAoGravar;
   int _serie = 0;
-  final _meus = _Dados();
+  var _meus = _Dados();
   var _deExemplo = _Dados();
 
   @override
@@ -119,6 +119,24 @@ class NucleoDeMentira with _Importacao implements Nucleo {
 
   @override
   String _novoId() => 'id${(++_serie).toString().padLeft(6, '0')}';
+
+  /// O byte que enche a chave do banco de mentira: o banco restaurado de outro aparelho tem outra chave.
+  int chaveDoBanco = 7;
+
+  /// A senha do backup definida (`null` sem senha).
+  String? senhaDoBackup;
+
+  /// Os backups feitos, pelo numero que vai nos bytes.
+  final _copias = <int, _Copia>{};
+
+  /// A marca do banco: anda a cada gravacao aceita.
+  int _marca = 0;
+
+  /// O codigo da falha que o proximo [fazerBackup] lanca.
+  String? falhaAoFazerBackup;
+
+  /// Quantos backups foram feitos.
+  int backupsFeitos = 0;
 
   /// Quantas gravacoes foram pedidas (as que falharam contam): o toque duplo aparece aqui.
   int gravacoes = 0;
@@ -145,6 +163,9 @@ class NucleoDeMentira with _Importacao implements Nucleo {
   /// Lancado (uma vez) pela proxima leitura das contas.
   Object? excecaoNasContas;
 
+  /// Lancado (uma vez) pela proxima leitura dos movimentos.
+  Object? excecaoNosMovimentos;
+
   /// As faturas cuja leitura falha.
   Set<String> faturasQueFalham = {};
 
@@ -169,6 +190,7 @@ class NucleoDeMentira with _Importacao implements Nucleo {
       falhaAoGravar = null;
       throw Falha(codigo: falha, esperaS: 0);
     }
+    _marca++;
   }
 
   /// Os movimentos gravados que nao foram excluidos, do banco de quem usa.
@@ -287,12 +309,12 @@ class NucleoDeMentira with _Importacao implements Nucleo {
   Future<Uint8List> chaveParaOAparelho() async {
     if (!aberto) throw _fechada;
     if (exemplo) throw const Falha(codigo: 'sessao.demonstracao', esperaS: 0);
-    return Uint8List.fromList(List.filled(32, 7));
+    return Uint8List.fromList(List.filled(32, chaveDoBanco));
   }
 
   @override
   Future<void> abrirComChave(List<int> chave) async {
-    if (chave.length != 32 || chave.any((b) => b != 7)) {
+    if (chave.length != 32 || chave.any((b) => b != chaveDoBanco)) {
       throw const Falha(codigo: 'banco.chave_errada', esperaS: 0);
     }
     aberto = true;
@@ -495,6 +517,7 @@ class NucleoDeMentira with _Importacao implements Nucleo {
     String espaco,
     FiltroDeMovimentos filtro,
   ) async {
+    _lancar(() => excecaoNosMovimentos, () => excecaoNosMovimentos = null);
     final palavras = _dobra(filtro.texto ?? '')
         .split(RegExp(r'\s+'))
         .where((p) => p.isNotEmpty)
@@ -1285,6 +1308,115 @@ class NucleoDeMentira with _Importacao implements Nucleo {
   }
 
   @override
+  Future<int> marca() async {
+    if (!aberto) throw _fechada;
+    return _marca;
+  }
+
+  void _soDeQuemUsa() {
+    if (!aberto) throw _fechada;
+    if (exemplo) throw const Falha(codigo: 'sessao.demonstracao', esperaS: 0);
+  }
+
+  @override
+  Future<Uint8List> fazerBackup() async {
+    _soDeQuemUsa();
+    final falha = falhaAoFazerBackup;
+    if (falha != null) {
+      falhaAoFazerBackup = null;
+      throw Falha(codigo: falha, esperaS: 0);
+    }
+    backupsFeitos++;
+    final numero = _copias.length + 1;
+    _copias[numero] = _Copia(
+      _copiar(_meus),
+      frase,
+      senhaDoBackup,
+      chaveDoBanco,
+      DateTime.now().millisecondsSinceEpoch,
+    );
+    return _bytesDa(numero);
+  }
+
+  @override
+  Future<ResumoDoBackup> conferirBackup(Uint8List bytes) async {
+    _soDeQuemUsa();
+    final copia = _lerBackup(bytes);
+    if (copia.chave != chaveDoBanco) {
+      throw const Falha(codigo: 'backup.ilegivel', esperaS: 0);
+    }
+    return _resumo(copia);
+  }
+
+  ResumoDoBackup _resumo(_Copia copia) => ResumoDoBackup(
+    criadoMs: copia.criadoMs,
+    esquema: 7,
+    temSenha: copia.senha != null,
+  );
+
+  @override
+  Future<ResumoDoBackup> resumoDoBackup(Uint8List bytes) async =>
+      _resumo(_lerBackup(bytes));
+
+  @override
+  Future<void> restaurarNaPrimeiraVez(
+    Uint8List bytes,
+    AberturaDoBackup abertura,
+    String texto,
+    String segredo,
+    TipoDeSegredo tipo,
+  ) async {
+    if (this.segredo != null) {
+      throw const Falha(codigo: 'guarda.ja_existe', esperaS: 0);
+    }
+    final copia = _lerBackup(bytes);
+    _abrirCopia(copia, abertura, texto);
+    if (!segredoAceito(segredo, tipo)) {
+      throw const Falha(codigo: 'guarda.segredo_fraco', esperaS: 0);
+    }
+    _trocarPelo(copia);
+    this.segredo = segredo;
+    this.tipo = tipo;
+    aberto = true;
+    exemplo = false;
+  }
+
+  @override
+  Future<void> restaurarPorCima(
+    Uint8List bytes,
+    AberturaDoBackup abertura,
+    String texto,
+    String segredo,
+  ) async {
+    _soDeQuemUsa();
+    _conferir(segredo);
+    final copia = _lerBackup(bytes);
+    _abrirCopia(copia, abertura, texto);
+    _trocarPelo(copia);
+  }
+
+  /// Lancado (uma vez) pela proxima pergunta se ha' senha do backup.
+  Object? excecaoNaSenhaDoBackup;
+
+  @override
+  Future<bool> temSenhaDoBackup() async {
+    _lancar(() => excecaoNaSenhaDoBackup, () => excecaoNaSenhaDoBackup = null);
+    return senhaDoBackup != null;
+  }
+
+  @override
+  Future<void> definirSenhaDoBackup(String segredo, String? senha) async {
+    _conferir(segredo);
+    if (senha != null && !senhaDoBackupAceita(senha)) {
+      throw const Falha(codigo: 'guarda.segredo_fraco', esperaS: 0);
+    }
+    senhaDoBackup = senha;
+  }
+
+  @override
+  bool senhaDoBackupAceita(String senha) => senha.length >= 12;
+
+  @override
   Future<Autoteste> autoteste() async => const Autoteste(
     versao: '0.0.1',
     cifra: '4.20.0 community',
@@ -1294,6 +1426,89 @@ class NucleoDeMentira with _Importacao implements Nucleo {
     outraChaveRecusada: true,
     passou: true,
   );
+}
+
+/// Um backup do nucleo de mentira: os dados de quem usa na hora, e o que abre.
+class _Copia {
+  _Copia(this.dados, this.frase, this.senha, this.chave, this.criadoMs);
+
+  final _Dados dados;
+  final String frase;
+  final String? senha;
+  final int chave;
+  final int criadoMs;
+}
+
+_Dados _copiar(_Dados d) => _Dados()
+  ..espacos.addAll(d.espacos)
+  ..contas.addAll(d.contas)
+  ..categorias.addAll(d.categorias)
+  ..movimentos.addAll(d.movimentos)
+  ..excluidos.addAll(d.excluidos)
+  ..fixas.addAll(d.fixas)
+  ..tetos.addAll(d.tetos)
+  ..metas.addAll(d.metas);
+
+const _cabecaDoBackup = 'GAIAFIN-BACKUP\n';
+
+/// O backup no nucleo de mentira: os bytes levam so' o numero da copia guardada na memoria.
+extension BackupDeMentira on NucleoDeMentira {
+  Uint8List _bytesDa(int numero) =>
+      Uint8List.fromList(utf8.encode('$_cabecaDoBackup{"copia":$numero}'));
+
+  /// Um backup feito em outro aparelho: outros dados, outra chave, a frase e a senha dadas.
+  Uint8List backupDeOutroAparelho({
+    String frase = fraseDeMentira,
+    String? senha,
+    int chave = 9,
+    int criadoMs = 1766000000000,
+    List<Movimento> movimentos = const [],
+  }) {
+    final dados = _Dados()..movimentos.addAll(movimentos);
+    final numero = _copias.length + 1000;
+    _copias[numero] = _Copia(dados, frase, senha, chave, criadoMs);
+    return _bytesDa(numero);
+  }
+
+  _Copia _lerBackup(Uint8List bytes) {
+    final texto = utf8.decode(bytes, allowMalformed: true);
+    if (!texto.startsWith(_cabecaDoBackup)) {
+      throw const Falha(codigo: 'backup.nao_e_backup', esperaS: 0);
+    }
+    try {
+      final lido = jsonDecode(texto.substring(_cabecaDoBackup.length));
+      final copia = _copias[(lido as Map)['copia']];
+      if (copia != null) return copia;
+    } on FormatException {
+      // cai no ilegivel abaixo
+    }
+    throw const Falha(codigo: 'backup.ilegivel', esperaS: 0);
+  }
+
+  void _abrirCopia(_Copia copia, AberturaDoBackup abertura, String texto) {
+    switch (abertura) {
+      case AberturaDoBackup.frase:
+        final dada = texto.trim().toLowerCase().split(RegExp(r'\s+')).join(' ');
+        if (dada != copia.frase) {
+          throw const Falha(codigo: 'guarda.frase_errada', esperaS: 0);
+        }
+      case AberturaDoBackup.senha:
+        if (copia.senha == null) {
+          throw const Falha(codigo: 'backup.sem_senha', esperaS: 0);
+        }
+        if (texto != copia.senha) {
+          throw const Falha(codigo: 'backup.senha_errada', esperaS: 0);
+        }
+    }
+  }
+
+  void _trocarPelo(_Copia copia) {
+    _meus = _copiar(copia.dados);
+    frase = copia.frase;
+    senhaDoBackup = copia.senha;
+    chaveDoBanco = copia.chave;
+    _marca++;
+  }
 }
 
 /// Um cofre do aparelho que mora na memoria.
@@ -1338,8 +1553,18 @@ class CofreDeMentira implements CofreDoAparelho {
     return Uint8List.fromList(chave!);
   }
 
+  /// Lancado (uma vez) pelo proximo apagar: um cofre que quebrou.
+  Object? excecaoAoApagar;
+
   @override
-  Future<void> apagar() async => chave = null;
+  Future<void> apagar() async {
+    final excecao = excecaoAoApagar;
+    if (excecao != null) {
+      excecaoAoApagar = null;
+      throw excecao;
+    }
+    chave = null;
+  }
 }
 
 /// As preferencias na memoria.
@@ -1353,8 +1578,23 @@ class ArmazemDeMentira implements ArmazemDePreferencias {
   @override
   Future<Map<String, Object?>> ler() async => Map.of(valores);
 
+  /// Lancado (uma vez) pela proxima gravacao: o disco que recusou.
+  Object? excecaoAoGravar;
+
+  /// Quantas das proximas gravacoes o disco recusa (todas com o mesmo erro).
+  int recusasAoGravar = 0;
+
   @override
   Future<void> gravar(Map<String, Object?> valores) async {
+    final excecao = excecaoAoGravar;
+    if (excecao != null) {
+      excecaoAoGravar = null;
+      throw excecao;
+    }
+    if (recusasAoGravar > 0) {
+      recusasAoGravar--;
+      throw StateError('disco recusou');
+    }
     final copia = Map.of(valores);
     final n = _gravadas++;
     if (n < atrasos.length) await Future<void>.delayed(atrasos[n]);

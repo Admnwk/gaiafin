@@ -37,6 +37,9 @@ import javax.crypto.spec.GCMParameterSpec
  * o PIN ou a senha.
  */
 class MainActivity : FlutterFragmentActivity() {
+    /** A pasta dos backups e o arquivo exportado (os seletores se registram aqui, antes de a tela abrir). */
+    private val arquivos = Arquivos(this)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Fora da versao de depuracao a tela nao sai em captura nem na lista de aplicativos recentes.
@@ -53,6 +56,8 @@ class MainActivity : FlutterFragmentActivity() {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CANAL)
             .setMethodCallHandler(::atender)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, Arquivos.CANAL)
+            .setMethodCallHandler(arquivos::atender)
     }
 
     private fun atender(chamada: MethodCall, resposta: MethodChannel.Result) {

@@ -42,7 +42,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.12.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 775548639;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1087935666;
 
 // Section: executor
 
@@ -1266,6 +1266,38 @@ fn wire__crate__api__importacao__ler_arquivo_impl(
                 transform_result_sse::<_, crate::api::Falha>((move || {
                     let output_ok =
                         crate::api::importacao::ler_arquivo(api_espaco, api_bytes, api_molde)?;
+                    Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__copia__marca_do_banco_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "marca_do_banco",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::api::Falha>((move || {
+                    let output_ok = crate::api::copia::marca_do_banco()?;
                     Ok(output_ok)
                 })())
             }
@@ -4046,47 +4078,48 @@ fn pde_ffi_dispatcher_primary_impl(
         34 => wire__crate__api__importacao__itens_na_caixa_impl(port, ptr, rust_vec_len, data_len),
         35 => wire__crate__api__lancamentos_da_fatura_impl(port, ptr, rust_vec_len, data_len),
         36 => wire__crate__api__importacao__ler_arquivo_impl(port, ptr, rust_vec_len, data_len),
-        37 => wire__crate__api__metas_impl(port, ptr, rust_vec_len, data_len),
-        38 => wire__crate__api__movimentos_impl(port, ptr, rust_vec_len, data_len),
-        39 => wire__crate__api__nova_frase_impl(port, ptr, rust_vec_len, data_len),
-        40 => wire__crate__api__parcelar_impl(port, ptr, rust_vec_len, data_len),
-        41 => wire__crate__api__importacao__parear_itens_impl(port, ptr, rust_vec_len, data_len),
-        42 => wire__crate__api__plano_impl(port, ptr, rust_vec_len, data_len),
-        43 => wire__crate__api__posicao_impl(port, ptr, rust_vec_len, data_len),
-        44 => wire__crate__api__previstas_impl(port, ptr, rust_vec_len, data_len),
-        45 => wire__crate__api__projecao_impl(port, ptr, rust_vec_len, data_len),
-        46 => wire__crate__api__pular_impl(port, ptr, rust_vec_len, data_len),
-        47 => wire__crate__api__recuperar_com_frase_impl(port, ptr, rust_vec_len, data_len),
-        48 => wire__crate__api__importacao__regras_impl(port, ptr, rust_vec_len, data_len),
-        49 => wire__crate__api__restaurar_impl(port, ptr, rust_vec_len, data_len),
-        50 => wire__crate__api__copia__restaurar_backup_na_primeira_vez_impl(
+        37 => wire__crate__api__copia__marca_do_banco_impl(port, ptr, rust_vec_len, data_len),
+        38 => wire__crate__api__metas_impl(port, ptr, rust_vec_len, data_len),
+        39 => wire__crate__api__movimentos_impl(port, ptr, rust_vec_len, data_len),
+        40 => wire__crate__api__nova_frase_impl(port, ptr, rust_vec_len, data_len),
+        41 => wire__crate__api__parcelar_impl(port, ptr, rust_vec_len, data_len),
+        42 => wire__crate__api__importacao__parear_itens_impl(port, ptr, rust_vec_len, data_len),
+        43 => wire__crate__api__plano_impl(port, ptr, rust_vec_len, data_len),
+        44 => wire__crate__api__posicao_impl(port, ptr, rust_vec_len, data_len),
+        45 => wire__crate__api__previstas_impl(port, ptr, rust_vec_len, data_len),
+        46 => wire__crate__api__projecao_impl(port, ptr, rust_vec_len, data_len),
+        47 => wire__crate__api__pular_impl(port, ptr, rust_vec_len, data_len),
+        48 => wire__crate__api__recuperar_com_frase_impl(port, ptr, rust_vec_len, data_len),
+        49 => wire__crate__api__importacao__regras_impl(port, ptr, rust_vec_len, data_len),
+        50 => wire__crate__api__restaurar_impl(port, ptr, rust_vec_len, data_len),
+        51 => wire__crate__api__copia__restaurar_backup_na_primeira_vez_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        51 => wire__crate__api__copia__restaurar_backup_por_cima_impl(
+        52 => wire__crate__api__copia__restaurar_backup_por_cima_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        52 => wire__crate__api__restaurar_compra_impl(port, ptr, rust_vec_len, data_len),
-        53 => wire__crate__api__copia__resumo_do_backup_impl(port, ptr, rust_vec_len, data_len),
-        54 => wire__crate__api__salvar_categoria_impl(port, ptr, rust_vec_len, data_len),
-        55 => wire__crate__api__salvar_conta_impl(port, ptr, rust_vec_len, data_len),
-        56 => wire__crate__api__salvar_conta_fixa_impl(port, ptr, rust_vec_len, data_len),
-        57 => wire__crate__api__salvar_lancamento_impl(port, ptr, rust_vec_len, data_len),
-        58 => wire__crate__api__salvar_meta_impl(port, ptr, rust_vec_len, data_len),
-        59 => wire__crate__api__importacao__salvar_regra_impl(port, ptr, rust_vec_len, data_len),
-        60 => wire__crate__api__salvar_transferencia_impl(port, ptr, rust_vec_len, data_len),
-        63 => wire__crate__api__situacao_da_guarda_impl(port, ptr, rust_vec_len, data_len),
-        64 => wire__crate__api__sugestoes_de_fixas_impl(port, ptr, rust_vec_len, data_len),
-        65 => wire__crate__api__copia__tem_senha_do_backup_impl(port, ptr, rust_vec_len, data_len),
-        66 => wire__crate__api__tetos_impl(port, ptr, rust_vec_len, data_len),
-        67 => wire__crate__api__totais_impl(port, ptr, rust_vec_len, data_len),
-        68 => wire__crate__api__importacao__transferir_item_impl(port, ptr, rust_vec_len, data_len),
-        69 => wire__crate__api__trocar_segredo_impl(port, ptr, rust_vec_len, data_len),
+        53 => wire__crate__api__restaurar_compra_impl(port, ptr, rust_vec_len, data_len),
+        54 => wire__crate__api__copia__resumo_do_backup_impl(port, ptr, rust_vec_len, data_len),
+        55 => wire__crate__api__salvar_categoria_impl(port, ptr, rust_vec_len, data_len),
+        56 => wire__crate__api__salvar_conta_impl(port, ptr, rust_vec_len, data_len),
+        57 => wire__crate__api__salvar_conta_fixa_impl(port, ptr, rust_vec_len, data_len),
+        58 => wire__crate__api__salvar_lancamento_impl(port, ptr, rust_vec_len, data_len),
+        59 => wire__crate__api__salvar_meta_impl(port, ptr, rust_vec_len, data_len),
+        60 => wire__crate__api__importacao__salvar_regra_impl(port, ptr, rust_vec_len, data_len),
+        61 => wire__crate__api__salvar_transferencia_impl(port, ptr, rust_vec_len, data_len),
+        64 => wire__crate__api__situacao_da_guarda_impl(port, ptr, rust_vec_len, data_len),
+        65 => wire__crate__api__sugestoes_de_fixas_impl(port, ptr, rust_vec_len, data_len),
+        66 => wire__crate__api__copia__tem_senha_do_backup_impl(port, ptr, rust_vec_len, data_len),
+        67 => wire__crate__api__tetos_impl(port, ptr, rust_vec_len, data_len),
+        68 => wire__crate__api__totais_impl(port, ptr, rust_vec_len, data_len),
+        69 => wire__crate__api__importacao__transferir_item_impl(port, ptr, rust_vec_len, data_len),
+        70 => wire__crate__api__trocar_segredo_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -4101,8 +4134,8 @@ fn pde_ffi_dispatcher_sync_impl(
     match func_id {
         11 => wire__crate__api__completar_palavra_impl(ptr, rust_vec_len, data_len),
         24 => wire__crate__api__estado_da_sessao_impl(ptr, rust_vec_len, data_len),
-        61 => wire__crate__api__segredo_aceito_impl(ptr, rust_vec_len, data_len),
-        62 => wire__crate__api__copia__senha_do_backup_aceita_impl(ptr, rust_vec_len, data_len),
+        62 => wire__crate__api__segredo_aceito_impl(ptr, rust_vec_len, data_len),
+        63 => wire__crate__api__copia__senha_do_backup_aceita_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }

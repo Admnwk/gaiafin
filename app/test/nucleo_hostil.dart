@@ -297,4 +297,47 @@ class NucleoHostil implements Nucleo {
 
   @override
   Future<Autoteste> autoteste() => _vez(() => _n.autoteste());
+
+  @override
+  Future<int> marca() => _vez(() => _n.marca());
+
+  @override
+  Future<Uint8List> fazerBackup() => _vez(() => _n.fazerBackup());
+
+  @override
+  Future<ResumoDoBackup> conferirBackup(Uint8List bytes) =>
+      _vez(() => _n.conferirBackup(bytes));
+
+  @override
+  Future<ResumoDoBackup> resumoDoBackup(Uint8List bytes) =>
+      _vez(() => _n.resumoDoBackup(bytes));
+
+  @override
+  Future<void> restaurarNaPrimeiraVez(
+    Uint8List bytes,
+    AberturaDoBackup abertura,
+    String texto,
+    String segredo,
+    TipoDeSegredo tipo,
+  ) => _vez(
+    () => _n.restaurarNaPrimeiraVez(bytes, abertura, texto, segredo, tipo),
+  );
+
+  @override
+  Future<void> restaurarPorCima(
+    Uint8List bytes,
+    AberturaDoBackup abertura,
+    String texto,
+    String segredo,
+  ) => _vez(() => _n.restaurarPorCima(bytes, abertura, texto, segredo));
+
+  @override
+  Future<bool> temSenhaDoBackup() => _vez(() => _n.temSenhaDoBackup());
+
+  @override
+  Future<void> definirSenhaDoBackup(String segredo, String? senha) =>
+      _vez(() => _n.definirSenhaDoBackup(segredo, senha));
+
+  @override
+  bool senhaDoBackupAceita(String senha) => _n.senhaDoBackupAceita(senha);
 }

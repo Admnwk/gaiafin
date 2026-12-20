@@ -251,3 +251,104 @@ class _Aviso extends StatelessWidget {
     );
   }
 }
+
+/// Pede o segredo atual num campo so'. Serve a troca de segredo, a frase nova e a
+/// senha do backup.
+class PedirSegredo extends StatefulWidget {
+  const PedirSegredo({
+    super.key,
+    required this.tipo,
+    required this.explicacao,
+    required this.aoConfirmar,
+  });
+
+  final TipoDeSegredo tipo;
+  final String explicacao;
+
+  /// Recebe o segredo digitado; a falha que ela lancar aparece embaixo do campo.
+  final Future<void> Function(String segredo) aoConfirmar;
+
+  @override
+  State<PedirSegredo> createState() => _EstadoDePedirSegredo();
+}
+
+class _EstadoDePedirSegredo extends State<PedirSegredo> with UmaDeCadaVez {
+  final _campo = TextEditingController();
+  String? _erro;
+
+  @override
+  void dispose() {
+    _campo.clear();
+    _campo.dispose();
+    super.dispose();
+  }
+
+  Future<void> _confirmar() async {
+    if (_campo.text.isEmpty) return;
+    await umaVez(
+      () async {
+        setState(() => _erro = null);
+        await widget.aoConfirmar(_campo.text);
+      },
+      aoFalhar: (erro) => setState(() {
+        _erro = textoDaFalha(erro);
+        _campo.clear();
+      }),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tema = Theme.of(context);
+    final pin = widget.tipo == .pin;
+    return Coluna(
+      largura: 420,
+      child: ListView(
+        padding: const .fromLTRB(24, 8, 24, 24),
+        children: [
+          Text(
+            pin ? 'Digite o PIN atual' : 'Digite a senha atual',
+            style: tema.textTheme.headlineSmall,
+          ),
+          const SizedBox(height: 8),
+          Text(
+            widget.explicacao,
+            style: tema.textTheme.bodyMedium?.copyWith(
+              color: tema.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 20),
+          TextField(
+            key: const Key('segredo_atual'),
+            controller: _campo,
+            obscureText: true,
+            autofocus: true,
+            enabled: !ocupado,
+            autocorrect: false,
+            enableSuggestions: false,
+            keyboardType: pin ? TextInputType.number : TextInputType.text,
+            decoration: InputDecoration(
+              labelText: pin ? 'PIN atual' : 'Senha atual',
+              errorText: _erro,
+              errorMaxLines: 3,
+            ),
+            onChanged: (_) => setState(() => _erro = null),
+            onSubmitted: (_) => _confirmar(),
+          ),
+          const SizedBox(height: 20),
+          FilledButton(
+            key: const Key('confirmar_segredo'),
+            onPressed: ocupado ? null : _confirmar,
+            child: ocupado
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 3),
+                  )
+                : const Text('Continuar'),
+          ),
+        ],
+      ),
+    );
+  }
+}
