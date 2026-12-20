@@ -548,6 +548,10 @@ fn transferencia_cria_e_altera_so_o_que_veio() {
             valor: c(50_000),
             data: dia("2026-12-14"),
             descricao: String::new(),
+            fitid_origem: None,
+            chave_origem: None,
+            fitid_destino: None,
+            chave_destino: None,
             criado_em: ANTES,
             alterado_em: ANTES,
             excluido: false,
@@ -586,7 +590,7 @@ fn transferencia_cria_e_altera_so_o_que_veio() {
         valor: Some(c(1)),
         data: Some(dia("2027-01-01")),
         descricao: Some("reserva".to_string()),
-        excluido: None,
+        ..Default::default()
     };
     let alterada = mudanca
         .sobre(Some(&criada), id(7), id(9), DEPOIS)
@@ -2286,4 +2290,77 @@ fn regra_e_molde_marcam_e_viram_operacao() {
         serde_json::from_str::<Mudanca>(&json).expect("ler"),
         Mudanca::MoldePlanilha(molde)
     );
+}
+
+#[test]
+fn transferencia_guarda_a_identidade_de_cada_lado_e_recusa_banco_sem_chave() {
+    let criada = CamposTransferencia {
+        fitid_origem: Some("F1".to_string()),
+        chave_origem: Some("2026-12-14|-50000|pagamento fatura".to_string()),
+        ..campos_da_transferencia()
+    }
+    .normalizar()
+    .expect("normalizar")
+    .sobre(None, id(8), id(1), ANTES)
+    .expect("criar");
+    assert_eq!(criada.conferir(), Ok(()));
+    assert_eq!(
+        (
+            criada.fitid_destino.as_deref(),
+            criada.chave_destino.as_deref()
+        ),
+        (None, None)
+    );
+    // casar o outro lado nao apaga o primeiro; alterar outra coisa nao apaga nenhum
+    let casada = CamposTransferencia {
+        chave_destino: Some("2026-12-15|50000|pagamento recebido".to_string()),
+        ..Default::default()
+    }
+    .sobre(Some(&criada), id(9), id(9), DEPOIS)
+    .expect("casar");
+    let alterada = CamposTransferencia {
+        descricao: Some("fatura".to_string()),
+        ..Default::default()
+    }
+    .sobre(Some(&casada), id(9), id(9), DEPOIS)
+    .expect("alterar");
+    assert_eq!(
+        (
+            alterada.fitid_origem.as_deref(),
+            alterada.chave_origem.as_deref(),
+            alterada.fitid_destino.as_deref(),
+            alterada.chave_destino.as_deref(),
+        ),
+        (
+            Some("F1"),
+            Some("2026-12-14|-50000|pagamento fatura"),
+            None,
+            Some("2026-12-15|50000|pagamento recebido"),
+        )
+    );
+    for sem_chave in [
+        CamposTransferencia {
+            fitid_origem: Some("F1".to_string()),
+            ..campos_da_transferencia()
+        },
+        CamposTransferencia {
+            fitid_destino: Some("F1".to_string()),
+            ..campos_da_transferencia()
+        },
+    ] {
+        let t = sem_chave.sobre(None, id(8), id(1), ANTES).expect("criar");
+        assert_eq!(t.conferir(), Err(Invalido::Identidade));
+    }
+    for vazia in [
+        CamposTransferencia {
+            chave_origem: Some(String::new()),
+            ..Default::default()
+        },
+        CamposTransferencia {
+            fitid_destino: Some("F\n1".to_string()),
+            ..Default::default()
+        },
+    ] {
+        assert!(vazia.normalizar().is_err());
+    }
 }

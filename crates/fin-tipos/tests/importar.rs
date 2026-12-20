@@ -5,7 +5,9 @@
 //! A conta da importacao contra os vetores de `tests/vetores/importar.json`, feitos a mao. O aplicativo confere o
 //! nucleo de mentira contra o mesmo arquivo.
 
-use fin_tipos::importar::{categoria_sugerida, planejar, Destino, JaVista, LinhaDoExtrato, Manual};
+use fin_tipos::importar::{
+    categoria_sugerida, mais_perto, planejar, Destino, JaVista, LinhaDoExtrato, Manual, Opcao,
+};
 use fin_tipos::{Data, Dinheiro, Id, Instante, RegraDeCategoria};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -100,6 +102,34 @@ fn o_planejamento_bate_com_todos_os_vetores() {
             })
             .collect();
         assert_eq!(Value::from(obtido), v["espera"], "{}", v["nome"]);
+    }
+}
+
+#[test]
+fn o_mais_perto_bate_com_todos_os_vetores() {
+    let vetores: Value = serde_json::from_str(include_str!("vetores/importar.json")).expect("json");
+    let casos = lista(&vetores, "perto");
+    assert!(casos.len() >= 4);
+    for v in casos {
+        let mut nomes = Nomes::default();
+        let opcoes: Vec<Opcao> = lista(v, "opcoes")
+            .iter()
+            .map(|o| Opcao {
+                id: nomes.id(o["id"].as_str().expect("id")),
+                data: data(&o["data"]),
+                valor: dinheiro(&o["valor"]),
+            })
+            .collect();
+        // a ordem de entrada nao muda a saida
+        let mut invertidas = opcoes.clone();
+        invertidas.reverse();
+        for entrada in [&opcoes, &invertidas] {
+            let obtido: Vec<Value> = mais_perto(data(&v["data"]), dinheiro(&v["valor"]), entrada)
+                .into_iter()
+                .map(|id| nomes.nome(id))
+                .collect();
+            assert_eq!(Value::from(obtido), v["espera"], "{}", v["nome"]);
+        }
     }
 }
 

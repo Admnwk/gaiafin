@@ -562,6 +562,27 @@ pub struct ItemDaCaixa {
     pub categoria: Option<String>,
     /// "Ja' lancado?": os lancamentos digitados que podem ser esta linha, o mais provavel primeiro.
     pub candidatos: Vec<Movimento>,
+    /// As transferencias ja' feitas que podem ser esta linha (esta conta do lado da linha, esse lado sem extrato,
+    /// o valor da linha sem sinal, ate' 3 dias), a mais perto primeiro.
+    pub transferencias: Vec<Movimento>,
+    /// Os itens pendentes de outra conta que podem ser o outro lado desta linha (valor oposto, ate' 3 dias), o
+    /// mais perto primeiro.
+    pub pares: Vec<ParNaCaixa>,
+}
+
+/// Um item pendente de outra conta que pode ser o outro lado de uma linha (os dois extratos importados).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParNaCaixa {
+    /// O identificador do item.
+    pub id: String,
+    /// A conta dele.
+    pub conta: String,
+    /// O dia, `AAAA-MM-DD`.
+    pub data: String,
+    /// O valor em centavos (o oposto do da linha).
+    pub valor: i64,
+    /// O texto do banco.
+    pub descricao: String,
 }
 
 /// Os itens pendentes da caixa do espaco, do dia mais novo para o mais antigo.
@@ -571,6 +592,21 @@ pub struct ItemDaCaixa {
 pub fn caixa(espaco: String) -> Result<Vec<ItemDaCaixa>, Falha> {
     com_banco(|banco| {
         let itens = banco.caixa(id_de(&espaco)?)?;
+        let por_id: std::collections::HashMap<_, _> = itens
+            .iter()
+            .map(|i| {
+                (
+                    i.id,
+                    ParNaCaixa {
+                        id: i.id.to_string(),
+                        conta: i.conta.to_string(),
+                        data: i.data.to_string(),
+                        valor: i.valor.centavos(),
+                        descricao: i.descricao.clone(),
+                    },
+                )
+            })
+            .collect();
         let mut saida = Vec::with_capacity(itens.len());
         for item in itens {
             let mut candidatos = Vec::with_capacity(item.candidatos.len());
@@ -578,6 +614,17 @@ pub fn caixa(espaco: String) -> Result<Vec<ItemDaCaixa>, Falha> {
                 let digitado: tipos::Lancamento = banco.obter(id)?;
                 candidatos.push(digitado.into());
             }
+            let mut transferencias = Vec::with_capacity(item.transferencias.len());
+            for id in item.transferencias {
+                let feita: tipos::Transferencia = banco.obter(id)?;
+                transferencias.push(feita.into());
+            }
+            // o par e' um item pendente da mesma leitura: sempre esta' no mapa
+            let pares = item
+                .pares
+                .iter()
+                .filter_map(|id| por_id.get(id).cloned())
+                .collect();
             saida.push(ItemDaCaixa {
                 id: item.id.to_string(),
                 conta: item.conta.to_string(),
@@ -587,6 +634,8 @@ pub fn caixa(espaco: String) -> Result<Vec<ItemDaCaixa>, Falha> {
                 descricao: item.descricao,
                 categoria: item.categoria.map(|c| c.to_string()),
                 candidatos,
+                transferencias,
+                pares,
             });
         }
         Ok(saida)
@@ -669,6 +718,50 @@ pub fn descartar_item(item: String) -> Result<(), Falha> {
 /// lancamento nao serve (outra conta, outro valor, excluido, ja' veio de extrato).
 pub fn casar_item(item: String, lancamento: String) -> Result<Movimento, Falha> {
     com_banco(|banco| Ok(banco.casar_item(id_de(&item)?, id_de(&lancamento)?)?.into()))
+}
+
+/// Transforma o item em transferencia com `outra` conta (a linha de saida tem a conta do item na origem; a de
+/// entrada, no destino), com o valor da linha sem sinal e o dia e a descricao da linha, trocados pelos que vierem.
+///
+/// # Errors
+/// `registro.nao_encontrado` se o item ja' foi resolvido; `transferencia.mesma_conta` se `outra` for a conta do
+/// item; `registro.referencia` se `outra` nao estiver viva no espaco; `importar.ja_importada` se outro registro
+/// vivo da conta ja' tiver a identidade; ou a [`Falha`] com o codigo do erro do nucleo.
+pub fn transferir_item(
+    item: String,
+    outra: String,
+    data: Option<String>,
+    descricao: Option<String>,
+) -> Result<Movimento, Falha> {
+    com_banco(|banco| {
+        let data = data.as_deref().map(data_de).transpose()?;
+        Ok(banco
+            .transferir_item(id_de(&item)?, id_de(&outra)?, data, descricao)?
+            .into())
+    })
+}
+
+/// Casa o item com uma transferencia ja' feita: o lado da conta do item ganha a identidade da linha.
+///
+/// # Errors
+/// `registro.nao_encontrado` se o item ja' foi resolvido ou a transferencia nao existe; `importar.nao_casa` se ela
+/// nao serve (excluida, sem esta conta do lado da linha, lado ja' vindo de extrato, outro valor).
+pub fn casar_transferencia(item: String, transferencia: String) -> Result<Movimento, Falha> {
+    com_banco(|banco| {
+        Ok(banco
+            .casar_transferencia(id_de(&item)?, id_de(&transferencia)?)?
+            .into())
+    })
+}
+
+/// Junta o item e o de outra conta (valores opostos) numa transferencia so', cada lado com a identidade da sua
+/// linha; os dois saem da caixa.
+///
+/// # Errors
+/// `registro.nao_encontrado` se um dos itens ja' foi resolvido; `importar.nao_casa` se nao formam par (mesmo item,
+/// mesma conta, valores que nao sao opostos).
+pub fn parear_itens(item: String, outro: String) -> Result<Movimento, Falha> {
+    com_banco(|banco| Ok(banco.parear_itens(id_de(&item)?, id_de(&outro)?)?.into()))
 }
 
 // ---------------------------------------------------------------- regras de categoria

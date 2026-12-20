@@ -230,6 +230,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<NaoLida> dco_decode_list_nao_lida(dynamic raw);
 
   @protected
+  List<ParNaCaixa> dco_decode_list_par_na_caixa(dynamic raw);
+
+  @protected
   List<Prevista> dco_decode_list_prevista(dynamic raw);
 
   @protected
@@ -314,6 +317,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   OrigemDoMolde dco_decode_origem_do_molde(dynamic raw);
+
+  @protected
+  ParNaCaixa dco_decode_par_na_caixa(dynamic raw);
 
   @protected
   PlanilhaLida dco_decode_planilha_lida(dynamic raw);
@@ -637,6 +643,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<NaoLida> sse_decode_list_nao_lida(SseDeserializer deserializer);
 
   @protected
+  List<ParNaCaixa> sse_decode_list_par_na_caixa(SseDeserializer deserializer);
+
+  @protected
   List<Prevista> sse_decode_list_prevista(SseDeserializer deserializer);
 
   @protected
@@ -735,6 +744,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   OrigemDoMolde sse_decode_origem_do_molde(SseDeserializer deserializer);
+
+  @protected
+  ParNaCaixa sse_decode_par_na_caixa(SseDeserializer deserializer);
 
   @protected
   PlanilhaLida sse_decode_planilha_lida(SseDeserializer deserializer);
@@ -1133,6 +1145,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_list_nao_lida(List<NaoLida> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_par_na_caixa(
+    List<ParNaCaixa> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_prevista(List<Prevista> self, SseSerializer serializer);
 
   @protected
@@ -1257,6 +1275,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_origem_do_molde(OrigemDoMolde self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_par_na_caixa(ParNaCaixa self, SseSerializer serializer);
 
   @protected
   void sse_encode_planilha_lida(PlanilhaLida self, SseSerializer serializer);

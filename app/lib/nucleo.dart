@@ -66,6 +66,7 @@ export 'ponte/api/importacao.dart'
         MotivoDaNaoLida,
         NaoLida,
         OrigemDoMolde,
+        ParNaCaixa,
         PlanilhaLida,
         Regra,
         ResumoDaImportacao,
@@ -185,6 +186,20 @@ abstract class Nucleo {
   Future<List<Movimento>> confirmarItens(List<String> itens);
   Future<void> descartarItem(String item);
   Future<Movimento> casarItem(String item, String lancamento);
+
+  /// A linha vira transferencia com [outra] conta (saida: esta conta e' a origem; entrada: o destino).
+  Future<Movimento> transferirItem(
+    String item,
+    String outra, {
+    String? data,
+    String? descricao,
+  });
+
+  /// O lado da conta do item, na transferencia ja' feita, ganha a identidade da linha.
+  Future<Movimento> casarTransferencia(String item, String transferencia);
+
+  /// Os itens das duas contas (valores opostos) viram uma transferencia so'.
+  Future<Movimento> parearItens(String item, String outro);
   Future<List<Regra>> regras(String espaco);
   Future<Regra> salvarRegra(
     String espaco,
@@ -455,6 +470,27 @@ class NucleoDaPonte implements Nucleo {
   @override
   Future<Movimento> casarItem(String item, String lancamento) =>
       importacao.casarItem(item: item, lancamento: lancamento);
+
+  @override
+  Future<Movimento> transferirItem(
+    String item,
+    String outra, {
+    String? data,
+    String? descricao,
+  }) => importacao.transferirItem(
+    item: item,
+    outra: outra,
+    data: data,
+    descricao: descricao,
+  );
+
+  @override
+  Future<Movimento> casarTransferencia(String item, String transferencia) =>
+      importacao.casarTransferencia(item: item, transferencia: transferencia);
+
+  @override
+  Future<Movimento> parearItens(String item, String outro) =>
+      importacao.parearItens(item: item, outro: outro);
 
   @override
   Future<List<Regra>> regras(String espaco) =>

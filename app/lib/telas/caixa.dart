@@ -20,7 +20,8 @@ Future<void> abrirCaixa(BuildContext context, Sessao sessao) => Navigator.of(
 ).push<void>(MaterialPageRoute(builder: (_) => TelaCaixa(sessao: sessao)));
 
 /// A caixa "A confirmar": as linhas importadas esperando quem usa. Deslizar para a direita confirma com a categoria
-/// sugerida; para a esquerda, descarta. Tocar abre o ajuste. A linha que parece ja' lancada pede Casar ou Novo.
+/// sugerida; para a esquerda, descarta. Tocar abre o ajuste. A linha que parece ja' lancada pede Casar ou Novo; a
+/// que parece transferencia (uma ja' feita, ou o outro lado no extrato de outra conta) pede Casar/Juntar ou Novo.
 class TelaCaixa extends StatefulWidget {
   const TelaCaixa({super.key, required this.sessao});
 
@@ -131,6 +132,50 @@ class _EstadoDaCaixa extends State<TelaCaixa> with UmaDeCadaVez {
     );
   }
 
+  /// O nome da conta para a tela.
+  String _nomeDa(String? conta) => _nomeNa(_sessao, conta);
+
+  Future<void> _casarTransferencia(ItemDaCaixa item) async {
+    var feita = item.transferencias.first;
+    if (item.transferencias.length > 1) {
+      final hoje = _sessao.dia;
+      final i = await escolherOpcao(context, 'Qual transferência?', [
+        for (final t in item.transferencias)
+          '${_nomeDa(t.conta)} → ${_nomeDa(t.destino)} · '
+              '${diaCurto(t.data, hoje)} · ${dinheiro(t.valor)}',
+      ]);
+      if (i == null || !mounted) return;
+      feita = item.transferencias[i];
+    }
+    await _gravar(
+      item,
+      () => _sessao.nucleo.casarTransferencia(item.id, feita.id),
+      'Juntado com a transferência que já estava lançada.',
+    );
+  }
+
+  Future<void> _parear(ItemDaCaixa item) async {
+    var par = item.pares.first;
+    if (item.pares.length > 1) {
+      final hoje = _sessao.dia;
+      final i = await escolherOpcao(context, 'Qual é o outro lado?', [
+        for (final p in item.pares)
+          '${p.descricao} · ${_nomeDa(p.conta)} · ${diaCurto(p.data, hoje)}',
+      ]);
+      if (i == null || !mounted) return;
+      par = item.pares[i];
+    }
+    final outro = (_itens ?? const <ItemDaCaixa>[])
+        .where((i) => i.id == par.id)
+        .firstOrNull;
+    if (outro != null) _tirar(outro);
+    await _gravar(
+      item,
+      () => _sessao.nucleo.parearItens(item.id, par.id),
+      'Virou uma transferência entre ${_nomeDa(item.conta)} e ${_nomeDa(par.conta)}.',
+    );
+  }
+
   Future<void> _confirmarSemDuvida(
     List<ItemDaCaixa> itens, {
     required bool ficamComDuvida,
@@ -141,7 +186,7 @@ class _EstadoDaCaixa extends State<TelaCaixa> with UmaDeCadaVez {
         title: Text('Confirmar ${itens.length} lançamentos?'),
         content: Text(
           'Cada um entra com a categoria sugerida (ou sem categoria).'
-          '${ficamComDuvida ? ' Os que parecem já lançados ficam para você decidir.' : ''}',
+          '${ficamComDuvida ? ' Os que parecem já lançados ou transferência ficam para você decidir.' : ''}',
         ),
         actions: [
           TextButton(
@@ -186,7 +231,7 @@ class _EstadoDaCaixa extends State<TelaCaixa> with UmaDeCadaVez {
     final itens = _itens;
     final semDuvida = [
       for (final i in itens ?? const <ItemDaCaixa>[])
-        if (i.candidatos.isEmpty) i,
+        if (!_temDuvida(i)) i,
     ];
     final linhas = <Widget>[];
     if (_erro != null) {
@@ -232,6 +277,8 @@ class _EstadoDaCaixa extends State<TelaCaixa> with UmaDeCadaVez {
             aoConfirmar: () => _confirmar(item),
             aoDescartar: () => _descartar(item),
             aoCasar: () => _casar(item),
+            aoCasarTransferencia: () => _casarTransferencia(item),
+            aoParear: () => _parear(item),
             aoAjustar: () => _ajustar(item),
           ),
         );
@@ -263,6 +310,18 @@ class _EstadoDaCaixa extends State<TelaCaixa> with UmaDeCadaVez {
   }
 }
 
+/// O nome da conta para a tela; a que nao esta' mais na sessao aparece como excluida.
+String _nomeNa(Sessao sessao, String? conta) {
+  final achada = conta == null ? null : sessao.conta(conta);
+  return achada?.dados.nome ?? 'Conta excluída';
+}
+
+/// A linha pede decisao: parece ja' lancada ou parece transferencia.
+bool _temDuvida(ItemDaCaixa item) =>
+    item.candidatos.isNotEmpty ||
+    item.transferencias.isNotEmpty ||
+    item.pares.isNotEmpty;
+
 class _Recado extends StatelessWidget {
   const _Recado({required this.texto});
 
@@ -293,6 +352,8 @@ class _LinhaDaCaixa extends StatelessWidget {
     required this.aoConfirmar,
     required this.aoDescartar,
     required this.aoCasar,
+    required this.aoCasarTransferencia,
+    required this.aoParear,
     required this.aoAjustar,
   });
 
@@ -301,7 +362,35 @@ class _LinhaDaCaixa extends StatelessWidget {
   final VoidCallback aoConfirmar;
   final VoidCallback aoDescartar;
   final VoidCallback aoCasar;
+  final VoidCallback aoCasarTransferencia;
+  final VoidCallback aoParear;
   final VoidCallback aoAjustar;
+
+  String _nomeDa(String? conta) => _nomeNa(sessao, conta);
+
+  /// Uma pergunta da linha com o botao que resolve; a ultima leva tambem o Novo (lancar como veio).
+  Widget _pergunta(
+    ThemeData tema, {
+    required Key chave,
+    required String texto,
+    required String acao,
+    required VoidCallback aoResolver,
+    required bool comNovo,
+  }) => Padding(
+    padding: const .fromLTRB(72, 0, 16, 8),
+    child: Row(
+      children: [
+        Expanded(child: Text(texto, style: tema.textTheme.bodySmall)),
+        TextButton(key: chave, onPressed: aoResolver, child: Text(acao)),
+        if (comNovo)
+          TextButton(
+            key: Key('novo_${item.id}'),
+            onPressed: aoConfirmar,
+            child: const Text('Novo'),
+          ),
+      ],
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -309,8 +398,11 @@ class _LinhaDaCaixa extends StatelessWidget {
     final aparencia = Aparencia.de(context);
     final categoria = sessao.categoria(item.categoria);
     final conta = sessao.conta(item.conta);
-    final duvida = item.candidatos.isNotEmpty;
+    final duvida = _temDuvida(item);
     final candidato = item.candidatos.firstOrNull;
+    final transferencia = item.transferencias.firstOrNull;
+    final par = item.pares.firstOrNull;
+    String eMais(int quantos) => quantos > 1 ? ' (e mais ${quantos - 1})' : '';
     final linha = ListTile(
       leading: Marca(
         cor: categoria?.dados.cor,
@@ -329,35 +421,44 @@ class _LinhaDaCaixa extends StatelessWidget {
       children: [
         linha,
         if (candidato != null)
-          Padding(
-            padding: const .fromLTRB(72, 0, 16, 8),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'Já lançado? "${candidato.descricao}" em ${diaCurto(candidato.data, sessao.dia)}'
-                    '${item.candidatos.length > 1 ? ' (e mais ${item.candidatos.length - 1})' : ''}',
-                    style: tema.textTheme.bodySmall,
-                  ),
-                ),
-                TextButton(
-                  key: Key('casar_${item.id}'),
-                  onPressed: aoCasar,
-                  child: const Text('Casar'),
-                ),
-                TextButton(
-                  key: Key('novo_${item.id}'),
-                  onPressed: aoConfirmar,
-                  child: const Text('Novo'),
-                ),
-              ],
-            ),
+          _pergunta(
+            tema,
+            chave: Key('casar_${item.id}'),
+            texto:
+                'Já lançado? "${candidato.descricao}" em ${diaCurto(candidato.data, sessao.dia)}'
+                '${eMais(item.candidatos.length)}',
+            acao: 'Casar',
+            aoResolver: aoCasar,
+            comNovo: transferencia == null && par == null,
+          ),
+        if (transferencia != null)
+          _pergunta(
+            tema,
+            chave: Key('casar_transferencia_${item.id}'),
+            texto:
+                'É a transferência ${_nomeDa(transferencia.conta)} → '
+                '${_nomeDa(transferencia.destino)} de ${diaCurto(transferencia.data, sessao.dia)}?'
+                '${eMais(item.transferencias.length)}',
+            acao: 'Casar',
+            aoResolver: aoCasarTransferencia,
+            comNovo: par == null,
+          ),
+        if (par != null)
+          _pergunta(
+            tema,
+            chave: Key('parear_${item.id}'),
+            texto:
+                'Transferência? "${par.descricao}" em ${_nomeDa(par.conta)}, '
+                '${diaCurto(par.data, sessao.dia)}${eMais(item.pares.length)}',
+            acao: 'Juntar',
+            aoResolver: aoParear,
+            comNovo: true,
           ),
       ],
     );
     return Dismissible(
       key: ValueKey('deslizar_${item.id}'),
-      // a linha que parece ja' lancada nao confirma no deslize: pede a decisao (Casar ou Novo)
+      // a linha que parece ja' lancada ou transferencia nao confirma no deslize: pede a decisao
       direction: duvida ? .endToStart : .horizontal,
       background: Container(
         color: aparencia.entrada.withValues(alpha: 0.2),
@@ -381,7 +482,9 @@ class _LinhaDaCaixa extends StatelessWidget {
   }
 }
 
-/// Ajustar uma linha da caixa antes de confirmar: categoria, valor, dia, descricao e, no cartao, a fatura.
+/// Ajustar uma linha da caixa antes de confirmar: categoria, valor, dia, descricao e, no cartao, a fatura. Ou dizer
+/// que a linha e' transferencia com outra conta (o pagamento da fatura, a TED para a reserva): ai' o valor e' o da
+/// linha e nao ha' categoria.
 class TelaAjusteDoItem extends StatefulWidget {
   const TelaAjusteDoItem({super.key, required this.sessao, required this.item});
 
@@ -398,6 +501,7 @@ class _EstadoDoAjuste extends State<TelaAjusteDoItem> with UmaDeCadaVez {
   late int _centavos = widget.item.valor.abs();
   late String _data = widget.item.data;
   String? _fatura;
+  String? _outraConta;
   String? _erro;
 
   Sessao get _sessao => widget.sessao;
@@ -409,6 +513,24 @@ class _EstadoDoAjuste extends State<TelaAjusteDoItem> with UmaDeCadaVez {
   void dispose() {
     _descricao.dispose();
     super.dispose();
+  }
+
+  Future<void> _transferir(String outra) => umaVez(() async {
+    setState(() => _erro = null);
+    final descricao = _descricao.text.trim();
+    await _sessao.nucleo.transferirItem(
+      _item.id,
+      outra,
+      data: _data == _item.data ? null : _data,
+      descricao: descricao == _item.descricao ? null : descricao,
+    );
+    await _sessao.depoisDeGravar();
+    sair();
+  }, aoFalhar: (erro) => setState(() => _erro = textoDaFalha(erro)));
+
+  Future<void> _gravar() {
+    final outra = _outraConta;
+    return outra == null ? _confirmar() : _transferir(outra);
   }
 
   Future<void> _confirmar() => umaVez(() async {
@@ -469,6 +591,8 @@ class _EstadoDoAjuste extends State<TelaAjusteDoItem> with UmaDeCadaVez {
     final tema = Theme.of(context);
     final hoje = _sessao.dia;
     final categoria = _sessao.categoria(_categoria);
+    final outra = _outraConta;
+    final saida = _item.valor < 0;
     return Scaffold(
       appBar: AppBar(title: const Text('Conferir antes de lançar')),
       body: SafeArea(
@@ -478,16 +602,28 @@ class _EstadoDoAjuste extends State<TelaAjusteDoItem> with UmaDeCadaVez {
             padding: const .fromLTRB(20, 8, 20, 24),
             children: [
               Text(
-                _item.valor < 0 ? 'Saída' : 'Entrada',
+                outra != null
+                    ? 'Transferência'
+                    : saida
+                    ? 'Saída'
+                    : 'Entrada',
                 style: tema.textTheme.labelLarge,
               ),
               const SizedBox(height: 12),
-              CampoDeValor(
-                key: const Key('valor'),
-                centavos: _centavos,
-                rotulo: 'Valor',
-                aoMudar: (c) => _centavos = c,
-              ),
+              if (outra == null)
+                CampoDeValor(
+                  key: const Key('valor'),
+                  centavos: _centavos,
+                  rotulo: 'Valor',
+                  aoMudar: (c) => _centavos = c,
+                )
+              else
+                ListTile(
+                  key: const Key('valor_da_linha'),
+                  contentPadding: .zero,
+                  title: Valor(_item.valor.abs()),
+                  subtitle: const Text('Valor (o do extrato)'),
+                ),
               const SizedBox(height: 12),
               TextField(
                 key: const Key('descricao'),
@@ -499,37 +635,72 @@ class _EstadoDoAjuste extends State<TelaAjusteDoItem> with UmaDeCadaVez {
                 ),
               ),
               ListTile(
-                key: const Key('categoria'),
+                key: const Key('transferencia'),
                 contentPadding: .zero,
-                leading: Marca(
-                  cor: categoria?.dados.cor,
-                  icone: categoria?.dados.icone ?? 'ponto',
+                leading: const Icon(Icons.swap_horiz),
+                title: Text(
+                  outra == null
+                      ? 'É transferência entre contas?'
+                      : saida
+                      ? 'Para ${_sessao.conta(outra)?.dados.nome ?? 'Conta excluída'}'
+                      : 'De ${_sessao.conta(outra)?.dados.nome ?? 'Conta excluída'}',
                 ),
-                title: Text(categoria?.dados.nome ?? 'Sem categoria'),
                 subtitle: Text(
-                  _item.categoria != null && _categoria == _item.categoria
-                      ? 'Sugerida pelas suas regras'
-                      : 'Categoria',
+                  outra == null
+                      ? 'Pagamento da fatura, guardar na reserva'
+                      : 'Transferência, sem categoria',
                 ),
-                trailing: _categoria == null
+                trailing: outra == null
                     ? null
                     : IconButton(
-                        key: const Key('sem_categoria'),
-                        tooltip: 'Sem categoria',
+                        key: const Key('nao_e_transferencia'),
+                        tooltip: 'Não é transferência',
                         icon: const Icon(Icons.close),
-                        onPressed: () => setState(() => _categoria = null),
+                        onPressed: () => setState(() => _outraConta = null),
                       ),
                 onTap: () async {
-                  final id = await escolherCategoria(
+                  final id = await escolherConta(
                     context,
                     _sessao,
-                    natureza: _item.valor < 0
-                        ? NaturezaDaCategoria.despesa
-                        : NaturezaDaCategoria.receita,
+                    titulo: saida ? 'Para qual conta?' : 'De qual conta?',
+                    menos: _item.conta,
                   );
-                  if (id != null && mounted) setState(() => _categoria = id);
+                  if (id != null && mounted) setState(() => _outraConta = id);
                 },
               ),
+              if (outra == null)
+                ListTile(
+                  key: const Key('categoria'),
+                  contentPadding: .zero,
+                  leading: Marca(
+                    cor: categoria?.dados.cor,
+                    icone: categoria?.dados.icone ?? 'ponto',
+                  ),
+                  title: Text(categoria?.dados.nome ?? 'Sem categoria'),
+                  subtitle: Text(
+                    _item.categoria != null && _categoria == _item.categoria
+                        ? 'Sugerida pelas suas regras'
+                        : 'Categoria',
+                  ),
+                  trailing: _categoria == null
+                      ? null
+                      : IconButton(
+                          key: const Key('sem_categoria'),
+                          tooltip: 'Sem categoria',
+                          icon: const Icon(Icons.close),
+                          onPressed: () => setState(() => _categoria = null),
+                        ),
+                  onTap: () async {
+                    final id = await escolherCategoria(
+                      context,
+                      _sessao,
+                      natureza: _item.valor < 0
+                          ? NaturezaDaCategoria.despesa
+                          : NaturezaDaCategoria.receita,
+                    );
+                    if (id != null && mounted) setState(() => _categoria = id);
+                  },
+                ),
               ListTile(
                 key: const Key('dia'),
                 contentPadding: .zero,
@@ -548,7 +719,7 @@ class _EstadoDoAjuste extends State<TelaAjusteDoItem> with UmaDeCadaVez {
                   }
                 },
               ),
-              if (_noCartao)
+              if (_noCartao && outra == null)
                 ListTile(
                   key: const Key('fatura'),
                   contentPadding: .zero,
@@ -585,8 +756,8 @@ class _EstadoDoAjuste extends State<TelaAjusteDoItem> with UmaDeCadaVez {
                   ),
                 FilledButton(
                   key: const Key('confirmar'),
-                  onPressed: ocupado ? null : _confirmar,
-                  child: const Text('Lançar'),
+                  onPressed: ocupado ? null : _gravar,
+                  child: Text(outra == null ? 'Lançar' : 'Transferir'),
                 ),
               ],
             ),

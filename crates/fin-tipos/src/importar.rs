@@ -6,7 +6,9 @@
 //!
 //! * [`planejar`]: a linha ja' vista pela conta e' repetida (ou instavel, quando o banco troca a identidade a cada
 //!   arquivo); a nova pode ser um lancamento que quem usa ja' digitou ("ja' lancado?");
-//! * [`categoria_sugerida`]: a categoria pela regra que a descricao contem.
+//! * [`categoria_sugerida`]: a categoria pela regra que a descricao contem;
+//! * [`mais_perto`]: as transferencias e os pares de outra conta que podem ser a linha, do mais perto para o mais
+//!   longe.
 //!
 //! Nada aqui some calado: toda linha volta com um destino, na ordem do arquivo. Conferido pelos vetores de
 //! `tests/vetores/importar.json`, os mesmos que o aplicativo usa.
@@ -240,6 +242,33 @@ fn candidatos(linhas: &[LinhaDoExtrato], destinos: &[Destino], manuais: &[Manual
         );
     }
     por_linha
+}
+
+/// Um registro que pode ser a linha do extrato: uma transferencia (pelo lado desta conta) ou o item de outra conta
+/// que e' o outro lado dela.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Opcao {
+    /// O registro.
+    pub id: Id,
+    /// O dia dele.
+    pub data: Data,
+    /// O valor dele, ja' com o sinal que se compara.
+    pub valor: Dinheiro,
+}
+
+/// As opcoes com exatamente `valor` a ate' [`JANELA_DO_JA_LANCADO`] dias de `data`, da mais perto para a mais longe;
+/// empate, a de data anterior; empate, a de menor id. Quem chama da' o sinal: a transferencia compara o valor dela
+/// com o da linha sem sinal, o par compara com o valor oposto ao da linha.
+#[must_use]
+pub fn mais_perto(data: Data, valor: Dinheiro, opcoes: &[Opcao]) -> Vec<Id> {
+    let mut servem: Vec<(i64, Data, Id)> = opcoes
+        .iter()
+        .filter(|o| o.valor == valor)
+        .map(|o| (data.dias_ate(o.data).abs(), o.data, o.id))
+        .filter(|&(dias, _, _)| dias <= JANELA_DO_JA_LANCADO)
+        .collect();
+    servem.sort_unstable();
+    servem.into_iter().map(|(_, _, id)| id).collect()
 }
 
 /// A categoria que a regra sugere para a descricao: a regra viva cujo texto (dobrado) esta' na descricao dobrada.

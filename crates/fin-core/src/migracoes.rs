@@ -12,7 +12,7 @@ use fin_tipos::Relogio;
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 
 /// A versao do desenho das tabelas que este programa conhece.
-pub const ESQUEMA: u32 = 6;
+pub const ESQUEMA: u32 = 7;
 
 type Passo = fn(&Transaction<'_>) -> Result<(), Erro>;
 
@@ -24,6 +24,7 @@ const PASSOS: [Passo; ESQUEMA as usize] = [
     cartao_e_fixas,
     plano_e_metas,
     importacao,
+    transferencia_do_extrato,
 ];
 
 /// Leva o arquivo ate' o desenho de tabelas deste programa.
@@ -371,6 +372,60 @@ fn importacao(tx: &Transaction<'_>) -> Result<(), Erro> {
             CHECK ((situacao IN ('confirmada', 'casada')) = (lancamento_id IS NOT NULL)),
             CHECK ((situacao = 'pendente') = (resolvido_em IS NULL))
         ) STRICT, WITHOUT ROWID;
+        CREATE UNIQUE INDEX caixa_chave ON caixa (conta_id, chave);
+        CREATE UNIQUE INDEX caixa_fitid ON caixa (conta_id, fitid) WHERE fitid IS NOT NULL;
+        CREATE INDEX caixa_situacao ON caixa (espaco_id, situacao, data);",
+    )?;
+    Ok(())
+}
+
+/// Versao 7: a linha do extrato que e' transferencia entre contas do espaco (o pagamento da fatura, a TED para a
+/// reserva).
+///
+/// A transferencia ganha a identidade do extrato de cada lado (`fitid_origem`/`chave_origem`, `fitid_destino`/
+/// `chave_destino`), conferida pelo nucleo como a do lancamento: de um vivo so' na conta, contando os dois tipos.
+/// O item da caixa resolvido aponta para o lancamento OU para a transferencia que ele virou (ou com que casou):
+/// a tabela e' refeita, porque o `CHECK` nao muda com `ALTER`, e os itens sao copiados como estavam.
+fn transferencia_do_extrato(tx: &Transaction<'_>) -> Result<(), Erro> {
+    tx.execute_batch(
+        "ALTER TABLE transferencia ADD COLUMN fitid_origem TEXT;
+        ALTER TABLE transferencia ADD COLUMN chave_origem TEXT;
+        ALTER TABLE transferencia ADD COLUMN fitid_destino TEXT;
+        ALTER TABLE transferencia ADD COLUMN chave_destino TEXT;
+        CREATE INDEX transferencia_chave_origem ON transferencia (origem_id, chave_origem)
+            WHERE chave_origem IS NOT NULL;
+        CREATE INDEX transferencia_chave_destino ON transferencia (destino_id, chave_destino)
+            WHERE chave_destino IS NOT NULL;
+
+        CREATE TABLE caixa_7 (
+            id TEXT NOT NULL PRIMARY KEY,
+            espaco_id TEXT NOT NULL REFERENCES espaco (id),
+            conta_id TEXT NOT NULL REFERENCES conta (id),
+            importacao_id TEXT NOT NULL REFERENCES importacao (id),
+            valor INTEGER NOT NULL CHECK (valor <> 0),
+            data TEXT NOT NULL CHECK (data IS date(data)),
+            descricao TEXT NOT NULL,
+            fitid TEXT,
+            chave TEXT NOT NULL,
+            candidatos TEXT NOT NULL,
+            situacao TEXT NOT NULL
+                CHECK (situacao IN ('pendente', 'confirmada', 'casada', 'descartada')),
+            lancamento_id TEXT REFERENCES lancamento (id),
+            transferencia_id TEXT REFERENCES transferencia (id),
+            criado_em INTEGER NOT NULL,
+            resolvido_em INTEGER,
+            CHECK ((situacao IN ('confirmada', 'casada'))
+                   = ((lancamento_id IS NOT NULL) + (transferencia_id IS NOT NULL) = 1)),
+            CHECK (lancamento_id IS NULL OR transferencia_id IS NULL),
+            CHECK ((situacao = 'pendente') = (resolvido_em IS NULL))
+        ) STRICT, WITHOUT ROWID;
+        INSERT INTO caixa_7 (id, espaco_id, conta_id, importacao_id, valor, data, descricao, fitid, chave,
+                             candidatos, situacao, lancamento_id, criado_em, resolvido_em)
+            SELECT id, espaco_id, conta_id, importacao_id, valor, data, descricao, fitid, chave,
+                   candidatos, situacao, lancamento_id, criado_em, resolvido_em
+            FROM caixa;
+        DROP TABLE caixa;
+        ALTER TABLE caixa_7 RENAME TO caixa;
         CREATE UNIQUE INDEX caixa_chave ON caixa (conta_id, chave);
         CREATE UNIQUE INDEX caixa_fitid ON caixa (conta_id, fitid) WHERE fitid IS NOT NULL;
         CREATE INDEX caixa_situacao ON caixa (espaco_id, situacao, data);",
