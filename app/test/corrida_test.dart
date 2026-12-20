@@ -281,6 +281,37 @@ void main() {
       },
     );
 
+    test(
+      'pasta recusada com outra gravacao atras: a memoria fica igual ao disco',
+      () async {
+        final armazem = ArmazemDeMentira()
+          ..excecaoAoGravar = const FileSystemException('disco');
+        final preferencias = Preferencias(armazem);
+        final pasta = preferencias.usarPastaDoBackup('P');
+        final feito = preferencias.backupFeito(ms: 1, marca: 2);
+        await expectLater(pasta, throwsA(isA<FileSystemException>()));
+        await feito;
+        expect(armazem.valores['pasta_do_backup'], preferencias.pastaDoBackup);
+        expect(
+          armazem.valores['ultimo_backup_ms'],
+          preferencias.ultimoBackupMs,
+        );
+      },
+    );
+
+    test('frase por conferir recusada com outra gravacao atras: a memoria fica igual ao disco', () async {
+      final armazem = ArmazemDeMentira()
+        ..valores = {'frase_conferida': true}
+        ..excecaoAoGravar = const FileSystemException('disco');
+      final preferencias = Preferencias(armazem);
+      await preferencias.carregar();
+      final frase = preferencias.marcarFrase(conferida: false);
+      final tema = preferencias.escolherModo(ThemeMode.dark);
+      await expectLater(frase, throwsA(isA<FileSystemException>()));
+      await tema;
+      expect(armazem.valores['frase_conferida'], preferencias.fraseConferida);
+    });
+
     test('gosto que nao grava vale na tela e nao derruba quem tocou', () async {
       final armazem = ArmazemDeMentira()..recusasAoGravar = 4;
       final preferencias = Preferencias(armazem);

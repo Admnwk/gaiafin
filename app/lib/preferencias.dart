@@ -133,7 +133,28 @@ class Preferencias extends ChangeNotifier {
 
   static int? _inteiro(Object? valor) => valor is int ? valor : null;
 
+  /// Quantas mudancas ja' entraram na memoria (a volta de uma gravacao recusada so' vale se nenhuma veio depois).
+  int _mudancas = 0;
+
+  /// Muda e grava; a falha do disco volta a quem pediu. Recusada, a memoria volta ao de antes ([voltar]) se nenhuma
+  /// mudanca entrou depois; se entrou, a gravacao dela leva o mapa com esta mudanca, e a memoria fica igual ao que
+  /// ela grava (voltar so' a memoria deixaria o disco com a mudanca que a tela disse ter falhado).
+  Future<void> _mudarOuVoltar(VoidCallback mudanca, VoidCallback voltar) async {
+    final gravacao = _mudar(mudanca);
+    final esta = _mudancas;
+    try {
+      await gravacao;
+    } on Object {
+      if (_mudancas == esta) {
+        voltar();
+        notifyListeners();
+      }
+      rethrow;
+    }
+  }
+
   Future<void> _mudar(VoidCallback mudanca) {
+    _mudancas++;
     mudanca();
     notifyListeners();
     final valores = {
@@ -208,23 +229,20 @@ class Preferencias extends ChangeNotifier {
       ? _mudarGosto(() => _fraseConferida = true, 'da frase conferida')
       : _porConferir();
 
-  Future<void> _porConferir() async {
+  Future<void> _porConferir() {
     final antes = _fraseConferida;
-    try {
-      await _mudar(() => _fraseConferida = false);
-    } on Object {
-      // a frase nao trocou: a memoria volta a' que o disco guarda
-      _fraseConferida = antes;
-      notifyListeners();
-      rethrow;
-    }
+    // a frase nao trocou: a memoria volta a' que o disco guarda
+    return _mudarOuVoltar(
+      () => _fraseConferida = false,
+      () => _fraseConferida = antes,
+    );
   }
 
   /// Troca a pasta do backup automatico (`null` desliga). A falha antiga era da pasta antiga: sai. Numa pasta nova,
   /// o ultimo backup (que ficou na outra) deixa de contar: o automatico grava nela sem esperar as 20 h.
-  /// O disco que recusa volta a quem pediu e a memoria volta a' pasta de antes: a tela diz que a escolha falhou, e
-  /// nada grava depois a escolha que falhou.
-  Future<void> usarPastaDoBackup(String? pasta) async {
+  /// O disco que recusa volta a quem pediu e a memoria volta a' pasta de antes ([_mudarOuVoltar]): a tela diz que a
+  /// escolha falhou, e nada grava depois a escolha que falhou.
+  Future<void> usarPastaDoBackup(String? pasta) {
     final antes = (
       _pastaDoBackup,
       _ultimoBackupMs,
@@ -232,8 +250,8 @@ class Preferencias extends ChangeNotifier {
       _falhaDoBackup,
       _falhaDoBackupMs,
     );
-    try {
-      await _mudar(() {
+    return _mudarOuVoltar(
+      () {
         if (pasta != null && pasta != _pastaDoBackup) {
           _ultimoBackupMs = null;
           _marcaDoUltimoBackup = null;
@@ -241,16 +259,15 @@ class Preferencias extends ChangeNotifier {
         _pastaDoBackup = pasta;
         _falhaDoBackup = null;
         _falhaDoBackupMs = null;
-      });
-    } on Object {
-      _pastaDoBackup = antes.$1;
-      _ultimoBackupMs = antes.$2;
-      _marcaDoUltimoBackup = antes.$3;
-      _falhaDoBackup = antes.$4;
-      _falhaDoBackupMs = antes.$5;
-      notifyListeners();
-      rethrow;
-    }
+      },
+      () {
+        _pastaDoBackup = antes.$1;
+        _ultimoBackupMs = antes.$2;
+        _marcaDoUltimoBackup = antes.$3;
+        _falhaDoBackup = antes.$4;
+        _falhaDoBackupMs = antes.$5;
+      },
+    );
   }
 
   /// Um backup foi gravado e conferido.
