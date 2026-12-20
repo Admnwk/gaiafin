@@ -826,6 +826,15 @@ pub struct Transferencia {
     pub data: Data,
     /// O que quem usa escreveu sobre ela.
     pub descricao: String,
+    /// Quando o lado da origem veio do extrato dela (ou foi casado com uma linha dele): a identidade do banco, se
+    /// a linha tinha.
+    pub fitid_origem: Option<String>,
+    /// A chave da linha do extrato da origem: a mesma linha nao entra de novo naquela conta.
+    pub chave_origem: Option<String>,
+    /// A identidade do banco do lado do destino, se a linha tinha.
+    pub fitid_destino: Option<String>,
+    /// A chave da linha do extrato do destino.
+    pub chave_destino: Option<String>,
     /// Quando foi criada.
     pub criado_em: Instante,
     /// Quando mudou pela ultima vez.
@@ -853,6 +862,18 @@ pub struct CamposTransferencia {
     /// A descricao.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub descricao: Option<String>,
+    /// A identidade do banco do lado da origem (gravada na criacao ou ao casar; nao se apaga).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fitid_origem: Option<String>,
+    /// A chave da linha do extrato da origem (gravada na criacao ou ao casar; nao se apaga).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chave_origem: Option<String>,
+    /// A identidade do banco do lado do destino (gravada na criacao ou ao casar; nao se apaga).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fitid_destino: Option<String>,
+    /// A chave da linha do extrato do destino (gravada na criacao ou ao casar; nao se apaga).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chave_destino: Option<String>,
     /// A marca de exclusao.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub excluido: Option<bool>,
@@ -880,8 +901,18 @@ impl Registro for Transferencia {
         if self.origem == self.destino {
             return Err(Invalido::MesmaConta);
         }
+        if (self.fitid_origem.is_some() && self.chave_origem.is_none())
+            || (self.fitid_destino.is_some() && self.chave_destino.is_none())
+        {
+            return Err(Invalido::Identidade);
+        }
         dentro_do_limite(self.valor)
     }
+}
+
+/// A identidade do extrato da mudanca, ou a que o registro ja' tinha: uma vez dada, nao se apaga.
+fn guardada(nova: &Option<String>, atual: Option<&Option<String>>) -> Option<String> {
+    nova.clone().or_else(|| atual.and_then(Clone::clone))
 }
 
 impl Campos for CamposTransferencia {
@@ -889,6 +920,14 @@ impl Campos for CamposTransferencia {
 
     fn normalizar(mut self) -> Result<Self, Invalido> {
         self.descricao = descricao_opcional(self.descricao)?;
+        for campo in [
+            &mut self.fitid_origem,
+            &mut self.chave_origem,
+            &mut self.fitid_destino,
+            &mut self.chave_destino,
+        ] {
+            *campo = campo.as_deref().map(texto::identidade).transpose()?;
+        }
         Ok(self)
     }
 
@@ -911,6 +950,10 @@ impl Campos for CamposTransferencia {
                 .clone()
                 .or_else(|| atual.map(|a| a.descricao.clone()))
                 .unwrap_or_default(),
+            fitid_origem: guardada(&self.fitid_origem, atual.map(|a| &a.fitid_origem)),
+            chave_origem: guardada(&self.chave_origem, atual.map(|a| &a.chave_origem)),
+            fitid_destino: guardada(&self.fitid_destino, atual.map(|a| &a.fitid_destino)),
+            chave_destino: guardada(&self.chave_destino, atual.map(|a| &a.chave_destino)),
             criado_em: atual.map_or(quando, |a| a.criado_em),
             alterado_em: quando,
             excluido: self.excluido.or(atual.map(|a| a.excluido)).unwrap_or(false),

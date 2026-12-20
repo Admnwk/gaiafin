@@ -1,5 +1,5 @@
 {
-  "_leia": "Conta pura da importacao, feita a mao. planejar: linhas do extrato (na ordem do arquivo) contra o que a conta ja viu (fitid/chave) e os lancamentos digitados sem identidade (manuais). Chave = AAAA-MM-DD|centavos|descricao dobrada; repetida no arquivo ganha #2, #3 (o FITID tambem); a nova cuja chave a conta ja viu ganha o proximo #N livre. destino: nova, repetida ou instavel (banco que troca o FITID). candidatos: os manuais do 'ja lancado?', o oferecido primeiro. regras: a categoria sugerida pela descricao.",
+  "_leia": "Conta pura da importacao, feita a mao. planejar: linhas do extrato (na ordem do arquivo) contra o que a conta ja viu (fitid/chave) e os lancamentos digitados sem identidade (manuais). Chave = AAAA-MM-DD|centavos|descricao dobrada; repetida no arquivo ganha #2, #3 (o FITID tambem); a nova cuja chave a conta ja viu ganha o proximo #N livre. destino: nova, repetida ou instavel (banco que troca o FITID). candidatos: os manuais do 'ja lancado?', o oferecido primeiro. regras: a categoria sugerida pela descricao. perto: as transferencias e os pares de outra conta do item, com o valor esperado (quem chama ja da o sinal) a ate 3 dias, do mais perto para o mais longe; empate, a data anterior, depois o menor id.",
   "planejar": [
     {
       "nome": "arquivo novo, nada visto: tudo nova, acento sai da chave",
@@ -254,6 +254,45 @@
       "descricao": "TED RECEBIDA",
       "regras": [ { "id": "r1", "contem": "pix", "categoria": "outros", "alterado_em": 1 } ],
       "espera": null
+    }
+  ],
+  "perto": [
+    {
+      "nome": "valor diferente e fora da janela ficam de fora; o mais perto primeiro",
+      "data": "2026-12-10", "valor": 120000,
+      "opcoes": [
+        { "id": "a", "data": "2026-12-13", "valor": 120000 },
+        { "id": "b", "data": "2026-12-10", "valor": 120000 },
+        { "id": "c", "data": "2026-12-14", "valor": 120000 },
+        { "id": "d", "data": "2026-12-10", "valor": 120001 },
+        { "id": "e", "data": "2026-12-06", "valor": 120000 }
+      ],
+      "espera": [ "b", "a" ]
+    },
+    {
+      "nome": "mesma distancia: a de data anterior; mesma data: o menor id",
+      "data": "2026-12-10", "valor": -5000,
+      "opcoes": [
+        { "id": "a", "data": "2026-12-12", "valor": -5000 },
+        { "id": "b", "data": "2026-12-08", "valor": -5000 },
+        { "id": "c", "data": "2026-12-12", "valor": -5000 }
+      ],
+      "espera": [ "b", "a", "c" ]
+    },
+    {
+      "nome": "o sinal conta: quem chama ja passa o valor esperado",
+      "data": "2026-12-10", "valor": 5000,
+      "opcoes": [ { "id": "a", "data": "2026-12-10", "valor": -5000 } ],
+      "espera": []
+    },
+    {
+      "nome": "virada de mes e de ano dentro da janela",
+      "data": "2027-01-01", "valor": 900,
+      "opcoes": [
+        { "id": "a", "data": "2026-12-29", "valor": 900 },
+        { "id": "b", "data": "2026-12-28", "valor": 900 }
+      ],
+      "espera": [ "a" ]
     }
   ]
 }
