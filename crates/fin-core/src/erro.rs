@@ -101,6 +101,22 @@ pub enum Erro {
     /// O molde da planilha nao e' um molde que o leitor aceita, ou ja' ha' outro para o mesmo cabecalho.
     #[error("molde de planilha recusado")]
     MoldeInvalido,
+    /// O arquivo nao e' um backup do gaiafin.
+    #[error("o arquivo nao e' um backup")]
+    NaoECopia,
+    /// O backup esta' estragado ou foi mexido: o cabecalho nao se le, o conteudo nao confere ou o banco de dentro
+    /// nao passa na conferencia.
+    #[error("backup estragado")]
+    CopiaIlegivel,
+    /// O backup (ou o banco a copiar) passa do teto de tamanho.
+    #[error("backup grande demais")]
+    CopiaGrande,
+    /// O backup nao tem senha propria: so' a frase o abre.
+    #[error("backup sem senha")]
+    CopiaSemSenha,
+    /// A senha nao abre o backup.
+    #[error("senha do backup errada")]
+    CopiaSenhaErrada,
 }
 
 impl Erro {
@@ -138,6 +154,11 @@ impl Erro {
             Self::JaImportada => "importar.ja_importada",
             Self::NaoCasa => "importar.nao_casa",
             Self::MoldeInvalido => "importar.molde",
+            Self::NaoECopia => "backup.nao_e_backup",
+            Self::CopiaIlegivel => "backup.ilegivel",
+            Self::CopiaGrande => "backup.grande",
+            Self::CopiaSemSenha => "backup.sem_senha",
+            Self::CopiaSenhaErrada => "backup.senha_errada",
         }
     }
 }

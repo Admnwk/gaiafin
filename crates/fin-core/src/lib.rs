@@ -14,10 +14,12 @@
 //! lancado sem quem usa confirmar, e a linha que a conta ja' viu nao entra de novo.
 //!
 //! A chave do banco mora na [`guarda`]: embrulhada pelo PIN ou pela senha de quem usa e pela frase de recuperacao.
+//! O [`copia`] faz e restaura o backup: um arquivo cifrado que a frase (ou a senha propria do backup) abre.
 
 pub mod banco;
 mod cartao;
 mod consultas;
+pub mod copia;
 pub mod diagnostico;
 mod erro;
 mod fixas;
