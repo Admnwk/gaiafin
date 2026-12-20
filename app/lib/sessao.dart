@@ -193,8 +193,9 @@ class Sessao extends ChangeNotifier {
   /// Primeira abertura: cria a guarda e o banco, o espaco pessoal, uma carteira e as categorias de comeco.
   /// Devolve a frase de recuperacao. A fase so' muda em [concluirPrimeiraVez], depois de a frase ser mostrada.
   Future<String> criar(String segredo, TipoDeSegredo tipo) async {
-    final frase = await nucleo.criarGuarda(segredo, tipo);
+    // antes da guarda: o disco que recusa para aqui, sem banco criado
     await preferencias.marcarFrase(conferida: false);
+    final frase = await nucleo.criarGuarda(segredo, tipo);
     await _garantirEspaco();
     return frase;
   }
@@ -338,8 +339,17 @@ class Sessao extends ChangeNotifier {
   /// Com pasta do backup, ja' grava um backup que abre com a frase nova (os antigos seguem com a antiga); a falha
   /// desse backup fica no aviso do backup, nao impede a frase.
   Future<String> novaFrase(String segredo) async {
-    final frase = await nucleo.novaFrase(segredo);
+    // antes de trocar: o disco que recusa para aqui, com a frase velha valendo
+    final conferidaAntes = preferencias.fraseConferida;
     await preferencias.marcarFrase(conferida: false);
+    final String frase;
+    try {
+      frase = await nucleo.novaFrase(segredo);
+    } on Object {
+      // PIN errado, por exemplo: a frase velha segue valendo e segue conferida
+      if (conferidaAntes) await preferencias.marcarFrase(conferida: true);
+      rethrow;
+    }
     if (preferencias.pastaDoBackup != null) {
       try {
         await fazerBackup();
@@ -673,12 +683,19 @@ class Sessao extends ChangeNotifier {
     String segredo,
     TipoDeSegredo tipo,
   ) async {
+    // quem abriu pela frase sabe a frase; pela senha do backup, a frase de quem fez o backup segue por conferir, e
+    // isso se grava ANTES de restaurar (recusado, nada foi restaurado)
+    final pelaFrase = abertura == AberturaDoBackup.frase;
+    if (!pelaFrase) await preferencias.marcarFrase(conferida: false);
     await nucleo.restaurarNaPrimeiraVez(bytes, abertura, texto, segredo, tipo);
-    await preferencias.esquecerUltimoBackup();
-    // quem abriu pela frase sabe a frase; pela senha do backup, a frase de quem fez o backup segue por conferir
-    await preferencias.marcarFrase(
-      conferida: abertura == AberturaDoBackup.frase,
-    );
+    // o banco ja' e' o do backup: o que vem depois nao pode fazer a tela dizer que a restauracao falhou
+    try {
+      await preferencias.esquecerUltimoBackup();
+    } on Object catch (erro, pilha) {
+      // CALADO-OK: a memoria ja' mudou; no disco, a proxima gravacao das preferencias leva o mapa inteiro
+      _relatar(erro, pilha, 'ao esquecer o ultimo backup depois de restaurar');
+    }
+    if (pelaFrase) await preferencias.marcarFrase(conferida: true);
     await _abrirListas(demonstracao: false);
   }
 
@@ -698,9 +715,21 @@ class Sessao extends ChangeNotifier {
     } else if (!await exportarBackup()) {
       throw const Falha(codigo: 'backup.sem_copia_do_atual', esperaS: 0);
     }
-    await _naFilaDoBackup(
-      () => nucleo.restaurarPorCima(bytes, abertura, texto, segredo),
-    );
+    // pela senha do backup, a frase dele fica por conferir: gravado ANTES de trocar o banco (recusado, nada muda)
+    final pelaFrase = abertura == AberturaDoBackup.frase;
+    final conferidaAntes = preferencias.fraseConferida;
+    if (!pelaFrase) await preferencias.marcarFrase(conferida: false);
+    try {
+      await _naFilaDoBackup(
+        () => nucleo.restaurarPorCima(bytes, abertura, texto, segredo),
+      );
+    } on Object {
+      // o banco nao trocou: a frase dele segue como estava
+      if (!pelaFrase && conferidaAntes) {
+        await preferencias.marcarFrase(conferida: true);
+      }
+      rethrow;
+    }
     // o banco ja' e' o do backup: o que vem depois nao pode impedir as listas dele de abrir, nem fazer a tela dizer
     // que a restauracao falhou. A biometria vem primeiro e sozinha: a chave velha no cofre nao pode sobrar porque
     // uma preferencia nao gravou.
@@ -710,23 +739,16 @@ class Sessao extends ChangeNotifier {
       // CALADO-OK: a biometria aparece desligada nos Ajustes; o PIN ou a senha abrem
       _relatar(erro, pilha, 'ao refazer a biometria depois de restaurar');
     }
-    // cada uma muda na memoria antes de gravar (`Preferencias._mudar`) e tem o proprio try: a que o disco recusa
-    // nao impede a outra de mudar (o automatico desta sessao ve o "ultimo backup" esquecido; a frase do backup
-    // nao aparece como conferida)
+    // muda na memoria antes de gravar (`Preferencias._mudar`): o automatico desta sessao ve o "ultimo backup"
+    // esquecido mesmo com o disco recusando
     try {
       await preferencias.esquecerUltimoBackup();
     } on Object catch (erro, pilha) {
       // CALADO-OK: a memoria ja' mudou; no disco, a proxima gravacao das preferencias leva o mapa inteiro
       _relatar(erro, pilha, 'ao esquecer o ultimo backup depois de restaurar');
     }
-    try {
-      await preferencias.marcarFrase(
-        conferida: abertura == AberturaDoBackup.frase,
-      );
-    } on Object catch (erro, pilha) {
-      // CALADO-OK: a memoria ja' mudou; no disco, a proxima gravacao das preferencias leva o mapa inteiro
-      _relatar(erro, pilha, 'ao marcar a frase depois de restaurar');
-    }
+    // conferida nao lanca (`Preferencias.marcarFrase`)
+    if (pelaFrase) await preferencias.marcarFrase(conferida: true);
     await _abrirListas(demonstracao: false);
   }
 

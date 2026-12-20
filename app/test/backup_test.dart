@@ -494,8 +494,11 @@ void main() {
       final bytes = banca.nucleo.backupDeOutroAparelho(
         senha: 'uma senha longa do backup',
       );
-      // depois de restaurar: as duas de desligar a biometria e a de esquecer o ultimo backup
-      banca.armazem.recusasAoGravar = 3;
+      // a frase por conferir grava antes de restaurar; depois, as duas de desligar a biometria e a de esquecer o
+      // ultimo backup sao recusadas
+      banca.armazem
+        ..aceitasAntesDeRecusar = 1
+        ..recusasAoGravar = 3;
       await banca.sessao.restaurarPorCima(
         bytes,
         AberturaDoBackup.senha,
@@ -531,15 +534,81 @@ void main() {
       expect(await _codigo(banca.sessao.fazerBackup), 'arquivo.sem_espaco');
     });
 
-    test('frase nova com o disco recusando: a preferencia e\' regravada ao sair da tela', () async {
+    test('gosto recusado e\' regravado ao sair da tela', () async {
+      final banca = await _aberta();
+      banca.armazem.excecaoAoGravar = const FileSystemException('disco');
+      await banca.preferencias.ocultar(true);
+      expect(banca.armazem.valores['ocultar_valores'], isNot(isTrue));
+      await banca.sessao.backupAutomatico();
+      expect(banca.armazem.valores['ocultar_valores'], isTrue);
+    });
+  });
+
+  group('achados da revisao 6884678', () {
+    test(
+      'frase nova com o disco recusando: nada troca, a velha segue conferida',
+      () async {
+        final banca = await _aberta();
+        await banca.preferencias.marcarFrase(conferida: true);
+        final antes = banca.nucleo.frase;
+        banca.armazem.excecaoAoGravar = const FileSystemException('disco');
+        await expectLater(
+          banca.sessao.novaFrase(pin),
+          throwsA(isA<FileSystemException>()),
+        );
+        expect(banca.nucleo.frase, antes);
+        expect(banca.preferencias.fraseConferida, isTrue);
+        expect(banca.armazem.valores['frase_conferida'], isTrue);
+      },
+    );
+
+    test('frase nova com o PIN errado: a velha segue conferida', () async {
       final banca = await _aberta();
       await banca.preferencias.marcarFrase(conferida: true);
+      await expectLater(banca.sessao.novaFrase('999999'), throwsA(anything));
+      expect(banca.preferencias.fraseConferida, isTrue);
       expect(banca.armazem.valores['frase_conferida'], isTrue);
+    });
+
+    test(
+      'restaurar na primeira vez com o disco recusando: abre o banco do backup',
+      () async {
+        final banca = Banca();
+        await banca.sessao.iniciar();
+        final bytes = banca.nucleo.backupDeOutroAparelho(chave: 9);
+        banca.armazem.recusasAoGravar = 5;
+        await banca.sessao.restaurarNaPrimeiraVez(
+          bytes,
+          AberturaDoBackup.frase,
+          fraseDeMentira,
+          pin,
+          TipoDeSegredo.pin,
+        );
+        expect(banca.sessao.fase, Fase.aberta);
+        expect(banca.nucleo.chaveDoBanco, 9);
+        expect(banca.preferencias.fraseConferida, isTrue);
+      },
+    );
+
+    test('restaurar pela senha com o disco recusando: nada troca', () async {
+      final banca = await _aberta();
+      await banca.preferencias.marcarFrase(conferida: true);
+      final chave = banca.nucleo.chaveDoBanco;
+      final bytes = banca.nucleo.backupDeOutroAparelho(
+        senha: 'uma senha longa do backup',
+      );
       banca.armazem.excecaoAoGravar = const FileSystemException('disco');
-      await banca.sessao.novaFrase(pin);
-      expect(banca.preferencias.fraseConferida, isFalse);
-      await banca.sessao.backupAutomatico();
-      expect(banca.armazem.valores['frase_conferida'], isFalse);
+      await expectLater(
+        banca.sessao.restaurarPorCima(
+          bytes,
+          AberturaDoBackup.senha,
+          'uma senha longa do backup',
+          pin,
+        ),
+        throwsA(isA<FileSystemException>()),
+      );
+      expect(banca.nucleo.chaveDoBanco, chave);
+      expect(banca.preferencias.fraseConferida, isTrue);
     });
 
     test(

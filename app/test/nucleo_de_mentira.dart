@@ -1584,8 +1584,16 @@ class ArmazemDeMentira implements ArmazemDePreferencias {
   /// Quantas das proximas gravacoes o disco recusa (todas com o mesmo erro).
   int recusasAoGravar = 0;
 
+  /// Quantas gravacoes passam antes de as recusas (e a excecao) valerem.
+  int aceitasAntesDeRecusar = 0;
+
   @override
   Future<void> gravar(Map<String, Object?> valores) async {
+    if (aceitasAntesDeRecusar > 0) {
+      aceitasAntesDeRecusar--;
+      this.valores = Map.of(valores);
+      return;
+    }
     final excecao = excecaoAoGravar;
     if (excecao != null) {
       excecaoAoGravar = null;

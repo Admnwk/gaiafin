@@ -201,9 +201,24 @@ class Preferencias extends ChangeNotifier {
     'da sugestao dispensada',
   );
 
-  /// Nao derruba quem chamou: no `criar` a guarda ja' existe, e a tela de conferir chama sem esperar.
-  Future<void> marcarFrase({required bool conferida}) =>
-      _mudarGosto(() => _fraseConferida = conferida, 'da frase conferida');
+  /// Conferida: nao lanca (a tela de conferir chama sem esperar; o pior e' pedir para conferir de novo).
+  /// Por conferir: a falha do disco volta a quem pediu, que marca ANTES de trocar a frase: recusado, a frase velha
+  /// segue valendo e o disco nunca guarda "conferida" para uma frase que ninguem conferiu.
+  Future<void> marcarFrase({required bool conferida}) => conferida
+      ? _mudarGosto(() => _fraseConferida = true, 'da frase conferida')
+      : _porConferir();
+
+  Future<void> _porConferir() async {
+    final antes = _fraseConferida;
+    try {
+      await _mudar(() => _fraseConferida = false);
+    } on Object {
+      // a frase nao trocou: a memoria volta a' que o disco guarda
+      _fraseConferida = antes;
+      notifyListeners();
+      rethrow;
+    }
+  }
 
   /// Troca a pasta do backup automatico (`null` desliga). A falha antiga era da pasta antiga: sai. Numa pasta nova,
   /// o ultimo backup (que ficou na outra) deixa de contar: o automatico grava nela sem esperar as 20 h.
