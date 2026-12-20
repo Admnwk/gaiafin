@@ -2,7 +2,9 @@
 
 O formato segue a ideia de um registro por versão, do mais novo para o mais antigo.
 
-## Ainda sem versão
+## 0.1.0-alpha.1
+
+Primeira versão para experimentar (alpha), no Android e no Windows.
 
 ### Novo
 

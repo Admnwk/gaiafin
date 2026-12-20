@@ -2,6 +2,24 @@
 
 Gerenciador de finanças pessoais para o celular e para o Windows, com os dados no próprio aparelho.
 
+<p>
+  <img src="docs/imagens/inicio-claro.png" width="230" alt="Início: saldo, posso gastar hoje e o que vem">
+  <img src="docs/imagens/cartao-claro.png" width="230" alt="Cartão: fatura, fechamento, vencimento e parcelas">
+  <img src="docs/imagens/plano-claro.png" width="230" alt="Plano do mês: teto e gasto por categoria">
+</p>
+<p>
+  <img src="docs/imagens/inicio-escuro.png" width="230" alt="Início no tema escuro">
+  <img src="docs/imagens/cartao-escuro.png" width="230" alt="Cartão no tema escuro">
+  <img src="docs/imagens/contas-escuro.png" width="230" alt="Contas no tema escuro">
+</p>
+
+No Windows, a janela larga ganha o trilho de navegação ao lado:
+
+<img src="docs/imagens/janela-larga.png" width="700" alt="Início numa janela larga do Windows">
+
+As telas mostram os dados de exemplo do próprio aplicativo (**Ver com dados de exemplo**): nenhum valor é de uma
+pessoa real.
+
 ## Estado
 
 **Versão alpha: para experimentar, com backup.** Funciona no Android e no Windows:
