@@ -6,9 +6,9 @@
 
 use crate::Erro;
 use fin_tipos::{
-    CamposLancamento, Categoria, Competencia, Conta, Data, Dinheiro, Espaco, Frequencia, Id,
-    Instante, Invalido, Lancamento, Mes, MoldePlanilha, Natureza, Objetivo, Pulo, Recorrencia,
-    Registro, RegraDeCategoria, Teto, TipoConta, TipoEspaco, Transferencia,
+    CamposLancamento, CamposTransferencia, Categoria, Competencia, Conta, Data, Dinheiro, Espaco,
+    Frequencia, Id, Instante, Invalido, Lancamento, Mes, MoldePlanilha, Natureza, Objetivo, Pulo,
+    Recorrencia, Registro, RegraDeCategoria, Teto, TipoConta, TipoEspaco, Transferencia,
 };
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Params, Row};
@@ -583,8 +583,9 @@ impl Tabela for Lancamento {
     }
 }
 
-/// Outro lancamento vivo da conta (que nao seja `proprio`) ja' tem esta identidade do extrato.
-fn identidade_em_uso(
+/// Outro registro vivo da conta (que nao seja `proprio`) ja' tem esta identidade do extrato: um lancamento dela ou
+/// o lado dela numa transferencia.
+pub(crate) fn identidade_em_uso(
     con: &Connection,
     conta: Id,
     proprio: Option<Id>,
@@ -598,7 +599,12 @@ fn identidade_em_uso(
         con,
         "SELECT 1 FROM lancamento
          WHERE conta_id = ?1 AND excluido = 0 AND id IS NOT ?2
-           AND (fitid = ?3 OR chave = ?4)",
+           AND (fitid = ?3 OR chave = ?4)
+         UNION ALL
+         SELECT 1 FROM transferencia
+         WHERE excluido = 0 AND id IS NOT ?2
+           AND ((origem_id = ?1 AND (fitid_origem = ?3 OR chave_origem = ?4))
+             OR (destino_id = ?1 AND (fitid_destino = ?3 OR chave_destino = ?4)))",
         (
             conta.to_string(),
             proprio.map(|p| p.to_string()),
@@ -613,7 +619,8 @@ fn identidade_em_uso(
 impl Tabela for Transferencia {
     const SELECAO: &'static str =
         "SELECT id, espaco_id, origem_id, destino_id, valor, data, descricao, \
-         criado_em, alterado_em, excluido FROM transferencia";
+         criado_em, alterado_em, excluido, fitid_origem, chave_origem, fitid_destino, chave_destino \
+         FROM transferencia";
 
     fn da_linha(l: &Row<'_>) -> rusqlite::Result<Self> {
         Ok(Self {
@@ -627,6 +634,10 @@ impl Tabela for Transferencia {
             criado_em: instante(l, 7)?,
             alterado_em: instante(l, 8)?,
             excluido: l.get(9)?,
+            fitid_origem: l.get(10)?,
+            chave_origem: l.get(11)?,
+            fitid_destino: l.get(12)?,
+            chave_destino: l.get(13)?,
         })
     }
 
@@ -634,12 +645,14 @@ impl Tabela for Transferencia {
         con.execute(
             "INSERT INTO transferencia
                 (id, espaco_id, origem_id, destino_id, valor, data, descricao,
-                 criado_em, alterado_em, excluido)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+                 criado_em, alterado_em, excluido, fitid_origem, chave_origem, fitid_destino, chave_destino)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
              ON CONFLICT (id) DO UPDATE SET
                 origem_id = excluded.origem_id, destino_id = excluded.destino_id,
                 valor = excluded.valor, data = excluded.data, descricao = excluded.descricao,
-                alterado_em = excluded.alterado_em, excluido = excluded.excluido",
+                alterado_em = excluded.alterado_em, excluido = excluded.excluido,
+                fitid_origem = excluded.fitid_origem, chave_origem = excluded.chave_origem,
+                fitid_destino = excluded.fitid_destino, chave_destino = excluded.chave_destino",
             (
                 self.id.to_string(),
                 self.espaco.to_string(),
@@ -651,6 +664,10 @@ impl Tabela for Transferencia {
                 self.criado_em.ms(),
                 self.alterado_em.ms(),
                 self.excluido,
+                &self.fitid_origem,
+                &self.chave_origem,
+                &self.fitid_destino,
+                &self.chave_destino,
             ),
         )
     }
@@ -664,6 +681,61 @@ impl Tabela for Transferencia {
         vivo_no_espaco::<Conta>(con, self.origem, self.espaco)?;
         vivo_no_espaco::<Conta>(con, self.destino, self.espaco)?;
         Ok(())
+    }
+
+    /// A identidade do extrato de cada lado e' de um vivo so' na conta daquele lado (lancamento ou lado de
+    /// transferencia): conferida quando a mudanca da' a identidade do lado, muda a conta do lado ou restaura. Como
+    /// no lancamento, editar outro campo nao confere.
+    fn completar(
+        campos: CamposTransferencia,
+        antes: Option<&Self>,
+        _espaco: Id,
+        con: &Connection,
+    ) -> Result<CamposTransferencia, Erro> {
+        let restaura = campos.excluido == Some(false) && antes.is_some_and(|a| a.excluido);
+        let vivo = campos.excluido != Some(true) && (restaura || antes.is_none_or(|a| !a.excluido));
+        if !vivo {
+            return Ok(campos);
+        }
+        let lados = [
+            (
+                campos.origem,
+                antes.map(|a| a.origem),
+                (&campos.fitid_origem, &campos.chave_origem),
+                antes.map(|a| (&a.fitid_origem, &a.chave_origem)),
+            ),
+            (
+                campos.destino,
+                antes.map(|a| a.destino),
+                (&campos.fitid_destino, &campos.chave_destino),
+                antes.map(|a| (&a.fitid_destino, &a.chave_destino)),
+            ),
+        ];
+        for (conta_nova, conta_antes, (fitid, chave), identidade_antes) in lados {
+            let muda_a_conta = conta_nova.is_some_and(|c| conta_antes != Some(c));
+            if !(fitid.is_some() || chave.is_some() || muda_a_conta || restaura) {
+                continue;
+            }
+            let Some(conta) = conta_nova.or(conta_antes) else {
+                continue;
+            };
+            let fitid = fitid
+                .clone()
+                .or_else(|| identidade_antes.and_then(|(f, _)| f.clone()));
+            let chave = chave
+                .clone()
+                .or_else(|| identidade_antes.and_then(|(_, c)| c.clone()));
+            if identidade_em_uso(
+                con,
+                conta,
+                antes.map(|a| a.id),
+                fitid.as_ref(),
+                chave.as_ref(),
+            )? {
+                return Err(Erro::JaImportada);
+            }
+        }
+        Ok(campos)
     }
 }
 

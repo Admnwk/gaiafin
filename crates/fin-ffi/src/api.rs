@@ -954,7 +954,7 @@ pub fn salvar_transferencia(
                 valor: mudou(valor, &atual.valor),
                 data: mudou(data, &atual.data),
                 descricao: mudou(dados.descricao, &atual.descricao),
-                excluido: None,
+                ..tipos::CamposTransferencia::default()
             };
             if campos == tipos::CamposTransferencia::default() {
                 atual
@@ -968,7 +968,7 @@ pub fn salvar_transferencia(
                 valor: Some(valor),
                 data: Some(data),
                 descricao: Some(dados.descricao),
-                excluido: None,
+                ..tipos::CamposTransferencia::default()
             };
             banco.criar(id_de(&espaco)?, campos)?
         };

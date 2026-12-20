@@ -2305,7 +2305,10 @@ fn transferencia_guarda_a_identidade_de_cada_lado_e_recusa_banco_sem_chave() {
     .expect("criar");
     assert_eq!(criada.conferir(), Ok(()));
     assert_eq!(
-        (criada.fitid_destino.as_deref(), criada.chave_destino.as_deref()),
+        (
+            criada.fitid_destino.as_deref(),
+            criada.chave_destino.as_deref()
+        ),
         (None, None)
     );
     // casar o outro lado nao apaga o primeiro; alterar outra coisa nao apaga nenhum

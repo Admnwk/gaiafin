@@ -3,7 +3,10 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! A importacao de extrato: as linhas lidas pelo leitor viram itens da caixa "A confirmar", e cada item vira
-//! lancamento (confirmar), passa a ser um lancamento ja' digitado (casar) ou sai (descartar).
+//! lancamento (confirmar), passa a ser um lancamento ja' digitado (casar) ou sai (descartar). A linha que e'
+//! dinheiro indo de uma conta do espaco para outra (o pagamento da fatura) vira transferencia (transferir), passa
+//! a ser o lado de uma transferencia ja' feita (casar com transferencia) ou se junta ao item do extrato da outra
+//! conta numa transferencia so' (parear).
 //!
 //! Nada e' lancado sozinho, e nada some calado: a linha que a conta ja' viu so' conta no resumo, e a que o leitor
 //! nao leu fica no resumo com o texto cru. A conta de cada linha e' a de [`fin_tipos::importar::planejar`],
@@ -16,11 +19,12 @@ use crate::Erro;
 use blake2::{Blake2b256, Digest};
 use fin_importa::{Linha, Molde, NaoLida};
 use fin_tipos::importar::{
-    categoria_sugerida, planejar, Destino, JaVista, LinhaDoExtrato, Manual, JANELA_DO_JA_LANCADO,
+    categoria_sugerida, mais_perto, planejar, Destino, JaVista, LinhaDoExtrato, Manual, Opcao,
+    JANELA_DO_JA_LANCADO,
 };
 use fin_tipos::{
-    Campos, CamposConta, CamposLancamento, CamposMoldePlanilha, Conta, Data, Dinheiro, Id,
-    Instante, Lancamento, MoldePlanilha, RegraDeCategoria, Relogio,
+    Campos, CamposConta, CamposLancamento, CamposMoldePlanilha, CamposTransferencia, Conta, Data,
+    Dinheiro, Id, Instante, Lancamento, MoldePlanilha, RegraDeCategoria, Relogio, Transferencia,
 };
 use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior};
 use serde::{Deserialize, Serialize};
@@ -101,6 +105,13 @@ pub struct ItemDaCaixa {
     /// Os lancamentos digitados que podem ser esta linha ("ja' lancado?"), o oferecido primeiro. So' os que
     /// ainda servem: vivos, sem identidade de extrato, na mesma conta e com o mesmo valor.
     pub candidatos: Vec<Id>,
+    /// As transferencias que podem ser esta linha: vivas, com esta conta do lado certo (a origem numa saida, o
+    /// destino numa entrada) e esse lado sem identidade de extrato, com o valor da linha (sem sinal) a ate'
+    /// [`JANELA_DO_JA_LANCADO`] dias; da mais perto para a mais longe.
+    pub transferencias: Vec<Id>,
+    /// Os itens pendentes de OUTRA conta do espaco que podem ser o outro lado desta linha: valor oposto exato, a
+    /// ate' [`JANELA_DO_JA_LANCADO`] dias; do mais perto para o mais longe.
+    pub pares: Vec<Id>,
     /// Quando entrou na caixa.
     pub criado_em: Instante,
 }
@@ -118,10 +129,17 @@ fn contagem(n: usize) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
 }
 
-/// As identidades que a conta ja' viu: de lancamento (vivo ou excluido) e de item da caixa (de qualquer situacao).
+/// As identidades que a conta ja' viu: de lancamento e de lado de transferencia (vivos ou excluidos) e de item da
+/// caixa (de qualquer situacao).
 fn vistas(con: &Connection, conta: Id) -> Result<Vec<JaVista>, Erro> {
     let mut consulta = con.prepare(
         "SELECT fitid, chave FROM lancamento WHERE conta_id = ?1 AND chave IS NOT NULL
+         UNION ALL
+         SELECT fitid_origem, chave_origem FROM transferencia
+         WHERE origem_id = ?1 AND chave_origem IS NOT NULL
+         UNION ALL
+         SELECT fitid_destino, chave_destino FROM transferencia
+         WHERE destino_id = ?1 AND chave_destino IS NOT NULL
          UNION ALL
          SELECT fitid, chave FROM caixa WHERE conta_id = ?1",
     )?;
@@ -260,23 +278,81 @@ fn serve(lancamento: &Lancamento, conta: Id, valor: Dinheiro) -> bool {
         && lancamento.chave.is_none()
 }
 
+/// O lado da transferencia que esta linha seria: a origem numa saida, o destino numa entrada.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Lado {
+    Origem,
+    Destino,
+}
+
+impl Lado {
+    fn da_linha(valor: Dinheiro) -> Self {
+        if valor < Dinheiro::ZERO {
+            Self::Origem
+        } else {
+            Self::Destino
+        }
+    }
+}
+
+/// O valor sem o sinal: o da transferencia que a linha seria.
+fn sem_sinal(valor: Dinheiro) -> Result<Dinheiro, fin_tipos::Invalido> {
+    Ok(valor.oposto()?.max(valor))
+}
+
+/// A transferencia ainda serve para a linha: viva, com a conta do item no lado da linha, esse lado sem identidade
+/// de extrato, e o valor da linha sem o sinal.
+fn serve_a_transferencia(t: &Transferencia, conta: Id, valor: Dinheiro) -> bool {
+    let livre = match Lado::da_linha(valor) {
+        Lado::Origem => t.origem == conta && t.chave_origem.is_none() && t.fitid_origem.is_none(),
+        Lado::Destino => {
+            t.destino == conta && t.chave_destino.is_none() && t.fitid_destino.is_none()
+        }
+    };
+    !t.excluido && livre && sem_sinal(valor).is_ok_and(|v| t.valor == v)
+}
+
+/// Os campos que dao a identidade da linha ao lado dela na transferencia.
+fn identidade_no_lado(item: &Pendente) -> CamposTransferencia {
+    match Lado::da_linha(item.valor) {
+        Lado::Origem => CamposTransferencia {
+            fitid_origem: item.fitid.clone(),
+            chave_origem: Some(item.chave.clone()),
+            ..CamposTransferencia::default()
+        },
+        Lado::Destino => CamposTransferencia {
+            fitid_destino: item.fitid.clone(),
+            chave_destino: Some(item.chave.clone()),
+            ..CamposTransferencia::default()
+        },
+    }
+}
+
+/// O que o item resolvido virou (ou com que casou).
+#[derive(Debug, Clone, Copy)]
+enum Virou {
+    Nada,
+    Lancamento(Id),
+    Transferencia(Id),
+}
+
 /// Marca o item como resolvido.
 fn resolver(
     con: &Connection,
     item: Id,
     situacao: &str,
-    lancamento: Option<Id>,
+    virou: Virou,
     agora: i64,
 ) -> Result<(), Erro> {
+    let (lancamento, transferencia) = match virou {
+        Virou::Nada => (None, None),
+        Virou::Lancamento(id) => (Some(id.to_string()), None),
+        Virou::Transferencia(id) => (None, Some(id.to_string())),
+    };
     let mudou = con.execute(
-        "UPDATE caixa SET situacao = ?2, lancamento_id = ?3, resolvido_em = ?4
+        "UPDATE caixa SET situacao = ?2, lancamento_id = ?3, transferencia_id = ?4, resolvido_em = ?5
          WHERE id = ?1 AND situacao = 'pendente'",
-        (
-            item.to_string(),
-            situacao,
-            lancamento.map(|l| l.to_string()),
-            agora,
-        ),
+        (item.to_string(), situacao, lancamento, transferencia, agora),
     )?;
     if mudou == 1 {
         Ok(())
@@ -308,8 +384,29 @@ fn confirmar_na(
         ..CamposLancamento::default()
     };
     let lancamento: Lancamento = mudar_na(con, agora, None, Some(item.espaco), campos)?;
-    resolver(con, item.id, "confirmada", Some(lancamento.id), agora)?;
+    resolver(
+        con,
+        item.id,
+        "confirmada",
+        Virou::Lancamento(lancamento.id),
+        agora,
+    )?;
     Ok(lancamento)
+}
+
+/// As transferencias vivas do espaco com algum lado sem identidade de extrato entre os dois dias.
+fn transferencias_livres(
+    con: &Connection,
+    espaco: Id,
+    de: Data,
+    ate: Data,
+) -> Result<Vec<Transferencia>, Erro> {
+    listar(
+        con,
+        "espaco_id = ?1 AND excluido = 0 AND (chave_origem IS NULL OR chave_destino IS NULL)
+         AND data BETWEEN ?2 AND ?3",
+        (espaco.to_string(), de.to_string(), ate.to_string()),
+    )
 }
 
 impl Banco {
@@ -459,9 +556,49 @@ impl Banco {
             .query_map([espaco.to_string()], pendente_da_linha)?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         let regras = regras_vivas(&self.con, espaco)?;
+        let livres = match (
+            pendentes.iter().map(|p| p.data).min(),
+            pendentes.iter().map(|p| p.data).max(),
+        ) {
+            (Some(primeira), Some(ultima)) => transferencias_livres(
+                &self.con,
+                espaco,
+                primeira.somar_dias(-JANELA_DO_JA_LANCADO)?,
+                ultima.somar_dias(JANELA_DO_JA_LANCADO)?,
+            )?,
+            _ => Vec::new(),
+        };
+        let sugestoes: Vec<(Vec<Id>, Vec<Id>)> = pendentes
+            .iter()
+            .map(|p| {
+                let transferencias: Vec<Opcao> = livres
+                    .iter()
+                    .filter(|t| serve_a_transferencia(t, p.conta, p.valor))
+                    .map(|t| Opcao {
+                        id: t.id,
+                        data: t.data,
+                        valor: t.valor,
+                    })
+                    .collect();
+                let pares: Vec<Opcao> = pendentes
+                    .iter()
+                    .filter(|o| o.conta != p.conta)
+                    .map(|o| Opcao {
+                        id: o.id,
+                        data: o.data,
+                        valor: o.valor,
+                    })
+                    .collect();
+                Ok((
+                    mais_perto(p.data, sem_sinal(p.valor)?, &transferencias),
+                    mais_perto(p.data, p.valor.oposto()?, &pares),
+                ))
+            })
+            .collect::<Result<_, Erro>>()?;
         pendentes
             .into_iter()
-            .map(|p| {
+            .zip(sugestoes)
+            .map(|(p, (transferencias, pares))| {
                 let mut candidatos = Vec::new();
                 for id in &p.candidatos {
                     if ler::<Lancamento>(&self.con, *id)?
@@ -480,6 +617,8 @@ impl Banco {
                     valor: p.valor,
                     descricao: p.descricao,
                     candidatos,
+                    transferencias,
+                    pares,
                     criado_em: p.criado_em,
                 })
             })
@@ -549,7 +688,7 @@ impl Banco {
     /// [`Erro::NaoEncontrado`] se o item nao existir ou ja' tiver sido resolvido.
     pub fn descartar_item(&mut self, item: Id) -> Result<(), Erro> {
         let agora = (self.relogio)();
-        resolver(&self.con, item, "descartada", None, agora)
+        resolver(&self.con, item, "descartada", Virou::Nada, agora)
     }
 
     /// Casa o item com um lancamento ja' digitado: o lancamento fica como esta' e ganha a identidade da linha.
@@ -574,9 +713,142 @@ impl Banco {
             ..CamposLancamento::default()
         };
         let casado: Lancamento = mudar_na(&tx, agora, Some(digitado.id), None, campos)?;
-        resolver(&tx, item.id, "casada", Some(casado.id), agora)?;
+        resolver(&tx, item.id, "casada", Virou::Lancamento(casado.id), agora)?;
         tx.commit()?;
         Ok(casado)
+    }
+
+    /// Transforma o item em transferencia entre a conta dele e `outra`: numa saida a conta do item e' a origem,
+    /// numa entrada e' o destino. O valor e' o da linha sem o sinal; o dia e a descricao sao os da linha, trocados
+    /// pelos que vierem. A identidade da linha fica no lado da conta do item; o outro lado fica livre para casar
+    /// com o extrato da outra conta.
+    ///
+    /// # Errors
+    /// [`Erro::NaoEncontrado`] se o item nao existir ou ja' tiver sido resolvido; [`Erro::Invalido`] se `outra`
+    /// for a conta do item; [`Erro::Referencia`] se `outra` nao estiver viva no espaco; [`Erro::JaImportada`] se
+    /// outro registro vivo da conta ja' tiver a identidade da linha.
+    pub fn transferir_item(
+        &mut self,
+        item: Id,
+        outra: Id,
+        data: Option<Data>,
+        descricao: Option<String>,
+    ) -> Result<Transferencia, Erro> {
+        let agora = (self.relogio)();
+        let tx = self
+            .con
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let item = pendente(&tx, item)?;
+        let (origem, destino) = match Lado::da_linha(item.valor) {
+            Lado::Origem => (item.conta, outra),
+            Lado::Destino => (outra, item.conta),
+        };
+        let campos = CamposTransferencia {
+            origem: Some(origem),
+            destino: Some(destino),
+            valor: Some(sem_sinal(item.valor)?),
+            data: Some(data.unwrap_or(item.data)),
+            descricao: Some(descricao.unwrap_or_else(|| item.descricao.clone())),
+            ..identidade_no_lado(&item)
+        };
+        let feita: Transferencia = mudar_na(&tx, agora, None, Some(item.espaco), campos)?;
+        resolver(
+            &tx,
+            item.id,
+            "confirmada",
+            Virou::Transferencia(feita.id),
+            agora,
+        )?;
+        tx.commit()?;
+        Ok(feita)
+    }
+
+    /// Casa o item com uma transferencia ja' feita: o lado da conta do item ganha a identidade da linha, e o resto
+    /// da transferencia fica como esta'.
+    ///
+    /// # Errors
+    /// [`Erro::NaoEncontrado`] se o item nao existir ou ja' tiver sido resolvido, ou se a transferencia nao
+    /// existir; [`Erro::NaoCasa`] se ela estiver excluida, nao tiver a conta do item no lado da linha, esse lado
+    /// ja' tiver vindo de extrato ou o valor for outro; [`Erro::JaImportada`] se outro registro vivo da conta ja'
+    /// tiver a identidade da linha.
+    pub fn casar_transferencia(
+        &mut self,
+        item: Id,
+        transferencia: Id,
+    ) -> Result<Transferencia, Erro> {
+        let agora = (self.relogio)();
+        let tx = self
+            .con
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let item = pendente(&tx, item)?;
+        let feita = ler::<Transferencia>(&tx, transferencia)?.ok_or(Erro::NaoEncontrado)?;
+        if !serve_a_transferencia(&feita, item.conta, item.valor) {
+            return Err(Erro::NaoCasa);
+        }
+        let casada: Transferencia =
+            mudar_na(&tx, agora, Some(feita.id), None, identidade_no_lado(&item))?;
+        resolver(
+            &tx,
+            item.id,
+            "casada",
+            Virou::Transferencia(casada.id),
+            agora,
+        )?;
+        tx.commit()?;
+        Ok(casada)
+    }
+
+    /// Junta dois itens pendentes de contas diferentes do espaco, de valores opostos, numa transferencia so': a
+    /// saida e' a origem, a entrada o destino; o dia e a descricao sao os da saida; cada lado com a identidade da
+    /// sua linha. Os dois itens saem da caixa juntos.
+    ///
+    /// # Errors
+    /// [`Erro::NaoEncontrado`] se um dos itens nao existir ou ja' tiver sido resolvido; [`Erro::NaoCasa`] se os
+    /// dois forem o mesmo item, da mesma conta, de outro espaco ou os valores nao forem opostos;
+    /// [`Erro::JaImportada`] se outro registro vivo de uma das contas ja' tiver a identidade da linha dela.
+    pub fn parear_itens(&mut self, item: Id, outro: Id) -> Result<Transferencia, Erro> {
+        let agora = (self.relogio)();
+        let tx = self
+            .con
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let um = pendente(&tx, item)?;
+        let dois = pendente(&tx, outro)?;
+        if um.id == dois.id
+            || um.conta == dois.conta
+            || um.espaco != dois.espaco
+            || um.valor.oposto().ok() != Some(dois.valor)
+        {
+            return Err(Erro::NaoCasa);
+        }
+        let (saida, entrada) = if um.valor < Dinheiro::ZERO {
+            (&um, &dois)
+        } else {
+            (&dois, &um)
+        };
+        let campos = CamposTransferencia {
+            origem: Some(saida.conta),
+            destino: Some(entrada.conta),
+            valor: Some(entrada.valor),
+            data: Some(saida.data),
+            descricao: Some(saida.descricao.clone()),
+            fitid_origem: saida.fitid.clone(),
+            chave_origem: Some(saida.chave.clone()),
+            fitid_destino: entrada.fitid.clone(),
+            chave_destino: Some(entrada.chave.clone()),
+            ..CamposTransferencia::default()
+        };
+        let feita: Transferencia = mudar_na(&tx, agora, None, Some(um.espaco), campos)?;
+        for lado in [saida, entrada] {
+            resolver(
+                &tx,
+                lado.id,
+                "confirmada",
+                Virou::Transferencia(feita.id),
+                agora,
+            )?;
+        }
+        tx.commit()?;
+        Ok(feita)
     }
 
     /// As regras de categoria vivas do espaco, pelo texto.
