@@ -222,15 +222,36 @@ class Preferencias extends ChangeNotifier {
 
   /// Troca a pasta do backup automatico (`null` desliga). A falha antiga era da pasta antiga: sai. Numa pasta nova,
   /// o ultimo backup (que ficou na outra) deixa de contar: o automatico grava nela sem esperar as 20 h.
-  Future<void> usarPastaDoBackup(String? pasta) => _mudar(() {
-    if (pasta != null && pasta != _pastaDoBackup) {
-      _ultimoBackupMs = null;
-      _marcaDoUltimoBackup = null;
+  /// O disco que recusa volta a quem pediu e a memoria volta a' pasta de antes: a tela diz que a escolha falhou, e
+  /// nada grava depois a escolha que falhou.
+  Future<void> usarPastaDoBackup(String? pasta) async {
+    final antes = (
+      _pastaDoBackup,
+      _ultimoBackupMs,
+      _marcaDoUltimoBackup,
+      _falhaDoBackup,
+      _falhaDoBackupMs,
+    );
+    try {
+      await _mudar(() {
+        if (pasta != null && pasta != _pastaDoBackup) {
+          _ultimoBackupMs = null;
+          _marcaDoUltimoBackup = null;
+        }
+        _pastaDoBackup = pasta;
+        _falhaDoBackup = null;
+        _falhaDoBackupMs = null;
+      });
+    } on Object {
+      _pastaDoBackup = antes.$1;
+      _ultimoBackupMs = antes.$2;
+      _marcaDoUltimoBackup = antes.$3;
+      _falhaDoBackup = antes.$4;
+      _falhaDoBackupMs = antes.$5;
+      notifyListeners();
+      rethrow;
     }
-    _pastaDoBackup = pasta;
-    _falhaDoBackup = null;
-    _falhaDoBackupMs = null;
-  });
+  }
 
   /// Um backup foi gravado e conferido.
   Future<void> backupFeito({required int ms, required int marca}) => _mudar(() {

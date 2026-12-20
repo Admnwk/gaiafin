@@ -626,4 +626,36 @@ void main() {
       },
     );
   });
+
+  group('achados da revisao 7405647', () {
+    test(
+      'pasta nova que o disco recusa: a escolha falha e a pasta de antes segue',
+      () async {
+        final banca = await _aberta();
+        await _comPasta(banca);
+        final ultimo = banca.preferencias.ultimoBackupMs;
+        banca.destino.proximaPasta = 'pasta-nova';
+        banca.armazem.excecaoAoGravar = const FileSystemException('disco');
+        await expectLater(
+          banca.sessao.escolherPastaDoBackup(),
+          throwsA(isA<FileSystemException>()),
+        );
+        expect(banca.preferencias.pastaDoBackup, _pasta);
+        expect(banca.preferencias.ultimoBackupMs, ultimo);
+        await banca.sessao.backupAutomatico();
+        expect(banca.armazem.valores['pasta_do_backup'], _pasta);
+      },
+    );
+
+    test('desligar o automatico que o disco recusa: segue ligado', () async {
+      final banca = await _aberta();
+      await _comPasta(banca);
+      banca.armazem.excecaoAoGravar = const FileSystemException('disco');
+      await expectLater(
+        banca.sessao.esquecerPastaDoBackup(),
+        throwsA(isA<FileSystemException>()),
+      );
+      expect(banca.preferencias.pastaDoBackup, _pasta);
+    });
+  });
 }
