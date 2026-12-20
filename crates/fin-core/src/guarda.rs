@@ -337,11 +337,23 @@ impl Guarda {
         self.gravar(&arquivo)
     }
 
-    /// Os embrulhos que vao no backup: o da frase (copia exata) e o da senha do backup, se houver.
+    /// Os embrulhos que vao no backup: o da frase (copia exata) e o da senha do backup, se houver. Chamada so' com
+    /// a trava presa ([`Guarda::travar_a_criada`]).
     pub(crate) fn embrulhos_do_backup(&self) -> Result<(Embrulho, Option<Embrulho>), Erro> {
-        let _trava = self.travar_a_criada()?;
         let arquivo = self.ler()?;
         Ok((arquivo.frase, arquivo.senha_backup))
+    }
+
+    /// Confere o segredo como [`Guarda::abrir`] (espera e contagem de erros) e devolve o tipo dele. Chamada so' com
+    /// a trava presa: quem chama segue com ela ate' terminar o que o segredo autorizou.
+    pub(crate) fn conferir_com_a_trava_presa(
+        &self,
+        segredo: &str,
+        agora_ms: i64,
+    ) -> Result<Tipo, Erro> {
+        let mut arquivo = self.ler()?;
+        self.abrir_lido(&mut arquivo, segredo, agora_ms)?;
+        Ok(arquivo.tipo)
     }
 
     /// Monta, sem gravar no lugar definitivo, a guarda de um banco restaurado: o segredo embrulha a chave que veio
@@ -537,7 +549,7 @@ impl Guarda {
     }
 
     /// A trava da guarda que ja' existe. Sem guarda nao ha' o que travar, e a pasta fica como estava.
-    fn travar_a_criada(&self) -> Result<std::fs::File, Erro> {
+    pub(crate) fn travar_a_criada(&self) -> Result<std::fs::File, Erro> {
         if !self.existe() {
             return Err(Erro::SemGuarda);
         }

@@ -154,12 +154,14 @@ impl std::fmt::Debug for Quem<'_> {
 }
 
 /// Faz o backup do banco aberto. `chave` e' a do banco e `guarda`, a dele (de onde vem o embrulho da frase e o da
-/// senha do backup). A copia passa por um arquivo ao lado do banco, apagado no fim.
+/// senha do backup). A copia passa por um arquivo ao lado do banco, apagado no fim, com a trava da guarda presa:
+/// dois backups ao mesmo tempo nao usam o mesmo arquivo de passagem.
 ///
 /// # Errors
 /// [`Erro::CopiaGrande`] acima de [`TETO_BYTES`]; [`Erro::SemGuarda`] e [`Erro::GuardaIlegivel`] da guarda;
 /// [`Erro::Banco`], [`Erro::Arquivo`] e [`Erro::Sorteio`] nas falhas do banco e do sistema.
 pub fn gerar(banco: &Banco, chave: &Chave, guarda: &Guarda) -> Result<Vec<u8>, Erro> {
+    let _trava = guarda.travar_a_criada()?;
     let (frase, senha) = guarda.embrulhos_do_backup()?;
     let copia = com_sufixo(guarda.banco(), ".copia");
     apagar_banco(&copia)?;
@@ -241,14 +243,16 @@ pub fn abrir(bytes: &[u8], abertura: Abertura<'_>) -> Result<Aberto, Erro> {
 
 /// Confere um backup gravado com a chave do banco que o fez: o conteudo abre, e o banco de dentro abre com a chave
 /// e passa nas duas conferencias (a da cifra, pagina a pagina, e a do proprio banco). O banco de dentro passa por
-/// um arquivo em `rascunho`, apagado no fim. Serve para conferir o arquivo depois de grava-lo, relido do destino.
+/// um arquivo de nome sorteado em `rascunho`, apagado no fim. Serve para conferir o arquivo depois de grava-lo, relido do destino.
 ///
 /// # Errors
 /// Os de [`resumo`]; [`Erro::CopiaIlegivel`] se o conteudo ou o banco de dentro nao conferirem (tambem quando o
 /// backup e' de outro banco).
 pub fn conferir(bytes: &[u8], chave: &Chave, rascunho: &Path) -> Result<Resumo, Erro> {
     let aberto = abrir_com_chave(partes(bytes)?, chave.duplicar())?;
-    let caminho = rascunho.join("gaiafin-conferir-backup.db");
+    let mut sorteio = [0u8; 8];
+    getrandom::fill(&mut sorteio).map_err(|_| Erro::Sorteio)?;
+    let caminho = rascunho.join(format!("gaiafin-conferir-{}.db", em_hex(&sorteio)));
     apagar_banco(&caminho)?;
     let conferido = gravar_e_sincronizar(&caminho, &aberto.conteudo)
         .and_then(|()| conferir_arquivo(&caminho, &aberto.chave));
@@ -267,19 +271,21 @@ pub fn conferir(bytes: &[u8], chave: &Chave, rascunho: &Path) -> Result<Resumo, 
 /// [`Erro::VersaoMaisNova`] se ele for de um programa mais novo; [`Erro::Banco`] e [`Erro::Arquivo`]. Em qualquer
 /// erro o banco e a guarda que havia ficam como estavam.
 pub fn restaurar(aberto: Aberto, guarda: &Guarda, quem: Quem<'_>) -> Result<Chave, Erro> {
-    let (segredo, tipo) = match quem {
-        Quem::Novo { segredo, tipo } => (segredo, tipo),
+    // a trava fica presa do segredo conferido ate' a troca: nenhuma troca de segredo entra no meio
+    let (_trava, segredo, tipo) = match quem {
+        Quem::Novo { segredo, tipo } => {
+            let trava = guarda.travar()?;
+            if guarda.existe() || guarda.banco().exists() {
+                return Err(Erro::GuardaJaExiste);
+            }
+            (trava, segredo, tipo)
+        }
         Quem::Atual { segredo, agora_ms } => {
-            // confere o segredo antes de prender a trava: a guarda prende a dela para conferir
-            let _ = guarda.abrir(segredo, agora_ms)?;
-            let tipo = guarda.situacao(agora_ms)?.ok_or(Erro::SemGuarda)?.tipo;
-            (segredo, tipo)
+            let trava = guarda.travar_a_criada()?;
+            let tipo = guarda.conferir_com_a_trava_presa(segredo, agora_ms)?;
+            (trava, segredo, tipo)
         }
     };
-    let _trava = guarda.travar()?;
-    if matches!(quem, Quem::Novo { .. }) && (guarda.existe() || guarda.banco().exists()) {
-        return Err(Erro::GuardaJaExiste);
-    }
     let banco_novo = com_sufixo(guarda.banco(), ".restaurando");
     let guarda_nova = com_sufixo(guarda.arquivo(), ".restaurando");
     desfazer(&banco_novo, &guarda_nova)?;
@@ -334,9 +340,15 @@ fn preparar(
             .con
             .execute("UPDATE aparelho SET id = ?1", [aparelho.to_string()])?;
         // tudo do registro auxiliar volta ao banco antes de fechar: o banco troca de nome sem os arquivos ao lado
-        banco
-            .con
-            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
+        let (ocupado, paginas, passadas): (i64, i64, i64) =
+            banco
+                .con
+                .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |l| {
+                    Ok((l.get(0)?, l.get(1)?, l.get(2)?))
+                })?;
+        if ocupado != 0 || paginas != passadas {
+            return Err(Erro::Banco("restaurar/checkpoint".to_string()));
+        }
     }
     apagar_arquivo(&com_sufixo(banco_novo, "-wal"))?;
     apagar_arquivo(&com_sufixo(banco_novo, "-shm"))?;
@@ -355,10 +367,12 @@ fn preparar(
     )
 }
 
-/// Apaga o banco e a guarda que estavam sendo preparados ao lado.
+/// Apaga o banco e a guarda que estavam sendo preparados ao lado. A guarda sai antes: uma queda no meio deixa so'
+/// o banco ao lado, que [`terminar_restauracao`] le como troca nao comecada. Na ordem inversa sobraria so' a guarda
+/// nova, lida como banco ja' trocado, e ela tomaria o lugar da guarda do banco que ficou.
 fn desfazer(banco_novo: &Path, guarda_nova: &Path) -> Result<(), Erro> {
-    apagar_banco(banco_novo)?;
-    apagar_arquivo(guarda_nova)
+    apagar_arquivo(guarda_nova)?;
+    apagar_banco(banco_novo)
 }
 
 /// A copia do banco, cifrada com a chave dele, no caminho (que nao pode existir).

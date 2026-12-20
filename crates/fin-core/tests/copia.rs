@@ -15,6 +15,7 @@ use fin_core::guarda::{Custo, Frase, Guarda, Tipo};
 use fin_core::tipos::Id;
 use fin_core::Erro;
 use std::path::{Path, PathBuf};
+use std::sync::Barrier;
 
 const PIN: &str = "28041793";
 const OUTRO_PIN: &str = "90516284";
@@ -541,4 +542,80 @@ fn a_troca_que_ficou_no_meio_termina_ou_desfaz() {
 
     // sem nada pendente, nada muda
     terminar_restauracao(&guarda).expect("terminar");
+}
+
+#[test]
+fn dois_backups_ao_mesmo_tempo_saem_inteiros() {
+    let (origem, chave, _, _) = com_dados();
+    let rascunho = tempfile::tempdir().expect("rascunho");
+    for _ in 0..4 {
+        let largada = Barrier::new(2);
+        let feitos: Vec<Vec<u8>> = std::thread::scope(|s| {
+            let lados: Vec<_> = (0..2)
+                .map(|_| {
+                    s.spawn(|| {
+                        let banco = origem.abrir(&chave);
+                        largada.wait();
+                        gerar(&banco, &chave, &origem.guarda()).expect("gerar")
+                    })
+                })
+                .collect();
+            lados.into_iter().map(|l| l.join().expect("lado")).collect()
+        });
+        for bytes in &feitos {
+            conferir(bytes, &chave, rascunho.path()).expect("cada backup confere");
+        }
+    }
+    assert!(
+        origem.arquivos().iter().all(|n| !n.contains("copia")),
+        "{:?}",
+        origem.arquivos()
+    );
+    assert_eq!(std::fs::read_dir(rascunho.path()).expect("ler").count(), 0);
+}
+
+#[test]
+fn trocar_o_segredo_durante_a_restauracao_nao_se_perde() {
+    for _ in 0..3 {
+        let (lugar, chave, frase, _) = com_dados();
+        let bytes = backup(&lugar, &chave);
+        let largada = Barrier::new(2);
+        std::thread::scope(|s| {
+            let troca = s.spawn(|| {
+                largada.wait();
+                lugar
+                    .guarda()
+                    .trocar_segredo(PIN, OUTRO_PIN, Tipo::Pin, AGORA)
+            });
+            let restauracao = s.spawn(|| {
+                let aberto = abrir(&bytes, Abertura::Frase(frase.texto())).expect("abrir");
+                largada.wait();
+                restaurar(
+                    aberto,
+                    &lugar.guarda(),
+                    Quem::Atual {
+                        segredo: PIN,
+                        agora_ms: AGORA,
+                    },
+                )
+                .map(|_| ())
+            });
+            let trocou = troca.join().expect("troca");
+            let restaurou = restauracao.join().expect("restauracao");
+            assert_eq!(
+                trocou,
+                Ok(()),
+                "a troca sempre passa: o PIN atual e' o certo"
+            );
+            // restaurou antes da troca, ou recusou por ja' ser outro o PIN: nos dois casos vale o PIN novo
+            assert!(
+                matches!(restaurou, Ok(()) | Err(Erro::SegredoErrado)),
+                "{restaurou:?}"
+            );
+        });
+        assert!(
+            lugar.guarda().abrir(OUTRO_PIN, AGORA).is_ok(),
+            "o PIN trocado continua abrindo"
+        );
+    }
 }
