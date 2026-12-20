@@ -89,6 +89,10 @@ class _ItemNaCaixa {
 class _Importados {
   /// A identidade do banco dos lancamentos que vieram de extrato: (fitid, chave).
   final identidades = <String, (String?, String)>{};
+
+  /// A identidade do extrato de cada lado das transferencias que vieram de extrato (ou casaram com ele).
+  final ladoDaOrigem = <String, (String?, String)>{};
+  final ladoDoDestino = <String, (String?, String)>{};
   final caixa = <_ItemNaCaixa>[];
   final importacoes = <(String, String, ResumoDaImportacao)>[];
   final contasLembradas = <String, String>{};
@@ -102,6 +106,8 @@ const _naoEExtrato = Falha(codigo: 'importar.nao_e_extrato', esperaS: 0);
 const _destinoRuim = Falha(codigo: 'importar.destino', esperaS: 0);
 const _naoEncontrado = Falha(codigo: 'registro.nao_encontrado', esperaS: 0);
 const _moldeRuim = Falha(codigo: 'importar.molde', esperaS: 0);
+const _jaImportada = Falha(codigo: 'importar.ja_importada', esperaS: 0);
+const _naoCasa = Falha(codigo: 'importar.nao_casa', esperaS: 0);
 
 /// O arquivo de mentira lido.
 class _Lido {
@@ -254,13 +260,48 @@ mixin _Importacao {
   /// As identidades que a conta ja' viu: lancamentos (vivos e excluidos) e itens da caixa.
   List<JaVista> _vistas(String conta) => [
     for (final m in _dados.movimentos)
-      if (m.conta == conta)
-        if (_imp.identidades[m.id] case (final f, final c))
-          JaVista(fitid: f, chave: c),
+      for (final lado in _ladosDe(m))
+        if (lado.$1 == conta)
+          if (lado.$2 case (final f, final c)) JaVista(fitid: f, chave: c),
     for (final i in _imp.caixa)
       if (i.conta == conta)
         JaVista(fitid: i.planejada.fitid, chave: i.planejada.chave),
   ];
+
+  /// Cada conta do movimento com a identidade do extrato dela: o lancamento tem uma, a transferencia duas.
+  List<(String, (String?, String)?)> _ladosDe(Movimento m) => m.transferencia
+      ? [
+          (m.conta, _imp.ladoDaOrigem[m.id]),
+          if (m.destino case final destino?)
+            (destino, _imp.ladoDoDestino[m.id]),
+        ]
+      : [(m.conta, _imp.identidades[m.id])];
+
+  /// A identidade do extrato ja' e' de outro vivo da conta (lancamento ou lado de transferencia).
+  bool _identidadeEmUso(String conta, String? fitid, String chave) =>
+      _dados.movimentos.any(
+        (m) =>
+            _vivo(m.id) &&
+            _ladosDe(m).any(
+              (lado) =>
+                  lado.$1 == conta &&
+                  switch (lado.$2) {
+                    (final f, final c) =>
+                      c == chave || (fitid != null && f == fitid),
+                    null => false,
+                  },
+            ),
+      );
+
+  /// A transferencia serve para a linha: viva, com a conta no lado da linha, esse lado sem extrato, o valor sem
+  /// sinal.
+  bool _serveATransferencia(Movimento m, String conta, int valor) =>
+      _vivo(m.id) &&
+      m.transferencia &&
+      m.valor == valor.abs() &&
+      (valor < 0
+          ? m.conta == conta && !_imp.ladoDaOrigem.containsKey(m.id)
+          : m.destino == conta && !_imp.ladoDoDestino.containsKey(m.id));
 
   bool _serve(Movimento m, String conta, int valor) =>
       _vivo(m.id) &&
@@ -349,6 +390,36 @@ mixin _Importacao {
             .toList()
           ..sort((a, b) => b.linha.data.compareTo(a.linha.data));
     final vivas = _regrasVivas(espaco);
+    List<Movimento> transferencias(_ItemNaCaixa i) {
+      final ids = maisPerto(i.linha.data, i.linha.valor.abs(), [
+        for (final m in _dados.movimentos)
+          if (_serveATransferencia(m, i.conta, i.linha.valor))
+            Opcao(id: m.id, data: m.data, valor: m.valor),
+      ]);
+      return [
+        for (final id in ids) _dados.movimentos.firstWhere((m) => m.id == id),
+      ];
+    }
+
+    List<ParNaCaixa> pares(_ItemNaCaixa i) {
+      final ids = maisPerto(i.linha.data, -i.linha.valor, [
+        for (final o in pendentes)
+          if (o.conta != i.conta)
+            Opcao(id: o.id, data: o.linha.data, valor: o.linha.valor),
+      ]);
+      return [
+        for (final id in ids)
+          if (pendentes.firstWhere((o) => o.id == id) case final o)
+            ParNaCaixa(
+              id: o.id,
+              conta: o.conta,
+              data: o.linha.data,
+              valor: o.linha.valor,
+              descricao: o.linha.descricao.trim(),
+            ),
+      ];
+    }
+
     return [
       for (final i in pendentes)
         ItemDaCaixa(
@@ -364,6 +435,8 @@ mixin _Importacao {
               for (final m in _dados.movimentos)
                 if (m.id == c && _serve(m, i.conta, i.linha.valor)) m,
           ],
+          transferencias: transferencias(i),
+          pares: pares(i),
         ),
     ];
   }
@@ -378,16 +451,7 @@ mixin _Importacao {
 
   Movimento _confirmar(_ItemNaCaixa item, AjusteDoItem ajuste) {
     final (fitid, chave) = (item.planejada.fitid, item.planejada.chave);
-    final ja = _dados.movimentos.any(
-      (m) =>
-          _vivo(m.id) &&
-          m.conta == item.conta &&
-          switch (_imp.identidades[m.id]) {
-            (final f, final c) => c == chave || (fitid != null && f == fitid),
-            null => false,
-          },
-    );
-    if (ja) throw const Falha(codigo: 'importar.ja_importada', esperaS: 0);
+    if (_identidadeEmUso(item.conta, fitid, chave)) throw _jaImportada;
     final data = ajuste.data ?? item.linha.data;
     final movimento = _guardar(
       Movimento(
@@ -460,7 +524,7 @@ mixin _Importacao {
         _dados.movimentos.where((m) => m.id == lancamento).firstOrNull ??
         (throw _naoEncontrado);
     if (!_serve(digitado, pendente.conta, pendente.linha.valor)) {
-      throw const Falha(codigo: 'importar.nao_casa', esperaS: 0);
+      throw _naoCasa;
     }
     _imp.identidades[digitado.id] = (
       pendente.planejada.fitid,
@@ -468,6 +532,116 @@ mixin _Importacao {
     );
     pendente.situacao = 'casada';
     return digitado;
+  }
+
+  /// Grava a identidade da linha no lado da conta dela.
+  void _darOLado(String transferencia, _ItemNaCaixa item) {
+    final identidade = (item.planejada.fitid, item.planejada.chave);
+    if (item.linha.valor < 0) {
+      _imp.ladoDaOrigem[transferencia] = identidade;
+    } else {
+      _imp.ladoDoDestino[transferencia] = identidade;
+    }
+  }
+
+  Future<Movimento> transferirItem(
+    String item,
+    String outra, {
+    String? data,
+    String? descricao,
+  }) async {
+    _gravar();
+    final pendente = _pendente(item);
+    if (outra == pendente.conta) {
+      throw const Falha(codigo: 'transferencia.mesma_conta', esperaS: 0);
+    }
+    if (!_dados.contas.any((c) => c.id == outra && _vivo(c.id))) {
+      throw const Falha(codigo: 'registro.referencia', esperaS: 0);
+    }
+    if (_identidadeEmUso(
+      pendente.conta,
+      pendente.planejada.fitid,
+      pendente.planejada.chave,
+    )) {
+      throw _jaImportada;
+    }
+    final saida = pendente.linha.valor < 0;
+    final feita = _guardar(
+      Movimento(
+        id: _novoId(),
+        transferencia: true,
+        data: data ?? pendente.linha.data,
+        valor: pendente.linha.valor.abs(),
+        descricao: descricao ?? pendente.linha.descricao.trim(),
+        conta: saida ? pendente.conta : outra,
+        destino: saida ? outra : pendente.conta,
+      ),
+    );
+    _darOLado(feita.id, pendente);
+    pendente.situacao = 'confirmada';
+    return feita;
+  }
+
+  Future<Movimento> casarTransferencia(
+    String item,
+    String transferencia,
+  ) async {
+    _gravar();
+    final pendente = _pendente(item);
+    final feita =
+        _dados.movimentos.where((m) => m.id == transferencia).firstOrNull ??
+        (throw _naoEncontrado);
+    if (!_serveATransferencia(feita, pendente.conta, pendente.linha.valor)) {
+      throw _naoCasa;
+    }
+    if (_identidadeEmUso(
+      pendente.conta,
+      pendente.planejada.fitid,
+      pendente.planejada.chave,
+    )) {
+      throw _jaImportada;
+    }
+    _darOLado(feita.id, pendente);
+    pendente.situacao = 'casada';
+    return feita;
+  }
+
+  Future<Movimento> parearItens(String item, String outro) async {
+    _gravar();
+    final um = _pendente(item);
+    final dois = _pendente(outro);
+    if (um.id == dois.id ||
+        um.conta == dois.conta ||
+        um.espaco != dois.espaco ||
+        um.linha.valor != -dois.linha.valor) {
+      throw _naoCasa;
+    }
+    final (saida, entrada) = um.linha.valor < 0 ? (um, dois) : (dois, um);
+    for (final lado in [saida, entrada]) {
+      if (_identidadeEmUso(
+        lado.conta,
+        lado.planejada.fitid,
+        lado.planejada.chave,
+      )) {
+        throw _jaImportada;
+      }
+    }
+    final feita = _guardar(
+      Movimento(
+        id: _novoId(),
+        transferencia: true,
+        data: saida.linha.data,
+        valor: entrada.linha.valor,
+        descricao: saida.linha.descricao.trim(),
+        conta: saida.conta,
+        destino: entrada.conta,
+      ),
+    );
+    _darOLado(feita.id, saida);
+    _darOLado(feita.id, entrada);
+    saida.situacao = 'confirmada';
+    entrada.situacao = 'confirmada';
+    return feita;
   }
 
   List<RegraDeMentira> _regrasVivas(String espaco) => [

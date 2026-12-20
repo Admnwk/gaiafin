@@ -14,7 +14,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `contagem`, `erro_de_leitura`, `ler`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Lido`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `try_from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `try_from`
 
 /// Le o arquivo sem gravar nada: as contas dele (com a conta do app que lembra cada numero), o que ficou de fora,
 /// os avisos, o molde da planilha e se o mesmo arquivo ja' entrou. `molde` vazio usa o lembrado pelo cabecalho ou
@@ -107,6 +107,50 @@ Future<Movimento> casarItem({
   item: item,
   lancamento: lancamento,
 );
+
+/// Transforma o item em transferencia com `outra` conta (a linha de saida tem a conta do item na origem; a de
+/// entrada, no destino), com o valor da linha sem sinal e o dia e a descricao da linha, trocados pelos que vierem.
+///
+/// # Errors
+/// `registro.nao_encontrado` se o item ja' foi resolvido; `transferencia.mesma_conta` se `outra` for a conta do
+/// item; `registro.referencia` se `outra` nao estiver viva no espaco; `importar.ja_importada` se outro registro
+/// vivo da conta ja' tiver a identidade; ou a [`Falha`] com o codigo do erro do nucleo.
+Future<Movimento> transferirItem({
+  required String item,
+  required String outra,
+  String? data,
+  String? descricao,
+}) => RustLib.instance.api.crateApiImportacaoTransferirItem(
+  item: item,
+  outra: outra,
+  data: data,
+  descricao: descricao,
+);
+
+/// Casa o item com uma transferencia ja' feita: o lado da conta do item ganha a identidade da linha.
+///
+/// # Errors
+/// `registro.nao_encontrado` se o item ja' foi resolvido ou a transferencia nao existe; `importar.nao_casa` se ela
+/// nao serve (excluida, sem esta conta do lado da linha, lado ja' vindo de extrato, outro valor).
+Future<Movimento> casarTransferencia({
+  required String item,
+  required String transferencia,
+}) => RustLib.instance.api.crateApiImportacaoCasarTransferencia(
+  item: item,
+  transferencia: transferencia,
+);
+
+/// Junta o item e o de outra conta (valores opostos) numa transferencia so', cada lado com a identidade da sua
+/// linha; os dois saem da caixa.
+///
+/// # Errors
+/// `registro.nao_encontrado` se um dos itens ja' foi resolvido; `importar.nao_casa` se nao formam par (mesmo item,
+/// mesma conta, valores que nao sao opostos).
+Future<Movimento> parearItens({required String item, required String outro}) =>
+    RustLib.instance.api.crateApiImportacaoParearItens(
+      item: item,
+      outro: outro,
+    );
 
 /// As regras vivas do espaco, pelo texto.
 ///
@@ -378,6 +422,14 @@ class ItemDaCaixa {
   /// "Ja' lancado?": os lancamentos digitados que podem ser esta linha, o mais provavel primeiro.
   final List<Movimento> candidatos;
 
+  /// As transferencias ja' feitas que podem ser esta linha (esta conta do lado da linha, esse lado sem extrato,
+  /// o valor da linha sem sinal, ate' 3 dias), a mais perto primeiro.
+  final List<Movimento> transferencias;
+
+  /// Os itens pendentes de outra conta que podem ser o outro lado desta linha (valor oposto, ate' 3 dias), o
+  /// mais perto primeiro.
+  final List<ParNaCaixa> pares;
+
   const ItemDaCaixa({
     required this.id,
     required this.conta,
@@ -387,6 +439,8 @@ class ItemDaCaixa {
     required this.descricao,
     this.categoria,
     required this.candidatos,
+    required this.transferencias,
+    required this.pares,
   });
 
   @override
@@ -398,7 +452,9 @@ class ItemDaCaixa {
       valor.hashCode ^
       descricao.hashCode ^
       categoria.hashCode ^
-      candidatos.hashCode;
+      candidatos.hashCode ^
+      transferencias.hashCode ^
+      pares.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -412,7 +468,9 @@ class ItemDaCaixa {
           valor == other.valor &&
           descricao == other.descricao &&
           categoria == other.categoria &&
-          candidatos == other.candidatos;
+          candidatos == other.candidatos &&
+          transferencias == other.transferencias &&
+          pares == other.pares;
 }
 
 /// Onde esta' cada coisa na planilha (colunas a partir de 0). O valor vem numa coluna (`coluna_valor`) ou em
@@ -561,6 +619,51 @@ enum OrigemDoMolde {
 
   /// O palpite do leitor: quem usa confere antes de importar.
   palpite,
+}
+
+/// Um item pendente de outra conta que pode ser o outro lado de uma linha (os dois extratos importados).
+class ParNaCaixa {
+  /// O identificador do item.
+  final String id;
+
+  /// A conta dele.
+  final String conta;
+
+  /// O dia, `AAAA-MM-DD`.
+  final String data;
+
+  /// O valor em centavos (o oposto do da linha).
+  final PlatformInt64 valor;
+
+  /// O texto do banco.
+  final String descricao;
+
+  const ParNaCaixa({
+    required this.id,
+    required this.conta,
+    required this.data,
+    required this.valor,
+    required this.descricao,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      conta.hashCode ^
+      data.hashCode ^
+      valor.hashCode ^
+      descricao.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ParNaCaixa &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          conta == other.conta &&
+          data == other.data &&
+          valor == other.valor &&
+          descricao == other.descricao;
 }
 
 /// A planilha: o cabecalho, as primeiras linhas e o molde em uso.

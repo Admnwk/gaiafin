@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 /// A conta da importacao para o nucleo de mentira: a mesma de `fin-tipos::importar` (`planejar`,
-/// `categoria_sugerida`), conferida pelos mesmos vetores (`crates/fin-tipos/tests/vetores/importar.json`, em
+/// `categoria_sugerida`, `mais_perto`), conferida pelos mesmos vetores (`crates/fin-tipos/tests/vetores/importar.json`, em
 /// `importar_test.dart`).
 library;
 
@@ -252,4 +252,33 @@ String? categoriaSugerida(String descricao, Iterable<RegraDeMentira> regras) {
     if (c > 0) melhor = r;
   }
   return melhor?.categoria;
+}
+
+/// Uma transferencia (pelo lado da conta) ou um item de outra conta que pode ser a linha.
+class Opcao {
+  const Opcao({required this.id, required this.data, required this.valor});
+
+  final String id;
+  final String data;
+  final int valor;
+}
+
+/// As opcoes com exatamente [valor] a ate' [janelaDoJaLancado] dias de [data], da mais perto para a mais longe;
+/// empate, a de data anterior; empate, o menor id (as regras estao em `fin-tipos::importar::mais_perto`).
+List<String> maisPerto(String data, int valor, Iterable<Opcao> opcoes) {
+  final dia = _dia(data);
+  final servem =
+      [
+        for (final o in opcoes)
+          if (o.valor == valor)
+            if (_dia(o.data).difference(dia).inDays.abs() case final dias
+                when dias <= janelaDoJaLancado)
+              (dias, o.data, o.id),
+      ]..sort((a, b) {
+        final porDias = a.$1.compareTo(b.$1);
+        if (porDias != 0) return porDias;
+        final porData = a.$2.compareTo(b.$2);
+        return porData != 0 ? porData : a.$3.compareTo(b.$3);
+      });
+  return [for (final s in servem) s.$3];
 }

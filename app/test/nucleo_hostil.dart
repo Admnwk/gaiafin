@@ -267,6 +267,24 @@ class NucleoHostil implements Nucleo {
       _vez(() => _n.casarItem(item, lancamento));
 
   @override
+  Future<Movimento> transferirItem(
+    String item,
+    String outra, {
+    String? data,
+    String? descricao,
+  }) => _vez(
+    () => _n.transferirItem(item, outra, data: data, descricao: descricao),
+  );
+
+  @override
+  Future<Movimento> casarTransferencia(String item, String transferencia) =>
+      _vez(() => _n.casarTransferencia(item, transferencia));
+
+  @override
+  Future<Movimento> parearItens(String item, String outro) =>
+      _vez(() => _n.parearItens(item, outro));
+
+  @override
   Future<List<Regra>> regras(String espaco) => _vez(() => _n.regras(espaco));
 
   @override

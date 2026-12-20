@@ -72,6 +72,34 @@ void main() {
     }
   });
 
+  test('o mais perto bate com todos os vetores', () {
+    final casos = lista(vetores['perto']);
+    expect(casos.length, greaterThanOrEqualTo(4));
+    for (final v in casos) {
+      final nomes = _Nomes();
+      final opcoes = [
+        for (final o in lista(v['opcoes']))
+          Opcao(
+            id: nomes.id(o['id'] as String),
+            data: o['data'] as String,
+            valor: o['valor'] as int,
+          ),
+      ];
+      // a ordem de entrada nao muda a saida
+      for (final entrada in [opcoes, opcoes.reversed]) {
+        final obtido = [
+          for (final id in maisPerto(
+            v['data'] as String,
+            v['valor'] as int,
+            entrada,
+          ))
+            nomes.nome(id),
+        ];
+        expect(obtido, v['espera'], reason: v['nome'] as String);
+      }
+    }
+  });
+
   test('a categoria sugerida bate com todos os vetores', () {
     final casos = lista(vetores['regras']);
     expect(casos.length, greaterThanOrEqualTo(6));
