@@ -418,11 +418,14 @@ class Sessao extends ChangeNotifier {
     // o saldo de hoje: parcela e lancamento de data futura ainda nao sairam da conta
     final posicao = await nucleo.posicao(espaco.id, ate: paraIso(hoje));
     var temLancamento = _temLancamento;
+    // so' a leitura que deu certo anota "sem backup desde" no disco
+    var viuLancamento = false;
     try {
       temLancamento = (await nucleo.movimentos(
         espaco.id,
         const FiltroDeMovimentos(limite: 1),
       )).isNotEmpty;
+      viuLancamento = temLancamento;
     } on Object catch (erro, pilha) {
       // CALADO-OK: na duvida conta como "ha lancamento" (o aviso do backup sobra, nunca falta); o saldo e as listas
       // abrem
@@ -451,7 +454,7 @@ class Sessao extends ChangeNotifier {
     if (leitura != _leitura) return;
     _dia = hoje;
     _temLancamento = temLancamento;
-    if (temLancamento &&
+    if (viuLancamento &&
         !_demonstracao &&
         preferencias.ultimoBackupMs == null &&
         preferencias.semBackupDesdeMs == null) {
@@ -663,19 +666,24 @@ class Sessao extends ChangeNotifier {
       // CALADO-OK: a biometria aparece desligada nos Ajustes; o PIN ou a senha abrem
       _relatar(erro, pilha, 'ao refazer a biometria depois de restaurar');
     }
+    // cada uma muda na memoria antes de gravar (`Preferencias._mudar`) e tem o proprio try: a que o disco recusa
+    // nao impede a outra de mudar (o automatico desta sessao ve o "ultimo backup" esquecido; a frase do backup
+    // nao aparece como conferida)
     try {
-      // as duas mudam na memoria antes de gravar (`Preferencias._mudar`): o automatico desta sessao ja' ve o
-      // "ultimo backup" esquecido mesmo se o disco recusar
       await preferencias.esquecerUltimoBackup();
+    } on Object catch (erro, pilha) {
+      // CALADO-OK: a memoria ja' mudou; no disco, a proxima gravacao das preferencias leva o mapa inteiro
+      _relatar(erro, pilha, 'ao esquecer o ultimo backup depois de restaurar');
+    }
+    try {
       await preferencias.marcarFrase(
         conferida: abertura == AberturaDoBackup.frase,
       );
     } on Object catch (erro, pilha) {
-      // CALADO-OK: os dados ja' sao os do backup; a preferencia que nao gravou volta ao padrao na proxima abertura
-      _relatar(erro, pilha, 'ao gravar as preferencias depois de restaurar');
-    } finally {
-      await _abrirListas(demonstracao: false);
+      // CALADO-OK: a memoria ja' mudou; no disco, a proxima gravacao das preferencias leva o mapa inteiro
+      _relatar(erro, pilha, 'ao marcar a frase depois de restaurar');
     }
+    await _abrirListas(demonstracao: false);
   }
 
   /// A chave do cofre era a do banco que saiu: sai do cofre e, com a biometria ligada, entra a nova (pede o dedo).

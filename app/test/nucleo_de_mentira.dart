@@ -1581,12 +1581,19 @@ class ArmazemDeMentira implements ArmazemDePreferencias {
   /// Lancado (uma vez) pela proxima gravacao: o disco que recusou.
   Object? excecaoAoGravar;
 
+  /// Quantas das proximas gravacoes o disco recusa (todas com o mesmo erro).
+  int recusasAoGravar = 0;
+
   @override
   Future<void> gravar(Map<String, Object?> valores) async {
     final excecao = excecaoAoGravar;
     if (excecao != null) {
       excecaoAoGravar = null;
       throw excecao;
+    }
+    if (recusasAoGravar > 0) {
+      recusasAoGravar--;
+      throw StateError('disco recusou');
     }
     final copia = Map.of(valores);
     final n = _gravadas++;

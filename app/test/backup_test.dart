@@ -469,4 +469,41 @@ void main() {
       expect(banca.sessao.fase, Fase.aberta);
     });
   });
+
+  group('achados da revisao 6325cc9', () {
+    test(
+      'a leitura que falha num banco vazio nao anota "sem backup desde"',
+      () async {
+        final banca = await _aberta();
+        banca.nucleo.excecaoNosMovimentos = const Falha(
+          codigo: 'banco.falha',
+          esperaS: 0,
+        );
+        await banca.sessao.recarregar();
+        expect(banca.preferencias.semBackupDesdeMs, isNull);
+        banca.agora = banca.agora.add(const Duration(days: 8));
+        await banca.sessao.recarregar();
+        expect(banca.sessao.backupPedeAtencao, isFalse);
+      },
+    );
+
+    test('o disco que recusa esquecer o ultimo backup nao deixa a frase do backup como conferida', () async {
+      final banca = await _aberta();
+      await banca.preferencias.marcarFrase(conferida: true);
+      final bytes = banca.nucleo.backupDeOutroAparelho(
+        senha: 'uma senha longa do backup',
+      );
+      // depois de restaurar: as duas de desligar a biometria e a de esquecer o ultimo backup
+      banca.armazem.recusasAoGravar = 3;
+      await banca.sessao.restaurarPorCima(
+        bytes,
+        AberturaDoBackup.senha,
+        'uma senha longa do backup',
+        pin,
+      );
+      expect(banca.preferencias.ultimoBackupMs, isNull);
+      expect(banca.preferencias.fraseConferida, isFalse);
+      expect(banca.sessao.fase, Fase.aberta);
+    });
+  });
 }
