@@ -2,6 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import 'arquivo.dart';
@@ -38,7 +40,10 @@ class Sessao extends ChangeNotifier {
     DestinoDoBackup? destino,
     DateTime Function()? agora,
   }) : agora = agora ?? DateTime.now,
-       destino = destino ?? destinoDoSistema();
+       destino = destino ?? _destinoDoSistema;
+
+  /// O destino do backup de cada sistema, quando quem cria a sessao nao da' outro.
+  static DestinoDoBackup get _destinoDoSistema => destinoDoSistema();
 
   final Nucleo nucleo;
   final CofreDoAparelho cofre;
@@ -111,14 +116,15 @@ class Sessao extends ChangeNotifier {
   /// O aparelho tem biometria pronta para usar.
   bool get biometriaDisponivel => _biometriaDisponivel;
 
-  /// O cartao do Inicio sobre o backup: o ultimo falhou, ou ha' lancamentos e nenhum backup ha' 7 dias ou mais.
+  /// O cartao do Inicio sobre o backup: o ultimo falhou, ou ha' lancamentos e nenhum backup ha' 7 dias ou mais
+  /// (sem backup nenhum, 7 dias desde que o banco foi visto com lancamento).
   bool get backupPedeAtencao {
     if (_fase != Fase.aberta || _demonstracao) return false;
     if (preferencias.falhaDoBackup != null) return true;
     if (!_temLancamento) return false;
-    final ultimo = preferencias.ultimoBackupMs;
-    return ultimo == null ||
-        agora().millisecondsSinceEpoch - ultimo >= semBackupAvisaMs;
+    final desde = preferencias.ultimoBackupMs ?? preferencias.semBackupDesdeMs;
+    return desde != null &&
+        agora().millisecondsSinceEpoch - desde >= semBackupAvisaMs;
   }
 
   /// Muda a cada gravacao: as listas que dependem do banco releem quando ela muda.
@@ -436,6 +442,13 @@ class Sessao extends ChangeNotifier {
     if (leitura != _leitura) return;
     _dia = hoje;
     _temLancamento = temLancamento;
+    if (temLancamento &&
+        !_demonstracao &&
+        preferencias.ultimoBackupMs == null &&
+        preferencias.semBackupDesdeMs == null) {
+      // CALADO-OK: preferencia que nao gravou volta a ser anotada na proxima leitura
+      unawaited(preferencias.semBackupDesde(agora().millisecondsSinceEpoch));
+    }
     _contas = contas;
     _categorias = categorias;
     _posicao = posicao;
@@ -446,16 +459,9 @@ class Sessao extends ChangeNotifier {
     _versao++;
     notifyListeners();
   }
-}
 
-/// Sem backup ha' este tempo, com lancamentos, o Inicio avisa.
-const int semBackupAvisaMs = 7 * 24 * 60 * 60 * 1000;
+  // ---------------------------------------------------------------- backup
 
-/// O automatico so' grava se o ultimo backup tem pelo menos isto.
-const int intervaloDoAutomaticoMs = 20 * 60 * 60 * 1000;
-
-/// O backup da sessao: fazer, o automatico, exportar, restaurar e a senha do backup.
-extension BackupDaSessao on Sessao {
   /// O banco aberto e' o de quem usa (nao os dados de exemplo).
   void _exigirDadosDeQuemUsa() {
     if (_fase != Fase.aberta) {
@@ -659,6 +665,12 @@ extension BackupDaSessao on Sessao {
   Future<void> definirSenhaDoBackup(String segredo, String? senha) =>
       nucleo.definirSenhaDoBackup(segredo, senha);
 }
+
+/// Sem backup ha' este tempo, com lancamentos, o Inicio avisa.
+const int semBackupAvisaMs = 7 * 24 * 60 * 60 * 1000;
+
+/// O automatico so' grava se o ultimo backup tem pelo menos isto.
+const int intervaloDoAutomaticoMs = 20 * 60 * 60 * 1000;
 
 /// Cria no espaco as categorias de comeco, com as partes de cada uma.
 Future<void> criarCategoriasPadrao(Nucleo nucleo, String espaco) async {

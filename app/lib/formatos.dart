@@ -130,3 +130,8 @@ String diaEMes(String dataIso) =>
 
 /// O mes `AAAA-MM` do dia.
 String mesIso(DateTime dia) => paraIso(dia).substring(0, 7);
+
+/// `14/12/2026 as 10:05`, na hora do aparelho.
+String dataEHora(DateTime instante) =>
+    '${_dois(instante.day)}/${_dois(instante.month)}/${instante.year} '
+    '\u00e0s ${_dois(instante.hour)}:${_dois(instante.minute)}';

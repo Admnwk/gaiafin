@@ -62,6 +62,7 @@ class Preferencias extends ChangeNotifier {
   int? _marcaDoUltimoBackup;
   String? _falhaDoBackup;
   int? _falhaDoBackupMs;
+  int? _semBackupDesdeMs;
 
   /// As gravacoes, uma de cada vez e na ordem: duas juntas podiam terminar ao contrario e deixar a velha valendo.
   Future<void> _gravacao = Future<void>.value();
@@ -93,6 +94,9 @@ class Preferencias extends ChangeNotifier {
   String? get falhaDoBackup => _falhaDoBackup;
   int? get falhaDoBackupMs => _falhaDoBackupMs;
 
+  /// Desde quando o banco tem lancamento e nenhum backup feito por este aparelho (o aviso do Inicio conta daqui).
+  int? get semBackupDesdeMs => _semBackupDesdeMs;
+
   Future<void> carregar() async {
     final v = await _armazem.ler();
     _modo = ThemeMode.values.firstWhere(
@@ -116,6 +120,7 @@ class Preferencias extends ChangeNotifier {
     final falha = v['falha_do_backup'];
     _falhaDoBackup = falha is String && falha.isNotEmpty ? falha : null;
     _falhaDoBackupMs = _inteiro(v['falha_do_backup_ms']);
+    _semBackupDesdeMs = _inteiro(v['sem_backup_desde_ms']);
     notifyListeners();
   }
 
@@ -135,6 +140,7 @@ class Preferencias extends ChangeNotifier {
       'marca_do_ultimo_backup': _marcaDoUltimoBackup,
       'falha_do_backup': _falhaDoBackup,
       'falha_do_backup_ms': _falhaDoBackupMs,
+      'sem_backup_desde_ms': _semBackupDesdeMs,
     };
     final feita = _gravacao.then((_) => _armazem.gravar(valores));
     _gravacao = feita.then<void>((_) {}, onError: (Object _) {});
@@ -179,5 +185,9 @@ class Preferencias extends ChangeNotifier {
   Future<void> esquecerUltimoBackup() => _mudar(() {
     _ultimoBackupMs = null;
     _marcaDoUltimoBackup = null;
+    _semBackupDesdeMs = null;
   });
+
+  /// Anota a primeira vez que o banco foi visto com lancamento e sem backup.
+  Future<void> semBackupDesde(int ms) => _mudar(() => _semBackupDesdeMs = ms);
 }

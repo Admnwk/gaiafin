@@ -10,6 +10,7 @@ import '../nucleo.dart';
 import '../pecas.dart';
 import '../sessao.dart';
 import '../uma_vez.dart';
+import 'backup.dart';
 import 'frase.dart';
 import 'segredo.dart';
 
@@ -103,6 +104,12 @@ class _EstadoDaPrimeiraVez extends State<PrimeiraVez> with UmaDeCadaVez {
             _Passo.boasVindas => _BoasVindas(
               ocupado: ocupado,
               aoComecar: () => setState(() => _passo = .segredo),
+              aoRestaurar: () => Navigator.of(context).push<void>(
+                MaterialPageRoute(
+                  builder: (_) =>
+                      TelaRestaurar(sessao: _sessao, porCima: false),
+                ),
+              ),
               aoVerExemplo: _verExemplo,
             ),
             _Passo.segredo => EscolherSegredo(
@@ -136,11 +143,15 @@ class _BoasVindas extends StatelessWidget {
   const _BoasVindas({
     required this.ocupado,
     required this.aoComecar,
+    required this.aoRestaurar,
     required this.aoVerExemplo,
   });
 
   final bool ocupado;
   final VoidCallback aoComecar;
+
+  /// Quem ja' tem um backup (de outro aparelho) comeca por ele.
+  final VoidCallback aoRestaurar;
   final VoidCallback aoVerExemplo;
 
   @override
@@ -212,6 +223,15 @@ class _BoasVindas extends StatelessWidget {
               child: FilledButton(
                 onPressed: ocupado ? null : aoComecar,
                 child: const Text('Começar'),
+              ),
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton(
+                key: const Key('ja_tenho_backup'),
+                onPressed: ocupado ? null : aoRestaurar,
+                child: const Text('Já tenho um backup'),
               ),
             ),
             const SizedBox(height: 8),
