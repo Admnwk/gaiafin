@@ -248,6 +248,56 @@ void main() {
       expect(await arquivo.ler(), {'ocultar_valores': false, 'modo': 'dark'});
       expect(File('$caminho.tmp').existsSync(), isFalse);
     });
+
+    test(
+      "preferencias no arquivo: o disco que recusa e' falha, nao silencio",
+      () async {
+        final pasta = await Directory.systemTemp.createTemp('gaiafin_pref');
+        addTearDown(() => pasta.delete(recursive: true));
+        // a pasta do arquivo nao existe: o temporario nao abre
+        final caminho =
+            '${pasta.path}${Platform.pathSeparator}sumiu'
+            '${Platform.pathSeparator}p.json';
+        await expectLater(
+          ArquivoDePreferencias(caminho).gravar({'biometria': true}),
+          throwsA(isA<IOException>()),
+        );
+      },
+    );
+
+    test(
+      'biometria que nao grava a preferencia nao deixa a chave no cofre',
+      () async {
+        final banca = await sessaoAberta(biometria: true);
+        banca.armazem.excecaoAoGravar = const FileSystemException(
+          'disco recusou',
+        );
+        await expectLater(
+          banca.sessao.ligarBiometria(),
+          throwsA(isA<FileSystemException>()),
+        );
+        expect(banca.cofre.chave, isNull);
+        expect(banca.preferencias.biometria, isFalse);
+      },
+    );
+
+    test('gosto que nao grava vale na tela e nao derruba quem tocou', () async {
+      final armazem = ArmazemDeMentira()..recusasAoGravar = 4;
+      final preferencias = Preferencias(armazem);
+      final relatados = <FlutterErrorDetails>[];
+      final antes = FlutterError.onError;
+      FlutterError.onError = relatados.add;
+      addTearDown(() => FlutterError.onError = antes);
+      await preferencias.ocultar(true);
+      await preferencias.escolherModo(ThemeMode.dark);
+      await preferencias.dispensar('Visa|Academia');
+      await preferencias.marcarFrase(conferida: true);
+      expect(preferencias.ocultarValores, isTrue);
+      expect(preferencias.modo, ThemeMode.dark);
+      expect(preferencias.dispensadas, {'Visa|Academia'});
+      expect(preferencias.fraseConferida, isTrue);
+      expect(relatados, hasLength(4));
+    });
   });
 
   group("a falha que nao e' Falha nao prende a tela", () {

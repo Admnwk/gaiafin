@@ -353,7 +353,8 @@ class Sessao extends ChangeNotifier {
     return frase;
   }
 
-  /// Liga a biometria: entrega a chave do banco aberto ao cofre do aparelho.
+  /// Liga a biometria: entrega a chave do banco aberto ao cofre do aparelho. Se a preferencia nao grava, a chave
+  /// sai do cofre e a falha volta a quem pediu: na proxima abertura a biometria estaria desligada com a chave la'.
   Future<void> ligarBiometria() => _naFilaDaBiometria(() async {
     final chave = await nucleo.chaveParaOAparelho();
     try {
@@ -361,7 +362,19 @@ class Sessao extends ChangeNotifier {
     } finally {
       chave.fillRange(0, chave.length, 0);
     }
-    await preferencias.usarBiometria(true);
+    try {
+      await preferencias.usarBiometria(true);
+    } on Object {
+      await cofre.apagar();
+      try {
+        await preferencias.usarBiometria(false);
+      } on Object catch (erro, pilha) {
+        // CALADO-OK: a memoria ja' mudou (desligada nos Ajustes) e o disco nao guardou o "ligada"; a falha que
+        // quem tocou ve e' a de cima
+        _relatar(erro, pilha, 'ao desfazer a biometria que nao gravou');
+      }
+      rethrow;
+    }
   });
 
   Future<void> desligarBiometria() => _naFilaDaBiometria(() async {
@@ -458,8 +471,15 @@ class Sessao extends ChangeNotifier {
         !_demonstracao &&
         preferencias.ultimoBackupMs == null &&
         preferencias.semBackupDesdeMs == null) {
-      // CALADO-OK: preferencia que nao gravou volta a ser anotada na proxima leitura
-      unawaited(preferencias.semBackupDesde(agora().millisecondsSinceEpoch));
+      // CALADO-OK: preferencia que nao gravou volta a ser anotada na proxima leitura (a falha vai ao registro)
+      unawaited(
+        preferencias
+            .semBackupDesde(agora().millisecondsSinceEpoch)
+            .catchError(
+              (Object erro, StackTrace pilha) =>
+                  _relatar(erro, pilha, 'ao anotar desde quando falta backup'),
+            ),
+      );
     }
     _contas = contas;
     _categorias = categorias;

@@ -33,7 +33,8 @@ class ArquivoDePreferencias implements ArmazemDePreferencias {
 
   /// Grava num temporario e troca de nome: o arquivo nunca fica pela metade (pela metade, ele voltava aos padroes,
   /// com a biometria desligada e a chave ainda no cofre). O rename substitui o que existe
-  /// (`dart-sdk/lib/io/file.dart:281`).
+  /// (`dart-sdk/lib/io/file.dart:281`). O disco que recusa volta a quem pediu: a biometria precisa saber que a
+  /// preferencia nao ficou, senao a chave ficava no cofre com a biometria desligada na proxima abertura.
   @override
   Future<void> gravar(Map<String, Object?> valores) async {
     final temporario = File('$caminho.tmp');
@@ -41,7 +42,13 @@ class ArquivoDePreferencias implements ArmazemDePreferencias {
       await temporario.writeAsString(jsonEncode(valores), flush: true);
       await temporario.rename(caminho);
     } on IOException {
-      // preferencia que nao gravou volta ao padrao na proxima abertura; nao e' motivo para parar o aplicativo
+      try {
+        await temporario.delete();
+      } on IOException {
+        // CALADO-OK: a sobra .tmp nao e' lida por ninguem e a proxima gravacao escreve por cima; a falha que
+        // importa e' a de cima, relancada aqui
+      }
+      rethrow;
     }
   }
 }
@@ -147,17 +154,42 @@ class Preferencias extends ChangeNotifier {
     return feita;
   }
 
-  Future<void> escolherModo(ThemeMode modo) => _mudar(() => _modo = modo);
+  /// Gosto tocado na tela (tema, valores a' mostra, sugestao dispensada): vale na hora, mesmo que o disco recuse.
+  /// A tela chama sem esperar; a falha vai ao registro de erros e nao derruba quem tocou.
+  Future<void> _mudarGosto(VoidCallback mudanca, String oQue) async {
+    try {
+      await _mudar(mudanca);
+    } on Object catch (erro, pilha) {
+      // CALADO-OK: a escolha vale na tela ate' fechar; na proxima abertura volta a' gravada, e a proxima gravacao
+      // leva o mapa inteiro
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: erro,
+          stack: pilha,
+          library: 'gaiafin',
+          context: ErrorDescription('ao gravar a preferencia $oQue'),
+        ),
+      );
+    }
+  }
 
-  Future<void> ocultar(bool ocultar) => _mudar(() => _ocultarValores = ocultar);
+  Future<void> escolherModo(ThemeMode modo) =>
+      _mudarGosto(() => _modo = modo, 'do tema');
 
+  Future<void> ocultar(bool ocultar) =>
+      _mudarGosto(() => _ocultarValores = ocultar, 'dos valores a mostra');
+
+  /// A falha ao gravar volta a quem pediu: a `Sessao` desfaz o cofre.
   Future<void> usarBiometria(bool usar) => _mudar(() => _biometria = usar);
 
-  Future<void> dispensar(String sugestao) =>
-      _mudar(() => _dispensadas = {..._dispensadas, sugestao});
+  Future<void> dispensar(String sugestao) => _mudarGosto(
+    () => _dispensadas = {..._dispensadas, sugestao},
+    'da sugestao dispensada',
+  );
 
+  /// Nao derruba quem chamou: no `criar` a guarda ja' existe, e a tela de conferir chama sem esperar.
   Future<void> marcarFrase({required bool conferida}) =>
-      _mudar(() => _fraseConferida = conferida);
+      _mudarGosto(() => _fraseConferida = conferida, 'da frase conferida');
 
   /// Troca a pasta do backup automatico (`null` desliga). A falha antiga era da pasta antiga: sai. Numa pasta nova,
   /// o ultimo backup (que ficou na outra) deixa de contar: o automatico grava nela sem esperar as 20 h.
