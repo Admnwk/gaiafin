@@ -38,3 +38,16 @@ O formato segue a ideia de um registro por versão, do mais novo para o mais ant
   aberto sem toque e quando a hora do aparelho é recuada fora da tela; a meia-noite com o aplicativo aberto troca o
   dia das telas; sair da frase nova sem anotar pede confirmação; a frase da recuperação pode ficar escondida.
 - Registro recebido com o relógio mais de um dia adiante é recusado.
+- Cartão de crédito: dia do fechamento e do vencimento, conta que paga, fatura de cada mês, compra parcelada em
+  parcelas que somam o total, pagamento total ou parcial da fatura.
+- Contas fixas (mensal, semanal ou anual) que aparecem como previstas e só viram lançamento quando confirmadas;
+  pular um mês; sugestão de conta fixa quando o mesmo gasto se repete. Agenda do mês e saldo previsto.
+- Plano do mês: teto global e por categoria, com aviso em 80% e 100%, e "posso gastar hoje". Metas com valor,
+  prazo e conta onde o dinheiro fica, com o aporte sugerido do mês.
+- Importação de extrato em OFX e CSV, com reconhecimento das colunas da planilha, caixa "A confirmar", sem
+  duplicar o que já existe, regras de categoria e casamento com transferência e pagamento de fatura.
+- Backup cifrado que abre pela frase de recuperação ou por uma senha do backup (nunca pelo PIN): automático numa
+  pasta escolhida, uma vez por dia quando há mudança, guardando os 7 mais novos; backup avulso; restaurar na
+  primeira abertura ou por cima dos dados atuais.
+- Documentos de instalação e de primeiros passos; fluxo de release com o pacote do Windows, o APK assinado e o
+  SHA-256 de cada arquivo.
