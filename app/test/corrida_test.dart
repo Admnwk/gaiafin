@@ -332,6 +332,23 @@ void main() {
       },
     );
 
+    test(
+      'duas frases por conferir em voo, a 1a recusada: a 2a fica valendo',
+      () async {
+        final armazem = ArmazemDeMentira()
+          ..valores = {'frase_conferida': true}
+          ..excecaoAoGravar = const FileSystemException('disco');
+        final preferencias = Preferencias(armazem);
+        await preferencias.carregar();
+        final primeira = preferencias.marcarFrase(conferida: false);
+        final segunda = preferencias.marcarFrase(conferida: false);
+        await expectLater(primeira, throwsA(isA<FileSystemException>()));
+        await segunda;
+        expect(preferencias.fraseConferida, isFalse);
+        expect(armazem.valores['frase_conferida'], isFalse);
+      },
+    );
+
     test('gosto que nao grava vale na tela e nao derruba quem tocou', () async {
       final armazem = ArmazemDeMentira()..recusasAoGravar = 4;
       final preferencias = Preferencias(armazem);

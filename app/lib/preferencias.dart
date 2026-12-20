@@ -243,18 +243,25 @@ class Preferencias extends ChangeNotifier {
   /// Conferida: nao lanca (a tela de conferir chama sem esperar; o pior e' pedir para conferir de novo).
   /// Por conferir: a falha do disco volta a quem pediu, que marca ANTES de trocar a frase: recusado, a frase velha
   /// segue valendo e o disco nunca guarda "conferida" para uma frase que ninguem conferiu.
-  Future<void> marcarFrase({required bool conferida}) => conferida
-      ? _mudarGosto(() => _fraseConferida = true, 'da frase conferida')
-      : _porConferir();
+  Future<void> marcarFrase({required bool conferida}) {
+    _marcasDaFrase++;
+    return conferida
+        ? _mudarGosto(() => _fraseConferida = true, 'da frase conferida')
+        : _porConferir();
+  }
+
+  /// Quantas vezes a frase foi marcada: a volta de um "por conferir" recusado so' vale se nenhuma marca veio depois
+  /// (outra troca de frase em voo deixa a dela valendo).
+  int _marcasDaFrase = 0;
 
   Future<void> _porConferir() {
     final antes = _fraseConferida;
+    final esta = _marcasDaFrase;
     // a frase nao trocou: a memoria volta a' que o disco guarda
     return _mudarOuVoltar(() => _fraseConferida = false, ({
       required outraDepois,
     }) {
-      // conferida depois (outra mudanca): fica
-      if (!_fraseConferida) _fraseConferida = antes;
+      if (_marcasDaFrase == esta) _fraseConferida = antes;
     });
   }
 
