@@ -14,6 +14,7 @@ import 'demonstracao.dart';
 import 'formatos.dart';
 import 'nucleo.dart';
 import 'preferencias.dart';
+import 'qr.dart';
 import 'textos.dart';
 
 /// Em que ponto o aplicativo esta'.
@@ -56,6 +57,7 @@ class Sessao extends ChangeNotifier {
     required this.cofre,
     required this.preferencias,
     this.arquivos = const SeletorDoSistema(),
+    this.abrirFoto = luminanciaDaFoto,
     DestinoDoBackup? destino,
     AvisosDoAparelho? avisos,
     DateTime Function()? agora,
@@ -72,8 +74,11 @@ class Sessao extends ChangeNotifier {
   final CofreDoAparelho cofre;
   final Preferencias preferencias;
 
-  /// De onde vem o arquivo do extrato a importar.
+  /// De onde vem o arquivo do extrato a importar (e a imagem com o QR Code).
   final EscolherArquivo arquivos;
+
+  /// Abre a foto com o QR Code e devolve a luminancia (o teste troca para nao depender do decodificador).
+  final Future<Luminancia> Function(Uint8List foto) abrirFoto;
 
   /// Onde os backups sao gravados e de onde vem o backup a restaurar.
   final DestinoDoBackup destino;

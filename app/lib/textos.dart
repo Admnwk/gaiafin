@@ -67,6 +67,22 @@ const Map<String, String> _erros = {
   'importar.nao_e_extrato':
       'Não reconheci esse arquivo. Use o extrato em OFX ou em planilha (CSV).',
   'importar.grande': 'Esse arquivo é grande demais para um extrato.',
+  'qr.imagem_tamanho': 'Não deu para ler essa imagem.',
+  'qr.imagem_grande': 'Essa imagem é grande demais.',
+  'qr.grande': 'Esse QR Code não é de um Pix nem de uma nota fiscal.',
+  'qr.desconhecido': 'Esse QR Code não é de um Pix nem de uma nota fiscal.',
+  'qr.pix_conferencia':
+      'Esse QR Code de Pix está danificado ou foi alterado. Não pague por ele.',
+  'qr.pix_formato': 'Esse QR Code de Pix está fora do padrão.',
+  'qr.pix_sem_arranjo': 'Esse QR Code não é de um Pix.',
+  'qr.pix_valor': 'O valor desse Pix não pode ser lido.',
+  'qr.nota_endereco': 'O endereço desse QR Code não é de uma Secretaria da Fazenda: pode ser golpe.',
+  'qr.nota_formato': 'Esse QR Code de nota fiscal está fora do padrão.',
+  'qr.nota_chave': 'A chave dessa nota fiscal não confere.',
+  'qr.nota_estado':
+      'Essa nota não é do estado do endereço de consulta: pode ser golpe.',
+  'qr.nota_teste': 'É uma nota fiscal de teste, sem valor.',
+  'qr.nota_valor': 'O valor ou o dia dessa nota não pode ser lido.',
   'importar.molde': 'Confira as colunas: escolha a data, a descrição e o valor (ou débito e crédito).',
   'importar.destino': 'Escolha em que conta entra cada conta do arquivo.',
   'importar.ja_importada': 'Essa linha do extrato já foi lançada nesta conta.',

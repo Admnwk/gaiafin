@@ -315,6 +315,17 @@ class NucleoHostil implements Nucleo {
       _vez(() => _n.receberAvisos(avisos));
 
   @override
+  Future<QrsDaImagem> qrNaImagem(
+    Uint8List luminancia,
+    int largura,
+    int altura,
+    int passo,
+  ) => _vez(() => _n.qrNaImagem(luminancia, largura, altura, passo));
+
+  @override
+  Future<QrLido> lerQr(String texto) => _vez(() => _n.lerQr(texto));
+
+  @override
   Future<int> marca() => _vez(() => _n.marca());
 
   @override

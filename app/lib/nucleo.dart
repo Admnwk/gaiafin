@@ -12,6 +12,8 @@ import 'ponte/api/copia.dart' as copia;
 import 'ponte/api/copia.dart';
 import 'ponte/api/importacao.dart' as importacao;
 import 'ponte/api/importacao.dart';
+import 'ponte/api/qr.dart' as qr;
+import 'ponte/api/qr.dart';
 
 export 'ponte/api.dart'
     show
@@ -60,6 +62,7 @@ export 'ponte/api.dart'
 export 'ponte/api/captura.dart'
     show AvisoDoAparelho, FonteDeCaptura, ResumoDosAvisos;
 export 'ponte/api/copia.dart' show AberturaDoBackup, ResumoDoBackup;
+export 'ponte/api/qr.dart' show NotaLida, PixLido, QrLido, QrsDaImagem;
 export 'ponte/api/importacao.dart'
     show
         AjusteDoItem,
@@ -233,6 +236,19 @@ abstract class Nucleo {
 
   /// Entrega o lote da fila do aparelho: tudo entra numa transacao, ou nada.
   Future<ResumoDosAvisos> receberAvisos(List<AvisoDoAparelho> avisos);
+
+  // ---------------------------------------------------------------- QR Code (nao usa o banco)
+
+  /// Os QR Codes de uma imagem em luminancia (um byte por pixel, `passo` bytes por linha).
+  Future<QrsDaImagem> qrNaImagem(
+    Uint8List luminancia,
+    int largura,
+    int altura,
+    int passo,
+  );
+
+  /// O que o texto de um QR Code diz: um Pix ou uma nota fiscal; senao, `Falha` `qr.<motivo>`.
+  Future<QrLido> lerQr(String texto);
 
   // ---------------------------------------------------------------- backup
 
@@ -594,6 +610,22 @@ class NucleoDaPonte implements Nucleo {
   @override
   Future<ResumoDosAvisos> receberAvisos(List<AvisoDoAparelho> avisos) =>
       captura.receberAvisos(avisos: avisos);
+
+  @override
+  Future<QrsDaImagem> qrNaImagem(
+    Uint8List luminancia,
+    int largura,
+    int altura,
+    int passo,
+  ) => qr.qrNaImagem(
+    luminancia: luminancia,
+    largura: largura,
+    altura: altura,
+    passo: passo,
+  );
+
+  @override
+  Future<QrLido> lerQr(String texto) => qr.lerQr(texto: texto);
 
   @override
   Future<int> marca() => copia.marcaDoBanco();

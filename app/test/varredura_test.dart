@@ -91,6 +91,8 @@ const leiturasDoNucleo = {
   'temSenhaDoBackup',
   'senhaDoBackupAceita',
   'fontesDeCaptura',
+  'qrNaImagem',
+  'lerQr',
 };
 
 const escritasDaSessao = {

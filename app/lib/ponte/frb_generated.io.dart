@@ -11,6 +11,7 @@ import 'api.dart';
 import 'api/captura.dart';
 import 'api/copia.dart';
 import 'api/importacao.dart';
+import 'api/qr.dart';
 
 import 'dart:async';
 import 'dart:convert';
@@ -91,7 +92,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MoldeDaPlanilha dco_decode_box_autoadd_molde_da_planilha(dynamic raw);
 
   @protected
+  NotaLida dco_decode_box_autoadd_nota_lida(dynamic raw);
+
+  @protected
   Origem dco_decode_box_autoadd_origem(dynamic raw);
+
+  @protected
+  PixLido dco_decode_box_autoadd_pix_lido(dynamic raw);
 
   @protected
   PlanilhaLida dco_decode_box_autoadd_planilha_lida(dynamic raw);
@@ -298,6 +305,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   NaturezaDaCategoria dco_decode_natureza_da_categoria(dynamic raw);
 
   @protected
+  NotaLida dco_decode_nota_lida(dynamic raw);
+
+  @protected
   String? dco_decode_opt_String(dynamic raw);
 
   @protected
@@ -307,7 +317,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MoldeDaPlanilha? dco_decode_opt_box_autoadd_molde_da_planilha(dynamic raw);
 
   @protected
+  NotaLida? dco_decode_opt_box_autoadd_nota_lida(dynamic raw);
+
+  @protected
   Origem? dco_decode_opt_box_autoadd_origem(dynamic raw);
+
+  @protected
+  PixLido? dco_decode_opt_box_autoadd_pix_lido(dynamic raw);
 
   @protected
   PlanilhaLida? dco_decode_opt_box_autoadd_planilha_lida(dynamic raw);
@@ -342,6 +358,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ParNaCaixa dco_decode_par_na_caixa(dynamic raw);
 
   @protected
+  PixLido dco_decode_pix_lido(dynamic raw);
+
+  @protected
   PlanilhaLida dco_decode_planilha_lida(dynamic raw);
 
   @protected
@@ -352,6 +371,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Prevista dco_decode_prevista(dynamic raw);
+
+  @protected
+  QrLido dco_decode_qr_lido(dynamic raw);
+
+  @protected
+  QrsDaImagem dco_decode_qrs_da_imagem(dynamic raw);
 
   @protected
   Rascunho dco_decode_rascunho(dynamic raw);
@@ -506,7 +531,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  NotaLida sse_decode_box_autoadd_nota_lida(SseDeserializer deserializer);
+
+  @protected
   Origem sse_decode_box_autoadd_origem(SseDeserializer deserializer);
+
+  @protected
+  PixLido sse_decode_box_autoadd_pix_lido(SseDeserializer deserializer);
 
   @protected
   PlanilhaLida sse_decode_box_autoadd_planilha_lida(
@@ -747,6 +778,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  NotaLida sse_decode_nota_lida(SseDeserializer deserializer);
+
+  @protected
   String? sse_decode_opt_String(SseDeserializer deserializer);
 
   @protected
@@ -758,7 +792,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  NotaLida? sse_decode_opt_box_autoadd_nota_lida(SseDeserializer deserializer);
+
+  @protected
   Origem? sse_decode_opt_box_autoadd_origem(SseDeserializer deserializer);
+
+  @protected
+  PixLido? sse_decode_opt_box_autoadd_pix_lido(SseDeserializer deserializer);
 
   @protected
   PlanilhaLida? sse_decode_opt_box_autoadd_planilha_lida(
@@ -797,6 +837,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ParNaCaixa sse_decode_par_na_caixa(SseDeserializer deserializer);
 
   @protected
+  PixLido sse_decode_pix_lido(SseDeserializer deserializer);
+
+  @protected
   PlanilhaLida sse_decode_planilha_lida(SseDeserializer deserializer);
 
   @protected
@@ -807,6 +850,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Prevista sse_decode_prevista(SseDeserializer deserializer);
+
+  @protected
+  QrLido sse_decode_qr_lido(SseDeserializer deserializer);
+
+  @protected
+  QrsDaImagem sse_decode_qrs_da_imagem(SseDeserializer deserializer);
 
   @protected
   Rascunho sse_decode_rascunho(SseDeserializer deserializer);
@@ -992,7 +1041,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_nota_lida(
+    NotaLida self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_origem(Origem self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_pix_lido(PixLido self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_planilha_lida(
@@ -1307,6 +1365,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_nota_lida(NotaLida self, SseSerializer serializer);
+
+  @protected
   void sse_encode_opt_String(String? self, SseSerializer serializer);
 
   @protected
@@ -1322,8 +1383,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_nota_lida(
+    NotaLida? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_origem(
     Origem? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_pix_lido(
+    PixLido? self,
     SseSerializer serializer,
   );
 
@@ -1367,6 +1440,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_par_na_caixa(ParNaCaixa self, SseSerializer serializer);
 
   @protected
+  void sse_encode_pix_lido(PixLido self, SseSerializer serializer);
+
+  @protected
   void sse_encode_planilha_lida(PlanilhaLida self, SseSerializer serializer);
 
   @protected
@@ -1377,6 +1453,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_prevista(Prevista self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_qr_lido(QrLido self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_qrs_da_imagem(QrsDaImagem self, SseSerializer serializer);
 
   @protected
   void sse_encode_rascunho(Rascunho self, SseSerializer serializer);

@@ -432,6 +432,7 @@ dependencies = [
  "fin-core",
  "fin-importa",
  "flutter_rust_bridge",
+ "qrcode",
  "tempfile",
  "zeroize",
 ]

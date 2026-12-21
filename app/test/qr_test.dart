@@ -1,0 +1,237 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+/// O QR Code na tela de lancar (E6d): a imagem escolhida, o que o nucleo acha nela e a tela preenchida; nada e'
+/// salvo sozinho. Codigos FICTICIOS; o nucleo de mentira devolve o que o teste manda.
+library;
+
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:gaiafin/nucleo.dart';
+import 'package:gaiafin/qr.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'banca.dart';
+
+const _pix = PixLido(
+  recebedor: '  PADARIA   EXEMPLO ',
+  cidade: 'CIDADE',
+  valor: 4290,
+  dinamico: false,
+);
+
+NotaLida _nota({String mes = '2026-12', String? data, int? valor}) => NotaLida(
+  chave: '3' * 44,
+  uf: 'SP',
+  mes: mes,
+  emitente: '11222333000181',
+  consumidor: true,
+  contingencia: valor != null,
+  data: data,
+  valor: valor,
+);
+
+Future<Banca> _naTelaDeLancar(WidgetTester tester) async {
+  final banca = await montar(tester, comBanco: true);
+  await digitar(tester, pin);
+  await tocar(tester, find.byKey(const Key('lancar')));
+  return banca;
+}
+
+/// Escolhe uma imagem (bytes de mentira) e toca "Ler QR".
+Future<void> _lerImagem(WidgetTester tester, Banca banca) async {
+  banca.arquivos.proximaImagem = Uint8List.fromList([1, 2, 3]);
+  await tocar(tester, find.byKey(const Key('lerQr')));
+}
+
+String? _valorNaTela(WidgetTester tester) => textoDe(tester, 'valor');
+
+String _linha(WidgetTester tester) =>
+    tester.widget<TextField>(find.byKey(const Key('linha'))).controller!.text;
+
+void main() {
+  group('preenchidoDoQr', () {
+    test('Pix com valor: recebedor sem espaco dobrado, hoje, sem aviso', () {
+      final p = preenchidoDoQr(const QrLido(pix: _pix), '2026-12-14');
+      expect(p.descricao, 'PADARIA EXEMPLO');
+      expect(p.data, '2026-12-14');
+      expect(p.centavos, 4290);
+      expect(p.aviso, isNull);
+    });
+
+    test('Pix sem valor pede o valor', () {
+      final p = preenchidoDoQr(
+        const QrLido(
+          pix: PixLido(recebedor: 'X', cidade: 'Y', dinamico: true),
+        ),
+        '2026-12-14',
+      );
+      expect(p.centavos, isNull);
+      expect(p.aviso, contains('digite o valor'));
+    });
+
+    test('nota online: mes de hoje = hoje; outro mes = dia 1 dele', () {
+      var p = preenchidoDoQr(QrLido(nota: _nota()), '2026-12-14');
+      expect(p.descricao, 'Nota fiscal 11.222.333/0001-81');
+      expect((p.data, p.centavos), ('2026-12-14', null));
+      expect(p.aviso, contains('valor do cupom'));
+      p = preenchidoDoQr(QrLido(nota: _nota(mes: '2026-11')), '2026-12-14');
+      expect(p.data, '2026-11-01');
+    });
+
+    test('nota em contingencia traz dia e valor', () {
+      final p = preenchidoDoQr(
+        QrLido(nota: _nota(data: '2026-12-05', valor: 4730)),
+        '2026-12-14',
+      );
+      expect((p.data, p.centavos, p.aviso), ('2026-12-05', 4730, null));
+    });
+  });
+
+  test('luminancia de RGBA pre-multiplicado: preto, branco e transparente', () {
+    final rgba = Uint8List.fromList([
+      0, 0, 0, 255, // preto
+      255, 255, 255, 255, // branco
+      0, 0, 0, 0, // transparente = fundo branco
+      0, 0, 0, 128, // preto meio transparente = cinza
+    ]);
+    expect(luminanciaDeRgba(rgba), [0, 255, 255, 127]);
+  });
+
+  testWidgets('a foto de verdade vira luminancia, reduzida ao lado maximo', (
+    tester,
+  ) async {
+    await tester.runAsync(() async {
+      final gravador = ui.PictureRecorder();
+      final tela = ui.Canvas(gravador)
+        ..drawRect(
+          const ui.Rect.fromLTWH(0, 0, 40, 20),
+          ui.Paint()..color = const ui.Color(0xFFFFFFFF),
+        )
+        ..drawRect(
+          const ui.Rect.fromLTWH(0, 0, 20, 20),
+          ui.Paint()..color = const ui.Color(0xFF000000),
+        );
+      expect(tela, isNotNull);
+      final imagem = await gravador.endRecording().toImage(40, 20);
+      final png = (await imagem.toByteData(format: ui.ImageByteFormat.png))!;
+      imagem.dispose();
+      final bytes = png.buffer.asUint8List();
+      final inteira = await luminanciaDaFoto(bytes);
+      expect((inteira.largura, inteira.altura), (40, 20));
+      expect(inteira.bytes.length, 800);
+      expect((inteira.bytes[0], inteira.bytes[39]), (0, 255));
+      final menor = await luminanciaDaFoto(bytes, ladoMaximo: 10);
+      expect((menor.largura, menor.altura), (10, 5));
+      await expectLater(
+        luminanciaDaFoto(Uint8List.fromList([1, 2, 3])),
+        throwsA(isA<Exception>()),
+      );
+    });
+  });
+
+  testWidgets('Pix lido preenche a tela e salva so no toque', (tester) async {
+    final banca = await _naTelaDeLancar(tester);
+    banca.nucleo
+      ..proximosQrs = const QrsDaImagem(textos: ['pix-1'], ilegiveis: 0)
+      ..qrs['pix-1'] = const QrLido(pix: _pix);
+    final antes = await banca.nucleo.movimentos(
+      banca.sessao.espaco,
+      const FiltroDeMovimentos(limite: 50),
+    );
+    await _lerImagem(tester, banca);
+    // a imagem chegou inteira ao nucleo: 3 bytes, 1 linha, passo = largura
+    expect(banca.nucleo.imagensLidas, [(3, 1, 3, 3)]);
+    expect(_valorNaTela(tester), contains('42,90'));
+    expect(_linha(tester), 'PADARIA EXEMPLO');
+    final depois = await banca.nucleo.movimentos(
+      banca.sessao.espaco,
+      const FiltroDeMovimentos(limite: 50),
+    );
+    expect(depois.length, antes.length, reason: 'nada salvo sozinho');
+    await tocar(tester, find.byKey(const Key('salvar')));
+    final salvos = await banca.nucleo.movimentos(
+      banca.sessao.espaco,
+      const FiltroDeMovimentos(limite: 50),
+    );
+    final novo = salvos.firstWhere((m) => !antes.any((a) => a.id == m.id));
+    expect(
+      (novo.valor, novo.descricao, novo.data),
+      (-4290, 'PADARIA EXEMPLO', '2026-12-14'),
+    );
+  });
+
+  testWidgets('nota sem valor preenche a loja e pede o valor', (tester) async {
+    final banca = await _naTelaDeLancar(tester);
+    banca.nucleo
+      ..proximosQrs = const QrsDaImagem(textos: ['nota-1'], ilegiveis: 0)
+      ..qrs['nota-1'] = QrLido(nota: _nota());
+    await _lerImagem(tester, banca);
+    expect(_linha(tester), 'Nota fiscal 11.222.333/0001-81');
+    expect(find.textContaining('valor do cupom'), findsOneWidget);
+    await tocar(tester, find.byKey(const Key('salvar')));
+    expect(find.text('Digite o valor.'), findsOneWidget);
+  });
+
+  testWidgets('o primeiro QR recusado nao impede o seguinte de servir', (
+    tester,
+  ) async {
+    final banca = await _naTelaDeLancar(tester);
+    banca.nucleo
+      ..proximosQrs = const QrsDaImagem(
+        textos: ['propaganda', 'pix-1'],
+        ilegiveis: 0,
+      )
+      ..qrs['pix-1'] = const QrLido(pix: _pix);
+    await _lerImagem(tester, banca);
+    expect(_linha(tester), 'PADARIA EXEMPLO');
+  });
+
+  testWidgets('cada falha da imagem diz o motivo e nao mexe na tela', (
+    tester,
+  ) async {
+    final banca = await _naTelaDeLancar(tester);
+    // sem QR
+    await _lerImagem(tester, banca);
+    expect(find.text('Nenhum QR Code nessa imagem.'), findsOneWidget);
+    // QR achado mas ilegivel
+    banca.nucleo.proximosQrs = const QrsDaImagem(textos: [], ilegiveis: 1);
+    await _lerImagem(tester, banca);
+    expect(find.textContaining('foto mais nítida'), findsOneWidget);
+    // QR que nao e' Pix nem nota: o motivo do nucleo
+    banca.nucleo.proximosQrs = const QrsDaImagem(
+      textos: ['site'],
+      ilegiveis: 0,
+    );
+    await _lerImagem(tester, banca);
+    expect(
+      find.text('Esse QR Code não é de um Pix nem de uma nota fiscal.'),
+      findsOneWidget,
+    );
+    // bytes que nao sao imagem
+    banca.abrirFoto = (_) async => throw Exception('nao e imagem');
+    await _lerImagem(tester, banca);
+    expect(find.text('Não deu para abrir essa imagem.'), findsOneWidget);
+    // desistir do seletor: nada muda, nada vai ao nucleo
+    final lidas = banca.nucleo.imagensLidas.length;
+    await tocar(tester, find.byKey(const Key('lerQr')));
+    expect(banca.nucleo.imagensLidas.length, lidas);
+    expect(_linha(tester), '');
+    expect(_valorNaTela(tester), isNot(contains('42')));
+  });
+
+  testWidgets('alterar um lancamento nao oferece ler QR', (tester) async {
+    final banca = await _naTelaDeLancar(tester);
+    banca.nucleo
+      ..proximosQrs = const QrsDaImagem(textos: ['pix-1'], ilegiveis: 0)
+      ..qrs['pix-1'] = const QrLido(pix: _pix);
+    await _lerImagem(tester, banca);
+    await tocar(tester, find.byKey(const Key('salvar')));
+    await tocar(tester, find.text('PADARIA EXEMPLO').first);
+    expect(find.text('Alterar'), findsOneWidget);
+    expect(find.byKey(const Key('lerQr')), findsNothing);
+  });
+}

@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import '../formatos.dart';
 import '../nucleo.dart';
 import '../pecas.dart';
+import '../qr.dart';
 import '../sessao.dart';
 import '../tema.dart';
 import '../textos.dart';
@@ -263,6 +264,70 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
     });
   }
 
+  /// Le o QR Code (Pix ou nota fiscal) de uma imagem e preenche a tela; nada e' salvo sozinho.
+  Future<void> _lerQr() => umaVez(() async {
+    final foto = await _sessao.arquivos.imagem();
+    if (foto == null || !mounted) return;
+    final Luminancia imagem;
+    try {
+      imagem = await _sessao.abrirFoto(foto);
+    } on Exception {
+      // CALADO-OK: quem usa ve "Nao deu para abrir essa imagem." (bytes que nao sao imagem: o decodificador lanca
+      // Exception; um Error, defeito, sobe para o umaVez e vai ao registro)
+      if (mounted) setState(() => _aviso = 'Não deu para abrir essa imagem.');
+      return;
+    }
+    final achado = await _sessao.nucleo.qrNaImagem(
+      imagem.bytes,
+      imagem.largura,
+      imagem.altura,
+      imagem.largura,
+    );
+    if (achado.textos.isEmpty) {
+      if (mounted) {
+        setState(
+          () => _aviso = achado.ilegiveis > 0
+              ? 'O QR Code da imagem não deu para ler: tente uma foto mais nítida e mais perto.'
+              : 'Nenhum QR Code nessa imagem.',
+        );
+      }
+      return;
+    }
+    // o 1o QR que for Pix ou nota; a recusa do primeiro diz o motivo se nenhum servir
+    Falha? recusa;
+    QrLido? lido;
+    for (final texto in achado.textos) {
+      try {
+        lido = await _sessao.nucleo.lerQr(texto);
+        break;
+      } on Falha catch (f) {
+        recusa ??= f;
+      }
+    }
+    if (!mounted) return;
+    if (lido == null) {
+      setState(() => _aviso = textoDaFalha(recusa!));
+      return;
+    }
+    final preenchido = preenchidoDoQr(lido, _sessao.hoje);
+    _pausa?.cancel();
+    setState(() {
+      _tipo = .despesa;
+      final categoria = _sessao.categoria(_categoria);
+      if (categoria != null && categoria.dados.natureza != _natureza) {
+        _categoria = null;
+        _categoriaEscolhida = false;
+      }
+      _centavos = preenchido.centavos ?? 0;
+      _data = preenchido.data;
+      // a descricao vale como veio: o nome da loja com numero ("LOJA 24 HORAS") nao vira valor no interpretar
+      _linha.text = preenchido.descricao;
+      _lido = preenchido.descricao;
+      _descricao = preenchido.descricao;
+      _aviso = preenchido.aviso;
+    });
+  }, aoFalhar: (erro) => setState(() => _aviso = textoDaFalha(erro)));
+
   Future<void> _escolherData() async {
     final hoje = _sessao.dia;
     final escolhido = await escolherData(
@@ -435,6 +500,13 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
         ),
         title: Text(_alterando ? 'Alterar' : 'Lançar'),
         actions: [
+          if (!_alterando)
+            IconButton(
+              key: const Key('lerQr'),
+              tooltip: 'Ler QR Code de uma imagem',
+              icon: const Icon(Icons.qr_code_scanner),
+              onPressed: ocupado ? null : _lerQr,
+            ),
           if (_alterando)
             IconButton(
               key: const Key('excluir'),

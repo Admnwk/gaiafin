@@ -19,6 +19,7 @@ use zeroize::Zeroize;
 pub mod captura;
 pub mod copia;
 pub mod importacao;
+pub mod qr;
 
 /// O arquivo do banco de quem usa, dentro da pasta do aplicativo.
 const BANCO: &str = "gaiafin.db";
