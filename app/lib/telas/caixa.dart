@@ -906,7 +906,7 @@ class _EstadoDaCaixaNoInicio extends State<CaixaNoInicio> {
         subtitle: Text(
           _falhou
               ? 'Toque para abrir "A confirmar".'
-              : 'Do extrato importado. Confira antes de lançar.',
+              : 'Do extrato e dos avisos do banco. Confira antes de lançar.',
           style: TextStyle(color: tema.colorScheme.onPrimaryContainer),
         ),
         trailing: Icon(
