@@ -135,6 +135,9 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
   bool _categoriaEscolhida = false;
   String? _aviso;
 
+  /// O dia veio suposto do QR da nota: salvar pede que quem usa escolha o dia antes.
+  bool _diaSuposto = false;
+
   /// Em quantas parcelas a despesa vai: 1 e' a vista.
   int _parcelas = 1;
 
@@ -328,6 +331,7 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
       }
       _centavos = preenchido.centavos ?? 0;
       _data = preenchido.data;
+      _diaSuposto = preenchido.diaSuposto;
       // a descricao vale como veio: o nome da loja com numero ("LOJA 24 HORAS") nao vira valor no interpretar
       _linha.text = preenchido.descricao;
       _lido = preenchido.descricao;
@@ -344,7 +348,12 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
       primeiro: DateTime(hoje.year - 10),
       ultimo: DateTime(hoje.year + 2, 12, 31),
     );
-    if (escolhido != null) setState(() => _data = paraIso(escolhido));
+    if (escolhido != null) {
+      setState(() {
+        _data = paraIso(escolhido);
+        _diaSuposto = false;
+      });
+    }
   }
 
   Future<void> _salvar() => umaVez(() async {
@@ -354,6 +363,8 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
     final destino = _destino;
     final falta = _centavos == 0
         ? 'Digite o valor.'
+        : _diaSuposto
+        ? 'Escolha o dia da compra: a nota não traz o dia.'
         : conta == null
         ? 'Escolha a conta.'
         : _tipo == .transferencia && destino == null
@@ -651,13 +662,19 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
                         showCheckmark: false,
                         label: const Text('Hoje'),
                         selected: _data == _sessao.hoje,
-                        onSelected: (_) => setState(() => _data = _sessao.hoje),
+                        onSelected: (_) => setState(() {
+                          _data = _sessao.hoje;
+                          _diaSuposto = false;
+                        }),
                       ),
                       ChoiceChip(
                         showCheckmark: false,
                         label: const Text('Ontem'),
                         selected: _data == ontem,
-                        onSelected: (_) => setState(() => _data = ontem),
+                        onSelected: (_) => setState(() {
+                          _data = ontem;
+                          _diaSuposto = false;
+                        }),
                       ),
                       ChoiceChip(
                         key: const Key('outro_dia'),
@@ -672,6 +689,17 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
                         onSelected: (_) => _escolherData(),
                       ),
                     ]),
+                    if (_diaSuposto)
+                      Padding(
+                        padding: const .only(top: 4),
+                        child: Text(
+                          'A nota não traz o dia: toque no dia da compra.',
+                          key: const Key('dia_suposto'),
+                          style: TextStyle(
+                            color: Theme.of(context).colorScheme.error,
+                          ),
+                        ),
+                      ),
                     if (_tipo == .despesa && !_alterando) ...[
                       titulo(
                         _parcelas == 1 || _centavos == 0

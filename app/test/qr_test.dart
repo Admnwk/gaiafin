@@ -104,6 +104,7 @@ void main() {
         '2026-12-14',
       )!;
       expect((p.data, p.centavos, p.aviso), ('2026-12-05', 4730, null));
+      expect(p.diaSuposto, isFalse);
     });
   });
 
@@ -194,6 +195,51 @@ void main() {
     expect(find.textContaining('valor do cupom'), findsOneWidget);
     await tocar(tester, find.byKey(const Key('salvar')));
     expect(find.text('Digite o valor.'), findsOneWidget);
+    // o dia foi suposto: digitar o valor nao apaga o pedido, e salvar espera o dia (revisao bc0a9b0: o dia decide
+    // a fatura do cartao)
+    final antes = await banca.nucleo.movimentos(
+      banca.sessao.espaco,
+      const FiltroDeMovimentos(limite: 50),
+    );
+    await digitar(tester, '1290');
+    expect(find.byKey(const Key('dia_suposto')), findsOneWidget);
+    await tocar(tester, find.byKey(const Key('salvar')));
+    expect(
+      find.text('Escolha o dia da compra: a nota não traz o dia.'),
+      findsOneWidget,
+    );
+    var depois = await banca.nucleo.movimentos(
+      banca.sessao.espaco,
+      const FiltroDeMovimentos(limite: 50),
+    );
+    expect(depois.length, antes.length);
+    await tocar(tester, find.text('Ontem'));
+    expect(find.byKey(const Key('dia_suposto')), findsNothing);
+    await tocar(tester, find.byKey(const Key('salvar')));
+    depois = await banca.nucleo.movimentos(
+      banca.sessao.espaco,
+      const FiltroDeMovimentos(limite: 50),
+    );
+    final novo = depois.firstWhere((m) => !antes.any((a) => a.id == m.id));
+    expect((novo.valor, novo.data), (-1290, '2026-12-13'));
+  });
+
+  testWidgets('a nota com o dia (contingencia) salva direto', (tester) async {
+    final banca = await _naTelaDeLancar(tester);
+    banca.nucleo
+      ..proximosQrs = const QrsDaImagem(textos: ['nota-2'], ilegiveis: 0)
+      ..qrs['nota-2'] = QrLido(nota: _nota(data: '2026-12-05', valor: 4730));
+    await _lerImagem(tester, banca);
+    expect(find.byKey(const Key('dia_suposto')), findsNothing);
+    await tocar(tester, find.byKey(const Key('salvar')));
+    final salvos = await banca.nucleo.movimentos(
+      banca.sessao.espaco,
+      const FiltroDeMovimentos(limite: 50),
+    );
+    expect(
+      salvos.any((m) => m.valor == -4730 && m.data == '2026-12-05'),
+      isTrue,
+    );
   });
 
   testWidgets('o primeiro QR recusado nao impede o seguinte de servir', (

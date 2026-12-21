@@ -77,6 +77,7 @@ class Preenchido {
     required this.data,
     this.centavos,
     this.aviso,
+    this.diaSuposto = false,
   });
 
   /// A descricao do lancamento.
@@ -90,6 +91,10 @@ class Preenchido {
 
   /// O que quem usa precisa saber antes de salvar (por exemplo: digitar o valor).
   final String? aviso;
+
+  /// O QR nao traz o dia e [data] foi suposto: a tela so' salva depois de quem usa escolher o dia (o dia decide a
+  /// fatura do cartao).
+  final bool diaSuposto;
 }
 
 /// O lancamento que o QR lido sugere. [hoje] e' o dia do aparelho, `AAAA-MM-DD`. `null` se a leitura nao trouxer
@@ -120,6 +125,7 @@ Preenchido? preenchidoDoQr(QrLido lido, String hoje) {
     descricao: 'Nota fiscal ${cnpj(nota.emitente)}',
     data: data,
     centavos: valor,
+    diaSuposto: dia == null,
     aviso: falta.isEmpty
         ? null
         : 'A nota não traz ${valor == null && dia == null
