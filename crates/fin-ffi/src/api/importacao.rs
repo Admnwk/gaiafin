@@ -308,6 +308,8 @@ pub struct ResumoDaImportacao {
     pub repetidas: u32,
     /// As que o banco mandou com outra identidade (contadas como ja' vistas).
     pub instaveis: u32,
+    /// Os avisos do banco ainda pendentes que as linhas novas substituiram (o mesmo gasto, agora pelo extrato).
+    pub substituidas: u32,
     /// O que o leitor nao leu.
     pub nao_lidas: Vec<NaoLida>,
 }
@@ -323,6 +325,7 @@ impl From<fin_core::Importacao> for ResumoDaImportacao {
             novas: i.novas,
             repetidas: i.repetidas,
             instaveis: i.instaveis,
+            substituidas: i.substituidas,
             nao_lidas: i.nao_lidas.into_iter().map(NaoLida::from).collect(),
         }
     }
@@ -543,15 +546,26 @@ pub fn importar_arquivo(
 
 // ---------------------------------------------------------------- a caixa "A confirmar"
 
-/// Uma linha importada esperando quem usa confirmar, casar ou descartar.
+/// De onde veio o item da caixa.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OrigemDoItem {
+    /// Uma linha do extrato importado.
+    Extrato,
+    /// Um aviso do aplicativo do banco no celular.
+    Aviso,
+}
+
+/// Uma linha importada (ou um aviso do banco) esperando quem usa confirmar, casar ou descartar.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ItemDaCaixa {
     /// O identificador do item.
     pub id: String,
     /// A conta em que a linha entrou.
     pub conta: String,
-    /// A importacao que trouxe a linha.
-    pub importacao: String,
+    /// De onde veio.
+    pub origem: OrigemDoItem,
+    /// A importacao que trouxe a linha, se veio do extrato.
+    pub importacao: Option<String>,
     /// O dia, `AAAA-MM-DD`.
     pub data: String,
     /// O valor em centavos: negativo e' saida.
@@ -628,7 +642,12 @@ pub fn caixa(espaco: String) -> Result<Vec<ItemDaCaixa>, Falha> {
             saida.push(ItemDaCaixa {
                 id: item.id.to_string(),
                 conta: item.conta.to_string(),
-                importacao: item.importacao.to_string(),
+                origem: if item.captura.is_some() {
+                    OrigemDoItem::Aviso
+                } else {
+                    OrigemDoItem::Extrato
+                },
+                importacao: item.importacao.map(|i| i.to_string()),
                 data: item.data.to_string(),
                 valor: item.valor.centavos(),
                 descricao: item.descricao,

@@ -68,6 +68,7 @@ export 'ponte/api/importacao.dart'
         MoldeDaPlanilha,
         MotivoDaNaoLida,
         NaoLida,
+        OrigemDoItem,
         OrigemDoMolde,
         ParNaCaixa,
         PlanilhaLida,

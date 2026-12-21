@@ -119,9 +119,9 @@ fn as_novas_vao_para_a_caixa_e_o_mesmo_arquivo_de_novo_so_conta_repetidas() {
             ("2026-12-01".to_string(), -1250, "PADARIA SAO JOAO"),
         ]
     );
-    assert!(caixa
-        .iter()
-        .all(|i| i.conta == banco_x.id && i.importacao == primeira.id));
+    assert!(caixa.iter().all(|i| i.conta == banco_x.id
+        && i.importacao == Some(primeira.id)
+        && i.captura.is_none()));
     // nada foi lancado: a caixa nao e' lancamento nem operacao
     assert!(b
         .banco

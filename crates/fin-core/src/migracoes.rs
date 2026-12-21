@@ -12,7 +12,7 @@ use fin_tipos::Relogio;
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 
 /// A versao do desenho das tabelas que este programa conhece.
-pub const ESQUEMA: u32 = 7;
+pub const ESQUEMA: u32 = 8;
 
 type Passo = fn(&Transaction<'_>) -> Result<(), Erro>;
 
@@ -25,6 +25,7 @@ const PASSOS: [Passo; ESQUEMA as usize] = [
     plano_e_metas,
     importacao,
     transferencia_do_extrato,
+    captura,
 ];
 
 /// Leva o arquivo ate' o desenho de tabelas deste programa.
@@ -426,6 +427,75 @@ fn transferencia_do_extrato(tx: &Transaction<'_>) -> Result<(), Erro> {
             FROM caixa;
         DROP TABLE caixa;
         ALTER TABLE caixa_7 RENAME TO caixa;
+        CREATE UNIQUE INDEX caixa_chave ON caixa (conta_id, chave);
+        CREATE UNIQUE INDEX caixa_fitid ON caixa (conta_id, fitid) WHERE fitid IS NOT NULL;
+        CREATE INDEX caixa_situacao ON caixa (espaco_id, situacao, data);",
+    )?;
+    Ok(())
+}
+
+/// Versao 8: o aviso do aplicativo do banco no celular vira sugestao na caixa.
+///
+/// `fonte_de_captura` diz quais aplicativos quem usa ligou e em que conta cai o aviso de cada um; `captura` guarda a
+/// identidade de cada aviso que virou item (o mesmo aviso de novo e' reconhecido). A `importacao` nao muda de forma
+/// (ela e' a mae da `caixa`, com a chave estrangeira ligada): ganha so' a contagem dos avisos que o extrato
+/// substituiu. A `caixa` e' refeita: o item vem de uma importacao OU de uma captura, e ganha a situacao
+/// `substituida` (o aviso pendente que a linha do extrato tomou o lugar).
+fn captura(tx: &Transaction<'_>) -> Result<(), Erro> {
+    tx.execute_batch(
+        "CREATE TABLE fonte_de_captura (
+            pacote TEXT NOT NULL PRIMARY KEY,
+            espaco_id TEXT NOT NULL REFERENCES espaco (id),
+            conta_id TEXT NOT NULL REFERENCES conta (id),
+            rotulo TEXT NOT NULL,
+            ligada INTEGER NOT NULL CHECK (ligada IN (0, 1)),
+            alterado_em INTEGER NOT NULL
+        ) STRICT, WITHOUT ROWID;
+
+        CREATE TABLE captura (
+            id TEXT NOT NULL PRIMARY KEY,
+            espaco_id TEXT NOT NULL REFERENCES espaco (id),
+            conta_id TEXT NOT NULL REFERENCES conta (id),
+            pacote TEXT NOT NULL,
+            identidade TEXT NOT NULL UNIQUE,
+            quando INTEGER NOT NULL,
+            recebida_em INTEGER NOT NULL
+        ) STRICT, WITHOUT ROWID;
+
+        ALTER TABLE importacao ADD COLUMN substituidas INTEGER NOT NULL DEFAULT 0 CHECK (substituidas >= 0);
+
+        CREATE TABLE caixa_8 (
+            id TEXT NOT NULL PRIMARY KEY,
+            espaco_id TEXT NOT NULL REFERENCES espaco (id),
+            conta_id TEXT NOT NULL REFERENCES conta (id),
+            importacao_id TEXT REFERENCES importacao (id),
+            captura_id TEXT REFERENCES captura (id),
+            valor INTEGER NOT NULL CHECK (valor <> 0),
+            data TEXT NOT NULL CHECK (data IS date(data)),
+            descricao TEXT NOT NULL,
+            fitid TEXT,
+            chave TEXT NOT NULL,
+            candidatos TEXT NOT NULL,
+            situacao TEXT NOT NULL
+                CHECK (situacao IN ('pendente', 'confirmada', 'casada', 'descartada', 'substituida')),
+            lancamento_id TEXT REFERENCES lancamento (id),
+            transferencia_id TEXT REFERENCES transferencia (id),
+            criado_em INTEGER NOT NULL,
+            resolvido_em INTEGER,
+            CHECK ((importacao_id IS NULL) <> (captura_id IS NULL)),
+            CHECK (situacao <> 'substituida' OR captura_id IS NOT NULL),
+            CHECK ((situacao IN ('confirmada', 'casada'))
+                   = ((lancamento_id IS NOT NULL) + (transferencia_id IS NOT NULL) = 1)),
+            CHECK (lancamento_id IS NULL OR transferencia_id IS NULL),
+            CHECK ((situacao = 'pendente') = (resolvido_em IS NULL))
+        ) STRICT, WITHOUT ROWID;
+        INSERT INTO caixa_8 (id, espaco_id, conta_id, importacao_id, valor, data, descricao, fitid, chave,
+                             candidatos, situacao, lancamento_id, transferencia_id, criado_em, resolvido_em)
+            SELECT id, espaco_id, conta_id, importacao_id, valor, data, descricao, fitid, chave,
+                   candidatos, situacao, lancamento_id, transferencia_id, criado_em, resolvido_em
+            FROM caixa;
+        DROP TABLE caixa;
+        ALTER TABLE caixa_8 RENAME TO caixa;
         CREATE UNIQUE INDEX caixa_chave ON caixa (conta_id, chave);
         CREATE UNIQUE INDEX caixa_fitid ON caixa (conta_id, fitid) WHERE fitid IS NOT NULL;
         CREATE INDEX caixa_situacao ON caixa (espaco_id, situacao, data);",
