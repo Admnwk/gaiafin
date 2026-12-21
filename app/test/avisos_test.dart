@@ -484,4 +484,44 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'entrar nos dados de exemplo com a entrega no meio: o lote entra no banco de quem usa, nunca no de exemplo',
+    (tester) async {
+      final banca = await _aberta(tester);
+      final conta = await _conta(banca, 'Corrente');
+      await _ligarOBanco(banca, conta);
+      await tester.pumpAndSettle();
+      banca.avisos.chegou(avisoDeCompra());
+      final segurar = Completer<void>();
+      banca.avisos.segurarLer = segurar;
+      final entrega = banca.sessao.buscarAvisos();
+      await tester.pump();
+      final exemplo = banca.sessao.entrarNaDemonstracao();
+      for (var i = 0; i < 20; i++) {
+        await tester.pump();
+      }
+      // os dados de exemplo esperam a entrega que ja' tinha comecado
+      expect(banca.nucleo.exemplo, isFalse);
+      segurar.complete();
+      await entrega;
+      await exemplo;
+      await tester.pumpAndSettle();
+      expect(banca.nucleo.exemplo, isTrue);
+      expect(banca.nucleo.lotesRecebidos, 1);
+      expect(banca.avisos.fila, isEmpty);
+
+      // nos dados de exemplo a fila nao e' tocada
+      banca.avisos.chegou(avisoDeCompra(chave: '0|br.exemplo.banco|2'));
+      expect(await banca.sessao.buscarAvisos(), isNull);
+      expect(banca.avisos.fila, hasLength(1));
+
+      // de volta ao banco de quem usa: o primeiro aviso esta' la', o segundo entra agora
+      await banca.sessao.bloquear();
+      await tester.pumpAndSettle();
+      await digitar(tester, pin);
+      expect(await _caixa(banca), hasLength(2));
+      expect(banca.avisos.fila, isEmpty);
+    },
+  );
 }

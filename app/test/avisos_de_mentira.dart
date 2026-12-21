@@ -70,8 +70,16 @@ class AvisosDeMentira implements AvisosDoAparelho {
   @override
   Future<List<AplicativoVisto>> vistos() async => [...vistosNoAparelho];
 
+  /// Preenchido, o proximo [ler] espera ele completar antes de devolver a fila (a entrega parada no meio).
+  Completer<void>? segurarLer;
+
   @override
   Future<FilaDosAvisos> ler() async {
+    final segurar = segurarLer;
+    if (segurar != null) {
+      segurarLer = null;
+      await segurar.future;
+    }
     final falha = falhaAoLer;
     if (falha != null) {
       falhaAoLer = null;
