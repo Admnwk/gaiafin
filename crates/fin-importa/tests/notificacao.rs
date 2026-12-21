@@ -328,3 +328,36 @@ fn saldo_ou_limite_no_nome_da_loja_nao_e_rotulo() {
     );
     assert_eq!(le("Saldo", "Saldo disponível: R$ 1.000,00"), None);
 }
+
+/// A palavra so' conta comecando palavra: "deposit" no meio do nome da loja nao vira entrada (mutacao E6a 21/12).
+#[test]
+fn palavra_no_meio_de_outra_nao_conta() {
+    saida(
+        "Compra aprovada",
+        "Compra de R$ 10,00 em MEGADEPOSITO.",
+        1000,
+        "MEGADEPOSITO",
+    );
+}
+
+/// O aviso e' cortado em AVISO_MAXIMO bytes, sem partir a letra: o valor depois do corte nao e' lido, e a letra
+/// partida no corte fica de fora inteira (mutacao E6a 21/12).
+#[test]
+fn corte_do_aviso_grande() {
+    // o valor so' depois do corte: nada a ler
+    let longe = format!(
+        "{} Compra de R$ 5,00 em LOJA X.",
+        "z ".repeat(AVISO_MAXIMO / 2)
+    );
+    assert_eq!(le("Aviso", &longe), None);
+    // "pendent" + "ê" com o "ê" (2 bytes) partido no corte: a letra sai e "pendente" (situacao) nao se forma
+    let cabeca = "Compra de R$ 5,00 em LOJA X.\n";
+    let junto_ate = "Compra ".len() + cabeca.len() + "pendent".len();
+    let enchimento = AVISO_MAXIMO - 1 - junto_ate;
+    let texto = format!("{cabeca}{} pendentê", "y".repeat(enchimento - 1));
+    assert_eq!("Compra ".len() + texto.find('ê').unwrap(), AVISO_MAXIMO - 1);
+    assert_eq!(le("Compra", &texto).map(|l| l.0), Some(-500));
+    // o mesmo texto um pouco antes do corte: "pendente" inteiro tira o aviso
+    let curto = format!("{cabeca}{} pendentê", "y".repeat(enchimento - 11));
+    assert_eq!(le("Compra", &curto), None);
+}
