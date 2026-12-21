@@ -374,3 +374,14 @@ fn sentido_so_pela_palavra_forte_ou_por_nenhuma() {
     );
     assert_eq!(le("Aviso", "Valor de R$ 5,00 hoje."), None);
 }
+
+/// O rotulo de saldo separado do valor por pontuacao solta ("Saldo : R$") continua rotulo (mutacao E6a 21/12).
+#[test]
+fn rotulo_de_saldo_com_pontuacao_solta() {
+    saida(
+        "Compra aprovada",
+        "Saldo : R$ 500,00. Compra de R$ 10,00 em LOJA X.",
+        1000,
+        "LOJA X",
+    );
+}
