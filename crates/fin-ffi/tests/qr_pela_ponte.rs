@@ -171,7 +171,7 @@ fn recusas_viram_codigo() {
     assert_eq!(codigo(ruim), "qr.pix_conferencia");
     let k = chave('1');
     assert_eq!(
-        codigo(format!("https://golpe.exemplo/qrcode?p={k}|3|1")),
+        codigo(format!("https://golpe.exemplo.com.br/qrcode?p={k}|3|1")),
         "qr.nota_endereco"
     );
     assert_eq!(codigo(format!("{SP}{k}|3|2")), "qr.nota_estado");
