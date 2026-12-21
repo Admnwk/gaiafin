@@ -287,3 +287,38 @@ fn final_seguido_de_valor_nao_e_cartao() {
     let (_, _, cartao) = le("Compra", "Compra de R$ 10,00 no cartão final 12345").unwrap();
     assert_eq!(cartao, None);
 }
+
+// ------------------------------------------------------------------- 2a revisao de 20/12
+
+#[test]
+fn sinal_de_menos_vence_cashback_depois_do_valor() {
+    saida(
+        "Banco",
+        "-R$ 50,00 no cartão. Ganhe cashback",
+        5000,
+        "Banco",
+    );
+}
+
+#[test]
+fn saldo_ou_limite_no_nome_da_loja_nao_e_rotulo() {
+    saida(
+        "Compra aprovada",
+        "Compra em SALDO MODAS R$ 50,00",
+        5000,
+        "SALDO MODAS",
+    );
+    saida(
+        "Compra aprovada",
+        "Compra no limite do cartão R$ 50,00",
+        5000,
+        "Compra aprovada",
+    );
+    saida(
+        "Compra aprovada",
+        "Limite disponível R$ 5.000. Compra de R$ 30 em LOJA",
+        3000,
+        "LOJA",
+    );
+    assert_eq!(le("Saldo", "Saldo disponível: R$ 1.000,00"), None);
+}

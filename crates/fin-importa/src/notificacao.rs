@@ -79,8 +79,17 @@ const PROPAGANDA: &[&str] = &[
 /// O rotulo logo antes do `R$` diz que o valor nao e' o da operacao.
 const ROTULO_DE_SALDO: &[&str] = &["saldo", "limite", "disponivel"];
 
-/// Quantos caracteres antes do `R$` o rotulo e' procurado.
-const JANELA_DO_ROTULO: usize = 30;
+/// Palavras que podem ficar entre o rotulo e o `R$` ("Limite disponivel: R$", "Seu saldo e' R$").
+const LIGA_ROTULO: &[&str] = &[
+    "disponivel",
+    "atual",
+    "total",
+    "de",
+    "e",
+    "em",
+    "conta",
+    "-",
+];
 
 /// Entrada que vence qualquer palavra de saida quando vem ate' o valor ("Compra estornada: R$ 10"); depois do valor
 /// so' conta se nada disser saida ("Ganhe cashback" no rodape de uma compra nao a vira em entrada).
@@ -248,9 +257,8 @@ pub fn ler_notificacao(titulo: &str, texto: &str) -> Option<Captura> {
             (Some(s), Some(e)) => s < e,
             (Some(_), None) => true,
             (None, Some(_)) => false,
-            (None, None) if nome.is_some() => true,
+            (None, None) if nome.is_some() || negativo => true,
             (None, None) if forte.is_some() => false,
-            (None, None) if negativo => true,
             (None, None) => return None,
         }
     };
@@ -281,14 +289,7 @@ pub fn ler_notificacao(titulo: &str, texto: &str) -> Option<Captura> {
 fn primeiro_valor(dobrado: &str) -> Option<(Dinheiro, bool, usize)> {
     for (i, _) in dobrado.match_indices("r$") {
         let antes = dobrado[..i].trim_end();
-        let janela: String = {
-            let mut v: Vec<char> = antes.chars().rev().take(JANELA_DO_ROTULO).collect();
-            v.reverse();
-            v.into_iter().collect()
-        };
-        // So' a frase do proprio valor: o rotulo de um valor anterior nao conta.
-        let janela = janela.rsplit(['.', ';', '!', '?']).next().unwrap_or("");
-        if primeira_de(janela, ROTULO_DE_SALDO).is_some() {
+        if rotulo_de_saldo(antes) {
             continue;
         }
         let mut negativo = antes.ends_with('-');
@@ -315,6 +316,23 @@ fn primeiro_valor(dobrado: &str) -> Option<(Dinheiro, bool, usize)> {
         return Some((valor, negativo, fim));
     }
     None
+}
+
+/// O que vem logo antes do `R$` e' um rotulo de saldo ou limite: voltando palavra a palavra, pulando as de
+/// ligacao, a primeira outra palavra e' o rotulo ("Limite disponivel R$" sim; "SALDO MODAS R$", "limite do
+/// cartao R$" nao).
+fn rotulo_de_saldo(antes: &str) -> bool {
+    for palavra in antes.split_whitespace().rev() {
+        let palavra = palavra.trim_matches(|c: char| matches!(c, ':' | ',' | '.'));
+        if ROTULO_DE_SALDO.contains(&palavra) {
+            return true;
+        }
+        if palavra.is_empty() || LIGA_ROTULO.contains(&palavra) {
+            continue;
+        }
+        return false;
+    }
+    false
 }
 
 /// A descricao depois de "em", "para", "de" (a partir de `desde` no texto dobrado), cortada onde a frase segue,

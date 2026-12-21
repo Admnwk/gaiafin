@@ -110,3 +110,27 @@ fn qr_achado_mas_ilegivel_e_contado() {
     assert!(lida.textos.is_empty());
     assert_eq!(lida.ilegiveis, 1);
 }
+
+#[test]
+fn ruido_nao_vira_qr_ilegivel() {
+    // Ruido determinista (gerador congruente linear) e listras: nada de QR, nada de ilegivel.
+    let (w, h) = (320usize, 240usize);
+    let mut x: u32 = 12345;
+    let ruido: Vec<u8> = (0..w * h)
+        .map(|_| {
+            x = x.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            (x >> 16) as u8
+        })
+        .collect();
+    assert_eq!(
+        qr_na_imagem(&ruido, w, h, w).unwrap(),
+        QrNaImagem::default()
+    );
+    let listras: Vec<u8> = (0..w * h)
+        .map(|i| if (i % w) / 7 % 2 == 0 { 0 } else { 255 })
+        .collect();
+    assert_eq!(
+        qr_na_imagem(&listras, w, h, w).unwrap(),
+        QrNaImagem::default()
+    );
+}

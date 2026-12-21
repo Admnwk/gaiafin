@@ -66,11 +66,17 @@ pub fn qr_na_imagem(
     if !direta.textos.is_empty() {
         return Ok(direta);
     }
+    // A invertida so' traz texto: a contagem de ilegiveis e' a da imagem como veio (grade achada so' na imagem
+    // invertida de uma foto comum nao avisa "QR danificado").
     let invertida = ler(largura, altura, |x, y| 255 - pixel(x, y));
-    if invertida.textos.is_empty() && invertida.ilegiveis < direta.ilegiveis {
-        return Ok(direta);
-    }
-    Ok(invertida)
+    Ok(QrNaImagem {
+        ilegiveis: if invertida.textos.is_empty() {
+            direta.ilegiveis
+        } else {
+            0
+        },
+        textos: invertida.textos,
+    })
 }
 
 fn ler<F: FnMut(usize, usize) -> u8>(largura: usize, altura: usize, pixel: F) -> QrNaImagem {
