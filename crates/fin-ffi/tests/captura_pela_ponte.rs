@@ -165,3 +165,21 @@ fn dia_ilegivel_fica_de_fora_contado_e_o_resto_entra_e_pacote_estranho_e_recusad
         "registro.referencia"
     );
 }
+
+#[test]
+fn debug_do_aviso_do_aparelho_mostra_so_o_pacote_e_o_dia() {
+    let aviso = AvisoDoAparelho {
+        pacote: PACOTE.to_string(),
+        chave: "chave-secreta".to_string(),
+        quando_ms: 1_797_000_000_000,
+        data: "2026-12-10".to_string(),
+        titulo: "Titulo com nome".to_string(),
+        texto: "Pix recebido de FULANO DE TAL R$ 9,99".to_string(),
+    };
+    let visto = format!("{aviso:?}");
+    assert!(visto.contains(PACOTE), "{visto}");
+    assert!(visto.contains("2026-12-10"), "{visto}");
+    for escondido in ["FULANO", "9,99", "chave-secreta", "Titulo com nome"] {
+        assert!(!visto.contains(escondido), "{escondido} em {visto}");
+    }
+}

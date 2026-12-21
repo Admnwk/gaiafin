@@ -365,3 +365,81 @@ fn mesmo_texto_e_mesma_chave_em_outro_momento_e_outra_compra() {
     );
     assert_eq!(b.banco.itens_na_caixa(casa.id), Ok(2));
 }
+
+#[test]
+fn debug_do_aviso_mostra_so_o_pacote_e_o_dia() {
+    let mut a = aviso(
+        "chave-secreta",
+        "2026-12-10",
+        "Pix recebido de FULANO DE TAL R$ 9,99",
+    );
+    a.titulo = "Titulo com nome".to_string();
+    let visto = format!("{a:?}");
+    assert!(visto.contains(PACOTE), "{visto}");
+    assert!(visto.contains("2026"), "{visto}");
+    for escondido in ["FULANO", "9,99", "chave-secreta", "Titulo com nome"] {
+        assert!(!visto.contains(escondido), "{escondido} em {visto}");
+    }
+}
+
+#[test]
+fn ligar_na_conta_excluida_e_recusado() {
+    let mut b = bancada();
+    let casa = espaco(&mut b.banco, "Casa");
+    let corrente = conta(&mut b.banco, casa.id, "Corrente");
+    b.banco
+        .excluir::<fin_core::tipos::Conta>(corrente.id)
+        .expect("excluir");
+    assert_eq!(
+        b.banco.guardar_fonte(PACOTE, corrente.id, "Banco", true),
+        Err(Erro::Referencia)
+    );
+    assert!(b.banco.fontes_de_captura().expect("fontes").is_empty());
+}
+
+#[test]
+fn titulo_ou_texto_acima_do_maximo_nao_e_lido_e_no_maximo_e() {
+    let mut b = bancada();
+    let casa = espaco(&mut b.banco, "Casa");
+    let corrente = conta(&mut b.banco, casa.id, "Corrente");
+    b.banco
+        .guardar_fonte(PACOTE, corrente.id, "Banco", true)
+        .expect("ligar");
+    let maximo = fin_core::TEXTO_DO_AVISO_MAXIMO;
+    let compra = "Compra de R$ 1,00 em LOJA. ";
+    // a compra vem no comeco: o leitor so' olha os primeiros `fin_importa::notificacao::AVISO_MAXIMO` bytes
+    let texto_de = |tamanho: usize| format!("{compra}{}", "a".repeat(tamanho - compra.len()));
+    let mut titulo_no_maximo = aviso("k1", "2026-12-10", compra);
+    titulo_no_maximo.titulo = texto_de(maximo);
+    let mut titulo_grande = aviso("k2", "2026-12-10", compra);
+    titulo_grande.titulo = texto_de(maximo + 1);
+    let texto_no_maximo = aviso("k3", "2026-12-10", &texto_de(maximo));
+    let texto_grande = aviso("k4", "2026-12-10", &texto_de(maximo + 1));
+    // um de cada vez: o resumo diz qual entrou e qual nao foi lido
+    for (a, esperado) in [
+        (titulo_no_maximo, resumo(1, 0, 0, 0)),
+        (titulo_grande, resumo(0, 0, 0, 1)),
+        (texto_no_maximo, resumo(1, 0, 0, 0)),
+        (texto_grande, resumo(0, 0, 0, 1)),
+    ] {
+        let chave = a.chave.clone();
+        assert_eq!(b.banco.receber_avisos(&[a]), Ok(esperado), "{chave}");
+    }
+}
+
+#[test]
+fn aviso_sem_loja_nem_titulo_ganha_a_descricao_padrao() {
+    let mut b = bancada();
+    let casa = espaco(&mut b.banco, "Casa");
+    let corrente = conta(&mut b.banco, casa.id, "Corrente");
+    b.banco
+        .guardar_fonte(PACOTE, corrente.id, "Banco", true)
+        .expect("ligar");
+    let mut a = aviso("k1", "2026-12-10", "Compra aprovada R$ 1,00");
+    a.titulo = String::new();
+    assert_eq!(b.banco.receber_avisos(&[a]), Ok(resumo(1, 0, 0, 0)));
+    assert_eq!(
+        b.banco.caixa(casa.id).expect("caixa")[0].descricao,
+        "Aviso do banco"
+    );
+}
