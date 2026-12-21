@@ -146,6 +146,15 @@ fn hash_da_v2_e_dia_da_contingencia_na_forma() {
         );
     }
     let k = chave("65", '9');
+    // valor zero nao e' compra; um centavo e'
+    assert_eq!(
+        ler_qr(&format!("{SP}{k}|3|1|05|0.00|2|1|x")),
+        Err(QrRecusado::NotaValor)
+    );
+    let Ok(Qr::Nota(n)) = ler_qr(&format!("{SP}{k}|3|1|05|0.01|2|1|x")) else {
+        panic!()
+    };
+    assert_eq!(n.valor.map(|v| v.centavos()), Some(1));
     for dia in ["5", "005"] {
         assert_eq!(
             ler_qr(&format!("{SP}{k}|3|1|{dia}|47.30|2|1|x")),

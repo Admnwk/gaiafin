@@ -207,7 +207,13 @@ fn descricao_longa_demais_fica_o_titulo_e_debug_nao_mostra() {
         "Compra aprovada",
     );
     let c = ler_notificacao("Pix enviado", "Você enviou R$ 50,00 para Fulana de Tal.").unwrap();
-    assert!(!format!("{c:?}").contains("Fulana"));
+    let d = format!("{c:?}");
+    assert!(!d.contains("Fulana"), "{d}");
+    // o que nao identifica aparece (o Debug vazio esconderia o defeito no registro; mutacao E6a 21/12)
+    assert!(
+        d.contains("valor") && d.contains("5000") && d.contains("cartao_final"),
+        "{d}"
+    );
 }
 
 #[test]
