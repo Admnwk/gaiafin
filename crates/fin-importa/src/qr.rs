@@ -299,29 +299,20 @@ fn juntar_espacos(texto: &str) -> String {
 /// `http(s)://host[:porta]/caminho?consulta` -> (host em minusculas, consulta). Sem esquema, so' se o host for um
 /// da lista.
 fn endereco(texto: &str) -> Option<(String, &str)> {
-    let minusculo = texto
-        .get(..8)
-        .map(str::to_ascii_lowercase)
-        .unwrap_or_default();
-    let sem_esquema = if minusculo.starts_with("https://") {
-        &texto[8..]
-    } else if minusculo.starts_with("http://") {
-        &texto[7..]
-    } else {
-        texto
-    };
+    let sem_esquema = depois_do_prefixo(texto, "https://")
+        .or_else(|| depois_do_prefixo(texto, "http://"))
+        .unwrap_or(texto);
     // O navegador le `\` como `/` no endereco http(s): `golpe\@host-da-lista/` abre `golpe`.
     let fim_host = sem_esquema
         .find(['/', '\\', '?', '#'])
         .unwrap_or(sem_esquema.len());
     let autoridade = &sem_esquema[..fim_host];
-    let host = autoridade
-        .rsplit_once('@')
-        .map_or(autoridade, |(_, h)| h)
-        .split(':')
-        .next()
-        .unwrap_or("")
-        .to_ascii_lowercase();
+    let com_porta = autoridade.rsplit_once('@').map_or(autoridade, |(_, h)| h);
+    let host = match com_porta.split_once(':') {
+        Some((h, _)) => h,
+        None => com_porta,
+    }
+    .to_ascii_lowercase();
     if host.is_empty() {
         return None;
     }
@@ -329,10 +320,18 @@ fn endereco(texto: &str) -> Option<(String, &str)> {
         return None;
     }
     let depois = &sem_esquema[fim_host..];
-    let consulta = depois
-        .split_once('?')
-        .map_or("", |(_, q)| q.split('#').next().unwrap_or(""));
+    let sem_fragmento = depois.split_once('#').map_or(depois, |(antes, _)| antes);
+    // Endereco sem `?`: nenhum parametro (a nota cai em "fora do formato").
+    let consulta = sem_fragmento.split_once('?').map_or("", |(_, q)| q);
     Some((host, consulta))
+}
+
+/// O texto depois do prefixo, sem diferenca de caixa (`HTTPS://` e' `https://`).
+fn depois_do_prefixo<'a>(texto: &'a str, prefixo: &str) -> Option<&'a str> {
+    texto
+        .get(..prefixo.len())
+        .filter(|inicio| inicio.eq_ignore_ascii_case(prefixo))
+        .map(|_| &texto[prefixo.len()..])
 }
 
 /// O valor de um parametro da consulta, pelo nome sem caixa, com `%XX` decodificado (so' ASCII).
@@ -445,7 +444,9 @@ fn ler_nota(host: &str, consulta: &str) -> Result<Nota, QrRecusado> {
     // (chave, ambiente, dia, valor)
     let (chave, ambiente, dia, valor) = if let Some(p) = parametro(consulta, "p") {
         let partes: Vec<&str> = p.split('|').map(str::trim).collect();
-        let versao = partes.get(1).copied().unwrap_or("");
+        let Some(&versao) = partes.get(1) else {
+            return Err(QrRecusado::NotaFormato);
+        };
         let em_contingencia = match (versao, partes.len()) {
             ("2", 5) | ("3", 3) => false,
             ("2" | "3", 8) => true,
