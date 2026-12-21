@@ -310,8 +310,9 @@ fn endereco(texto: &str) -> Option<(String, &str)> {
     } else {
         texto
     };
+    // O navegador le `\` como `/` no endereco http(s): `golpe\@host-da-lista/` abre `golpe`.
     let fim_host = sem_esquema
-        .find(['/', '?', '#'])
+        .find(['/', '\\', '?', '#'])
         .unwrap_or(sem_esquema.len());
     let autoridade = &sem_esquema[..fim_host];
     let host = autoridade

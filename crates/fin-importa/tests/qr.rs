@@ -330,3 +330,10 @@ fn cnpj_alfanumerico_na_chave() {
 fn texto_grande_e_recusado_antes_de_ler() {
     assert_eq!(ler_qr(&"0".repeat(QR_MAXIMO + 1)), Err(QrRecusado::Grande));
 }
+
+#[test]
+fn barra_invertida_no_endereco_e_o_host_que_o_navegador_abre() {
+    let k = chave("65", '1');
+    let golpe = format!("https://www.w3.org\\@www.nfce.fazenda.sp.gov.br/qrcode?p={k}|3|1");
+    assert_eq!(ler_qr(&golpe), Err(QrRecusado::NotaEndereco));
+}

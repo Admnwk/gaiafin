@@ -4,7 +4,7 @@
 
 //! QR Code numa imagem de luminancia: o QR de teste e' montado aqui, com texto ficticio.
 
-use fin_importa::{qr_na_imagem, ImagemRecusada, IMAGEM_MAXIMA};
+use fin_importa::{qr_na_imagem, ImagemRecusada, QrNaImagem, IMAGEM_MAXIMA};
 use qrcode::{Color, QrCode};
 
 /// A imagem do QR: `escala` pixels por modulo, `borda` modulos de margem clara, `passo` bytes por linha.
@@ -42,18 +42,19 @@ fn imagem(
 
 const TEXTO: &str = "000201010211exemplo-ficticio";
 
+fn lido() -> QrNaImagem {
+    QrNaImagem {
+        textos: vec![TEXTO.to_string()],
+        ilegiveis: 0,
+    }
+}
+
 #[test]
 fn le_o_qr_e_respeita_o_passo() {
     let (px, lado, passo) = imagem(TEXTO, 6, 4, 0, false);
-    assert_eq!(
-        qr_na_imagem(&px, lado, lado, passo).unwrap(),
-        vec![TEXTO.to_string()]
-    );
+    assert_eq!(qr_na_imagem(&px, lado, lado, passo).unwrap(), lido());
     let (px, lado, passo) = imagem(TEXTO, 6, 4, 13, false);
-    assert_eq!(
-        qr_na_imagem(&px, lado, lado, passo).unwrap(),
-        vec![TEXTO.to_string()]
-    );
+    assert_eq!(qr_na_imagem(&px, lado, lado, passo).unwrap(), lido());
 }
 
 #[test]
@@ -61,25 +62,22 @@ fn imagem_pequena() {
     // 1 pixel por modulo: ~37 px de lado.
     let (px, lado, passo) = imagem(TEXTO, 1, 4, 0, false);
     assert!(lado < 60);
-    assert_eq!(
-        qr_na_imagem(&px, lado, lado, passo).unwrap(),
-        vec![TEXTO.to_string()]
-    );
+    assert_eq!(qr_na_imagem(&px, lado, lado, passo).unwrap(), lido());
 }
 
 #[test]
 fn qr_claro_em_fundo_escuro() {
     let (px, lado, passo) = imagem(TEXTO, 6, 4, 0, true);
-    assert_eq!(
-        qr_na_imagem(&px, lado, lado, passo).unwrap(),
-        vec![TEXTO.to_string()]
-    );
+    assert_eq!(qr_na_imagem(&px, lado, lado, passo).unwrap(), lido());
 }
 
 #[test]
 fn sem_qr_e_vazio() {
     let px = vec![200u8; 400 * 300];
-    assert!(qr_na_imagem(&px, 400, 300, 400).unwrap().is_empty());
+    assert_eq!(
+        qr_na_imagem(&px, 400, 300, 400).unwrap(),
+        QrNaImagem::default()
+    );
 }
 
 #[test]
@@ -96,4 +94,19 @@ fn medidas_erradas_e_grande() {
         qr_na_imagem(&px, IMAGEM_MAXIMA, 2, IMAGEM_MAXIMA),
         Err(ImagemRecusada::Grande)
     );
+}
+
+#[test]
+fn qr_achado_mas_ilegivel_e_contado() {
+    let (mut px, lado, passo) = imagem(TEXTO, 6, 4, 0, false);
+    // Apaga o miolo (os padroes de posicao, nos cantos, ficam): o QR e' achado e nao e' lido.
+    let (a, b) = (lado * 35 / 100, lado * 65 / 100);
+    for y in a..b {
+        for x in a..b {
+            px[y * passo + x] = 255;
+        }
+    }
+    let lida = qr_na_imagem(&px, lado, lado, passo).unwrap();
+    assert!(lida.textos.is_empty());
+    assert_eq!(lida.ilegiveis, 1);
 }

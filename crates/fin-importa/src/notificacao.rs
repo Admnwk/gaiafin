@@ -44,8 +44,8 @@ impl fmt::Debug for Captura {
     }
 }
 
-/// Nao e' dinheiro que entrou ou saiu.
-const NAO_E_MOVIMENTO: &[&str] = &[
+/// A situacao diz que o dinheiro nao entrou nem saiu (ainda): o aviso nao vira sugestao. Fora do nome da loja.
+const SITUACAO: &[&str] = &[
     "recusad",
     "negad",
     "nao aprovad",
@@ -63,6 +63,11 @@ const NAO_E_MOVIMENTO: &[&str] = &[
     "lembrete",
     "pendente",
     "aguardando",
+];
+
+/// Propaganda: so' tira o aviso quando nada nele diz que o dinheiro entrou ou saiu ("Veja as ofertas" no rodape de
+/// uma compra nao apaga a compra).
+const PROPAGANDA: &[&str] = &[
     "simul",
     "oferta",
     "promoc",
@@ -71,7 +76,14 @@ const NAO_E_MOVIMENTO: &[&str] = &[
     "novo limite",
 ];
 
-/// Entrada que vence qualquer palavra de saida ("compra estornada" e' entrada).
+/// O rotulo logo antes do `R$` diz que o valor nao e' o da operacao.
+const ROTULO_DE_SALDO: &[&str] = &["saldo", "limite", "disponivel"];
+
+/// Quantos caracteres antes do `R$` o rotulo e' procurado.
+const JANELA_DO_ROTULO: usize = 30;
+
+/// Entrada que vence qualquer palavra de saida quando vem ate' o valor ("Compra estornada: R$ 10"); depois do valor
+/// so' conta se nada disser saida ("Ganhe cashback" no rodape de uma compra nao a vira em entrada).
 const ENTRADA_FORTE: &[&str] = &["estorn", "reembols", "devolvid", "devolucao", "cashback"];
 
 const ENTRADA: &[&str] = &[
@@ -177,25 +189,22 @@ impl Dobrado {
         origem.push(original.len());
         Self { texto, origem }
     }
+}
 
-    /// A palavra aparece comecando palavra (antes dela, nada ou algo que nao e' letra nem digito)?
-    fn primeira(&self, palavra: &str) -> Option<usize> {
-        self.texto
-            .match_indices(palavra)
-            .map(|(i, _)| i)
-            .find(|&i| {
-                i == 0
-                    || palavra.starts_with(' ')
-                    || !self.texto[..i]
-                        .chars()
-                        .next_back()
-                        .is_some_and(char::is_alphanumeric)
-            })
-    }
+/// Onde a palavra aparece primeiro comecando palavra (antes dela, nada ou algo que nao e' letra nem digito).
+fn primeira(texto: &str, palavra: &str) -> Option<usize> {
+    texto.match_indices(palavra).map(|(i, _)| i).find(|&i| {
+        i == 0
+            || palavra.starts_with(' ')
+            || !texto[..i]
+                .chars()
+                .next_back()
+                .is_some_and(char::is_alphanumeric)
+    })
+}
 
-    fn primeira_de(&self, palavras: &[&str]) -> Option<usize> {
-        palavras.iter().filter_map(|p| self.primeira(p)).min()
-    }
+fn primeira_de(texto: &str, palavras: &[&str]) -> Option<usize> {
+    palavras.iter().filter_map(|p| primeira(texto, p)).min()
 }
 
 /// Le um aviso do banco.
@@ -210,20 +219,38 @@ pub fn ler_notificacao(titulo: &str, texto: &str) -> Option<Captura> {
         junto.truncate(corte);
     }
     let d = Dobrado::novo(&junto);
-    if d.primeira_de(NAO_E_MOVIMENTO).is_some() {
+    let (absoluto, negativo, fim_do_valor) = primeiro_valor(&d.texto)?;
+    let achada =
+        descricao_da_frase(&d, &junto, fim_do_valor).or_else(|| descricao_da_frase(&d, &junto, 0));
+    // A situacao e a propaganda se procuram fora do nome da loja ("OFERTAS LTDA", "PENDENTE BAR").
+    let mut fora_da_loja = d.texto.clone();
+    if let Some((_, a, b)) = &achada {
+        fora_da_loja.replace_range(*a..*b, &" ".repeat(b - a));
+    }
+    if primeira_de(&fora_da_loja, SITUACAO).is_some() {
         return None;
     }
-    let (absoluto, negativo, fim_do_valor) = primeiro_valor(&d.texto)?;
-    let entrada = d.primeira_de(ENTRADA);
-    let verbo = d.primeira_de(SAIDA_VERBO);
-    let e_saida = if d.primeira_de(ENTRADA_FORTE).is_some() {
+    let entrada = primeira_de(&d.texto, ENTRADA);
+    let verbo = primeira_de(&d.texto, SAIDA_VERBO);
+    let nome = primeira_de(&d.texto, SAIDA_NOME);
+    let forte = primeira_de(&d.texto, ENTRADA_FORTE);
+    if entrada.is_none()
+        && verbo.is_none()
+        && nome.is_none()
+        && primeira_de(&fora_da_loja, PROPAGANDA).is_some()
+    {
+        return None;
+    }
+    let e_saida = if forte.is_some_and(|f| f < fim_do_valor) {
         false
     } else {
         match (verbo, entrada) {
             (Some(s), Some(e)) => s < e,
             (Some(_), None) => true,
             (None, Some(_)) => false,
-            (None, None) if negativo || d.primeira_de(SAIDA_NOME).is_some() => true,
+            (None, None) if nome.is_some() => true,
+            (None, None) if forte.is_some() => false,
+            (None, None) if negativo => true,
             (None, None) => return None,
         }
     };
@@ -232,16 +259,17 @@ pub fn ler_notificacao(titulo: &str, texto: &str) -> Option<Captura> {
     } else {
         absoluto
     };
-    let descricao = descricao_da_frase(&d, &junto, fim_do_valor)
-        .or_else(|| descricao_da_frase(&d, &junto, 0))
-        .unwrap_or_else(|| {
+    let descricao = achada.map_or_else(
+        || {
             let (t, _) = descricao(titulo);
             if t.is_empty() {
                 "Aviso do banco".to_string()
             } else {
                 t
             }
-        });
+        },
+        |(texto, _, _)| texto,
+    );
     Some(Captura {
         valor,
         descricao,
@@ -253,6 +281,16 @@ pub fn ler_notificacao(titulo: &str, texto: &str) -> Option<Captura> {
 fn primeiro_valor(dobrado: &str) -> Option<(Dinheiro, bool, usize)> {
     for (i, _) in dobrado.match_indices("r$") {
         let antes = dobrado[..i].trim_end();
+        let janela: String = {
+            let mut v: Vec<char> = antes.chars().rev().take(JANELA_DO_ROTULO).collect();
+            v.reverse();
+            v.into_iter().collect()
+        };
+        // So' a frase do proprio valor: o rotulo de um valor anterior nao conta.
+        let janela = janela.rsplit(['.', ';', '!', '?']).next().unwrap_or("");
+        if primeira_de(janela, ROTULO_DE_SALDO).is_some() {
+            continue;
+        }
         let mut negativo = antes.ends_with('-');
         let mut resto = &dobrado[i + 2..];
         resto = resto.trim_start_matches([' ', '\u{a0}']);
@@ -279,8 +317,9 @@ fn primeiro_valor(dobrado: &str) -> Option<(Dinheiro, bool, usize)> {
     None
 }
 
-/// A descricao depois de "em", "para", "de" (a partir de `desde` no texto dobrado), cortada onde a frase segue.
-fn descricao_da_frase(d: &Dobrado, original: &str, desde: usize) -> Option<String> {
+/// A descricao depois de "em", "para", "de" (a partir de `desde` no texto dobrado), cortada onde a frase segue,
+/// com onde ela esta' no texto dobrado.
+fn descricao_da_frase(d: &Dobrado, original: &str, desde: usize) -> Option<(String, usize, usize)> {
     let trecho = &d.texto[desde..];
     let (pos, marca) = ANTES_DA_DESCRICAO
         .iter()
@@ -292,6 +331,12 @@ fn descricao_da_frase(d: &Dobrado, original: &str, desde: usize) -> Option<Strin
     let mut fim = depois.len();
     for parada in DEPOIS_DA_DESCRICAO {
         if let Some(p) = depois.find(parada).filter(|&p| p > 0) {
+            fim = fim.min(p);
+        }
+    }
+    // A situacao depois da loja ("em PADARIA recusada") nao e' parte do nome.
+    for palavra in SITUACAO {
+        if let Some(p) = depois.find(&format!(" {palavra}")).filter(|&p| p > 0) {
             fim = fim.min(p);
         }
     }
@@ -316,15 +361,23 @@ fn descricao_da_frase(d: &Dobrado, original: &str, desde: usize) -> Option<Strin
     let limpa = limpa
         .trim_matches(|c: char| c == '.' || c == '-' || c.is_whitespace())
         .to_string();
-    (!limpa.is_empty() && limpa.chars().count() <= DESCRICAO_DA_FRASE).then_some(limpa)
+    (!limpa.is_empty() && limpa.chars().count() <= DESCRICAO_DA_FRASE).then_some((
+        limpa,
+        inicio,
+        inicio + fim,
+    ))
 }
 
 /// "final 1234", "**** 1234", "*1234".
 fn cartao_final(dobrado: &str) -> Option<String> {
+    // Exatamente 4 digitos, e o numero acaba ali ("final 1500,00" e' valor, nao cartao).
     let quatro = |t: &str| {
         let t = t.trim_start_matches([' ', '*', '.', '-']);
         let n: String = t.chars().take_while(char::is_ascii_digit).collect();
-        (n.len() == 4).then_some(n)
+        let depois = &t[n.len()..];
+        let continua =
+            depois.starts_with(['.', ',']) && depois[1..].starts_with(|c: char| c.is_ascii_digit());
+        (n.len() == 4 && !continua).then_some(n)
     };
     if let Some(n) = dobrado
         .match_indices("final")

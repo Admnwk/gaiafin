@@ -24,7 +24,17 @@ pub enum ImagemRecusada {
     Grande,
 }
 
-/// Os textos dos QR Codes achados na imagem, cada um uma vez, na ordem em que foram achados. Vazio = nenhum QR lido.
+/// O que a imagem tem.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct QrNaImagem {
+    /// Os textos dos QR Codes lidos, cada um uma vez, na ordem em que foram achados.
+    pub textos: Vec<String>,
+    /// Quantos QR Codes foram achados e nao deram para ler (danificados, cortados, fora de foco): quem usa fica
+    /// sabendo que havia um QR, em vez de ouvir "nenhum QR".
+    pub ilegiveis: u32,
+}
+
+/// Os QR Codes achados na imagem.
 ///
 /// `passo` e' quantos bytes tem cada linha nos dados (o quadro da camera pode ter bytes de sobra no fim da linha):
 /// pelo menos a `largura`.
@@ -36,7 +46,7 @@ pub fn qr_na_imagem(
     largura: usize,
     altura: usize,
     passo: usize,
-) -> Result<Vec<String>, ImagemRecusada> {
+) -> Result<QrNaImagem, ImagemRecusada> {
     if largura == 0 || altura == 0 || passo < largura {
         return Err(ImagemRecusada::Tamanho);
     }
@@ -52,24 +62,30 @@ pub fn qr_na_imagem(
         return Err(ImagemRecusada::Tamanho);
     }
     let pixel = |x: usize, y: usize| luminancia[y * passo + x];
-    let mut textos = ler(largura, altura, pixel);
-    if textos.is_empty() {
-        textos = ler(largura, altura, |x, y| 255 - pixel(x, y));
+    let direta = ler(largura, altura, pixel);
+    if !direta.textos.is_empty() {
+        return Ok(direta);
     }
-    Ok(textos)
+    let invertida = ler(largura, altura, |x, y| 255 - pixel(x, y));
+    if invertida.textos.is_empty() && invertida.ilegiveis < direta.ilegiveis {
+        return Ok(direta);
+    }
+    Ok(invertida)
 }
 
-fn ler<F: FnMut(usize, usize) -> u8>(largura: usize, altura: usize, pixel: F) -> Vec<String> {
+fn ler<F: FnMut(usize, usize) -> u8>(largura: usize, altura: usize, pixel: F) -> QrNaImagem {
     let mut preparada = rqrr::PreparedImage::prepare_from_greyscale(largura, altura, pixel);
-    let mut textos: Vec<String> = Vec::new();
+    let mut lida = QrNaImagem::default();
     for grade in preparada.detect_grids() {
         let mut bytes = Vec::new();
         if grade.decode_to(&mut bytes).is_ok() {
             let texto = String::from_utf8_lossy(&bytes).into_owned();
-            if !textos.contains(&texto) {
-                textos.push(texto);
+            if !lida.textos.contains(&texto) {
+                lida.textos.push(texto);
             }
+        } else {
+            lida.ilegiveis = lida.ilegiveis.saturating_add(1);
         }
     }
-    textos
+    lida
 }

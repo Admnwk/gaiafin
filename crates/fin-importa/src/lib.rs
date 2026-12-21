@@ -28,7 +28,7 @@ mod texto;
 mod valor;
 
 pub use csv::ler_csv;
-pub use imagem::{qr_na_imagem, ImagemRecusada, IMAGEM_MAXIMA};
+pub use imagem::{qr_na_imagem, ImagemRecusada, QrNaImagem, IMAGEM_MAXIMA};
 pub use leitura::{
     Aviso, ContaDoArquivo, ErroDeLeitura, Leitura, Linha, Motivo, NaoLida, Saldo, TipoNoArquivo,
 };

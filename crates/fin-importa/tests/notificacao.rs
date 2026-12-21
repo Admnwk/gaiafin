@@ -225,3 +225,65 @@ fn aviso_enorme_e_acento_decomposto() {
         "CAFE\u{301} DA ESQUINA",
     );
 }
+
+// ------------------------------------------------------------------- achados da revisao de 20/12
+
+#[test]
+fn cashback_no_rodape_nao_vira_entrada() {
+    saida(
+        "Compra aprovada",
+        "Compra de R$ 50,00 aprovada em LOJA. Ganhe cashback de 5%",
+        5000,
+        "LOJA",
+    );
+}
+
+#[test]
+fn palavra_de_propaganda_no_nome_da_loja_ou_no_rodape_nao_apaga_a_compra() {
+    saida(
+        "Compra aprovada",
+        "Compra de R$ 80,00 aprovada em OFERTAS LTDA",
+        8000,
+        "OFERTAS LTDA",
+    );
+    saida(
+        "Compra aprovada",
+        "Compra de R$ 80,00 aprovada em LOJA. Veja as ofertas do mes",
+        8000,
+        "LOJA",
+    );
+    saida(
+        "Compra aprovada",
+        "Compra de R$ 15,00 em PENDENTE BAR",
+        1500,
+        "PENDENTE BAR",
+    );
+}
+
+#[test]
+fn saldo_e_limite_antes_do_valor_nao_sao_o_valor() {
+    saida(
+        "Compra aprovada",
+        "Limite disponível R$ 5.000,00. Compra de R$ 50,00 aprovada em LOJA",
+        5000,
+        "LOJA",
+    );
+    saida(
+        "Pix",
+        "Saldo R$ 1.000,00. Pix enviado R$ 50,00 para Fulana",
+        5000,
+        "Fulana",
+    );
+}
+
+#[test]
+fn final_seguido_de_valor_nao_e_cartao() {
+    let (_, _, cartao) = le(
+        "Compra",
+        "Compra de R$ 1.500,00 aprovada. Valor final 1500,00",
+    )
+    .unwrap();
+    assert_eq!(cartao, None);
+    let (_, _, cartao) = le("Compra", "Compra de R$ 10,00 no cartão final 12345").unwrap();
+    assert_eq!(cartao, None);
+}
