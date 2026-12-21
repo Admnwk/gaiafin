@@ -385,3 +385,18 @@ fn rotulo_de_saldo_com_pontuacao_solta() {
         "LOJA X",
     );
 }
+
+/// O fim do nome da loja (mutacao E6a 21/12): o ponto dentro do nome fica, o ponto seguido de espaco encerra; a
+/// situacao logo depois da loja tira o aviso; a palavra de parada colada no "em" nao encerra o nome.
+#[test]
+fn fim_do_nome_da_loja() {
+    saida(
+        "Compra aprovada",
+        "Compra de R$ 10,00 em CASA DO P.A. Obrigado",
+        1000,
+        "CASA DO P.A",
+    );
+    assert_eq!(le("Compra", "Compra de R$ 10,00 em PADARIA recusada"), None);
+    let lido = le("Compra", "Compra de R$ 10,00 em realizada.").expect("leu");
+    assert_eq!(lido.1, "realizada");
+}
