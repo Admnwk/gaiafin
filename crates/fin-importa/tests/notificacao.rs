@@ -361,3 +361,16 @@ fn corte_do_aviso_grande() {
     let curto = format!("{cabeca}{} pendentê", "y".repeat(enchimento - 11));
     assert_eq!(le("Compra", &curto), None);
 }
+
+/// Sem verbo nem nome de saida: a palavra forte depois do valor ainda diz entrada; sem palavra nenhuma, o aviso nao
+/// e' lido (mutacao E6a 21/12).
+#[test]
+fn sentido_so_pela_palavra_forte_ou_por_nenhuma() {
+    entrada(
+        "Cashback",
+        "Você ganhou R$ 5,00 de cashback.",
+        500,
+        "cashback",
+    );
+    assert_eq!(le("Aviso", "Valor de R$ 5,00 hoje."), None);
+}
