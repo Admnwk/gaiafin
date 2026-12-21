@@ -92,7 +92,7 @@ impl std::fmt::Debug for AvisoDoAparelho {
 }
 
 /// O que aconteceu com o lote.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResumoDosAvisos {
     /// Viraram itens da caixa.
     pub novos: u32,
@@ -102,20 +102,21 @@ pub struct ResumoDosAvisos {
     pub sem_fonte: u32,
     /// Sem dinheiro entrando ou saindo (propaganda, compra recusada).
     pub nao_lidos: u32,
-    /// Com o dia fora de `AAAA-MM-DD` (defeito de quem montou o aviso no aparelho): nao entraram, e a tela avisa.
-    pub com_dia_ilegivel: u32,
+    /// A chave de cada aviso com o dia fora de `AAAA-MM-DD` (defeito de quem montou o aviso no aparelho): nao
+    /// entraram; a tela avisa quantos e o registro do aplicativo guarda as chaves para investigar.
+    pub com_dia_ilegivel: Vec<String>,
 }
 
 /// Entrega um lote de avisos: os que o leitor entende, de aplicativo ligado, viram itens da caixa. O lote entra
 /// inteiro ou nada entra: o aparelho so' apaga a fila depois do `Ok`. O aviso com o dia ilegivel fica de fora e
-/// conta em [`ResumoDosAvisos::com_dia_ilegivel`] (um aviso estragado nao prende a fila inteira; o dia LOCAL nao sai
-/// do momento sem o fuso do aparelho).
+/// vai para [`ResumoDosAvisos::com_dia_ilegivel`], pela chave (um aviso estragado nao prende a fila inteira; o
+/// dia LOCAL nao sai do momento sem o fuso do aparelho).
 ///
 /// # Errors
 /// `sessao.fechada` sem sessao aberta; ou a [`Falha`] com o codigo do erro do nucleo.
 pub fn receber_avisos(avisos: Vec<AvisoDoAparelho>) -> Result<ResumoDosAvisos, Falha> {
     com_banco(|banco| {
-        let mut ilegiveis = 0u32;
+        let mut ilegiveis = Vec::new();
         let mut bons = Vec::with_capacity(avisos.len());
         for a in avisos {
             match data_de(&a.data) {
@@ -127,7 +128,7 @@ pub fn receber_avisos(avisos: Vec<AvisoDoAparelho>) -> Result<ResumoDosAvisos, F
                     titulo: a.titulo,
                     texto: a.texto,
                 }),
-                Err(_) => ilegiveis = ilegiveis.saturating_add(1),
+                Err(_) => ilegiveis.push(a.chave),
             }
         }
         let r = banco.receber_avisos(&bons)?;

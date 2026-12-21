@@ -3849,7 +3849,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       repetidos: dco_decode_u_32(arr[1]),
       semFonte: dco_decode_u_32(arr[2]),
       naoLidos: dco_decode_u_32(arr[3]),
-      comDiaIlegivel: dco_decode_u_32(arr[4]),
+      comDiaIlegivel: dco_decode_list_String(arr[4]),
     );
   }
 
@@ -5414,7 +5414,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_repetidos = sse_decode_u_32(deserializer);
     var var_semFonte = sse_decode_u_32(deserializer);
     var var_naoLidos = sse_decode_u_32(deserializer);
-    var var_comDiaIlegivel = sse_decode_u_32(deserializer);
+    var var_comDiaIlegivel = sse_decode_list_String(deserializer);
     return ResumoDosAvisos(
       novos: var_novos,
       repetidos: var_repetidos,
@@ -6750,7 +6750,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_u_32(self.repetidos, serializer);
     sse_encode_u_32(self.semFonte, serializer);
     sse_encode_u_32(self.naoLidos, serializer);
-    sse_encode_u_32(self.comDiaIlegivel, serializer);
+    sse_encode_list_String(self.comDiaIlegivel, serializer);
   }
 
   @protected

@@ -3971,7 +3971,7 @@ impl SseDecode for crate::api::captura::ResumoDosAvisos {
         let mut var_repetidos = <u32>::sse_decode(deserializer);
         let mut var_semFonte = <u32>::sse_decode(deserializer);
         let mut var_naoLidos = <u32>::sse_decode(deserializer);
-        let mut var_comDiaIlegivel = <u32>::sse_decode(deserializer);
+        let mut var_comDiaIlegivel = <Vec<String>>::sse_decode(deserializer);
         return crate::api::captura::ResumoDosAvisos {
             novos: var_novos,
             repetidos: var_repetidos,
@@ -6772,7 +6772,7 @@ impl SseEncode for crate::api::captura::ResumoDosAvisos {
         <u32>::sse_encode(self.repetidos, serializer);
         <u32>::sse_encode(self.sem_fonte, serializer);
         <u32>::sse_encode(self.nao_lidos, serializer);
-        <u32>::sse_encode(self.com_dia_ilegivel, serializer);
+        <Vec<String>>::sse_encode(self.com_dia_ilegivel, serializer);
     }
 }
 

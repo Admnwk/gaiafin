@@ -40,8 +40,8 @@ Future<FonteDeCaptura> guardarFonte({
 
 /// Entrega um lote de avisos: os que o leitor entende, de aplicativo ligado, viram itens da caixa. O lote entra
 /// inteiro ou nada entra: o aparelho so' apaga a fila depois do `Ok`. O aviso com o dia ilegivel fica de fora e
-/// conta em [`ResumoDosAvisos::com_dia_ilegivel`] (um aviso estragado nao prende a fila inteira; o dia LOCAL nao sai
-/// do momento sem o fuso do aparelho).
+/// vai para [`ResumoDosAvisos::com_dia_ilegivel`], pela chave (um aviso estragado nao prende a fila inteira; o
+/// dia LOCAL nao sai do momento sem o fuso do aparelho).
 ///
 /// # Errors
 /// `sessao.fechada` sem sessao aberta; ou a [`Falha`] com o codigo do erro do nucleo.
@@ -150,8 +150,9 @@ class ResumoDosAvisos {
   /// Sem dinheiro entrando ou saindo (propaganda, compra recusada).
   final int naoLidos;
 
-  /// Com o dia fora de `AAAA-MM-DD` (defeito de quem montou o aviso no aparelho): nao entraram, e a tela avisa.
-  final int comDiaIlegivel;
+  /// A chave de cada aviso com o dia fora de `AAAA-MM-DD` (defeito de quem montou o aviso no aparelho): nao
+  /// entraram; a tela avisa quantos e o registro do aplicativo guarda as chaves para investigar.
+  final List<String> comDiaIlegivel;
 
   const ResumoDosAvisos({
     required this.novos,

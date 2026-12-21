@@ -115,7 +115,7 @@ fn ligar_entregar_e_ver_na_caixa() {
             repetidos: 1,
             sem_fonte: 0,
             nao_lidos: 1,
-            com_dia_ilegivel: 0,
+            com_dia_ilegivel: vec![],
         }
     );
     let itens = caixa(espaco).expect("caixa");
@@ -142,7 +142,7 @@ fn dia_ilegivel_fica_de_fora_contado_e_o_resto_entra_e_pacote_estranho_e_recusad
             repetidos: 0,
             sem_fonte: 0,
             nao_lidos: 0,
-            com_dia_ilegivel: 1,
+            com_dia_ilegivel: vec!["k2".to_string()],
         })
     );
     assert_eq!(caixa(espaco).expect("caixa").len(), 2);
