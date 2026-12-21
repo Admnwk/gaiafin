@@ -6,6 +6,8 @@ import 'dart:typed_data';
 
 import 'ponte/api.dart' as ponte;
 import 'ponte/api.dart';
+import 'ponte/api/captura.dart' as captura;
+import 'ponte/api/captura.dart';
 import 'ponte/api/copia.dart' as copia;
 import 'ponte/api/copia.dart';
 import 'ponte/api/importacao.dart' as importacao;
@@ -55,6 +57,8 @@ export 'ponte/api.dart'
         TipoDeRegistro,
         TipoDeSegredo,
         Totais;
+export 'ponte/api/captura.dart'
+    show AvisoDoAparelho, FonteDeCaptura, ResumoDosAvisos;
 export 'ponte/api/copia.dart' show AberturaDoBackup, ResumoDoBackup;
 export 'ponte/api/importacao.dart'
     show
@@ -213,6 +217,22 @@ abstract class Nucleo {
   );
 
   Future<Autoteste> autoteste();
+
+  // ---------------------------------------------------------------- avisos do banco
+
+  /// Os aplicativos que ja' tiveram a conta escolhida, ligados ou nao.
+  Future<List<FonteDeCaptura>> fontesDeCaptura();
+
+  /// Liga (ou desliga) um aplicativo, na conta escolhida.
+  Future<FonteDeCaptura> guardarFonte(
+    String pacote,
+    String conta,
+    String rotulo, {
+    required bool ligada,
+  });
+
+  /// Entrega o lote da fila do aparelho: tudo entra numa transacao, ou nada.
+  Future<ResumoDosAvisos> receberAvisos(List<AvisoDoAparelho> avisos);
 
   // ---------------------------------------------------------------- backup
 
@@ -554,6 +574,26 @@ class NucleoDaPonte implements Nucleo {
 
   @override
   Future<Autoteste> autoteste() => ponte.autoteste(pasta: pastaTemporaria);
+
+  @override
+  Future<List<FonteDeCaptura>> fontesDeCaptura() => captura.fontesDeCaptura();
+
+  @override
+  Future<FonteDeCaptura> guardarFonte(
+    String pacote,
+    String conta,
+    String rotulo, {
+    required bool ligada,
+  }) => captura.guardarFonte(
+    pacote: pacote,
+    conta: conta,
+    rotulo: rotulo,
+    ligada: ligada,
+  );
+
+  @override
+  Future<ResumoDosAvisos> receberAvisos(List<AvisoDoAparelho> avisos) =>
+      captura.receberAvisos(avisos: avisos);
 
   @override
   Future<int> marca() => copia.marcaDoBanco();

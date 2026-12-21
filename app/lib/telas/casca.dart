@@ -10,6 +10,7 @@ import '../pecas.dart';
 import '../sessao.dart';
 import 'agenda.dart';
 import 'ajustes.dart';
+import 'avisos.dart';
 import 'contas.dart';
 import 'inicio.dart';
 import 'lancar.dart';
@@ -91,6 +92,8 @@ class _EstadoDaCasca extends State<Casca> {
               ),
             ),
           ),
+        // o que a entrega da fila de avisos do banco trouxe (ou deixou de fora), ate' quem usa dispensar
+        if (_sessao.entregaDosAvisos != null) FaixaDosAvisos(sessao: _sessao),
         if (!_sessao.demonstracao && !_sessao.preferencias.fraseConferida)
           Material(
             color: tema.colorScheme.errorContainer,

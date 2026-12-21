@@ -1,0 +1,181 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package io.github.admnwk.gaiafin
+
+import android.content.ActivityNotFoundException
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.SharedPreferences
+import android.content.pm.PackageManager
+import android.os.Build
+import android.provider.Settings
+import androidx.core.app.NotificationManagerCompat
+import io.flutter.plugin.common.MethodCall
+import io.flutter.plugin.common.MethodChannel
+import org.json.JSONException
+import org.json.JSONObject
+import java.io.IOException
+import java.security.GeneralSecurityException
+
+/**
+ * O que o aplicativo sabe dos avisos do banco sem abrir o banco: quais aplicativos estao ligados (o banco e' a
+ * fonte; a tela repete a lista aqui a cada mudanca e ao destrancar), quais ja' avisaram (so' o nome) e quantos avisos
+ * se perderam sem chegar a' fila. E o canal da tela: acesso, ajuste do sistema, ler e apagar a fila.
+ */
+class Avisos private constructor(private val contexto: Context) {
+    private val gaveta: SharedPreferences =
+        contexto.getSharedPreferences(GAVETA, Context.MODE_PRIVATE)
+
+    fun ligado(pacote: String): Boolean = gaveta.getStringSet(LIGADOS, emptySet())?.contains(pacote) == true
+
+    /** Guarda o nome do aplicativo que avisou, para a tela oferecer. So' o nome: o conteudo nao fica. */
+    fun anotarVisto(pacote: String) = synchronized(TRAVA) {
+        val vistos = vistos()
+        if (vistos.has(pacote)) return
+        // os mais antigos saem quando a lista enche: e' so' a oferta da tela
+        while (vistos.length() >= VISTOS_MAXIMO) vistos.remove(vistos.keys().next())
+        vistos.put(pacote, rotulo(pacote))
+        gaveta.edit().putString(VISTOS, vistos.toString()).apply()
+    }
+
+    fun contarPerdido() = synchronized(TRAVA) {
+        val atual = gaveta.getInt(PERDIDOS, 0)
+        if (atual < Int.MAX_VALUE) gaveta.edit().putInt(PERDIDOS, atual + 1).apply()
+    }
+
+    private fun vistos(): JSONObject = try {
+        JSONObject(gaveta.getString(VISTOS, null) ?: "{}")
+    } catch (e: JSONException) {
+        // CALADO-OK: a lista de oferta estragada recomeca vazia; os ligados (outra chave) nao sao afetados
+        JSONObject()
+    }
+
+    /** O nome do aplicativo como o aparelho mostra; sem acesso a ele (visibilidade de pacotes), o identificador. */
+    private fun rotulo(pacote: String): String = try {
+        val pm = contexto.packageManager
+        pm.getApplicationLabel(pm.getApplicationInfo(pacote, 0)).toString().ifBlank { pacote }
+    } catch (e: PackageManager.NameNotFoundException) {
+        pacote
+    }
+
+    fun atender(chamada: MethodCall, resposta: MethodChannel.Result) {
+        try {
+            when (chamada.method) {
+                "acesso" -> resposta.success(acesso())
+                "abrirAjuste" -> resposta.success(abrirAjuste())
+                "ligar" -> {
+                    val pacotes = chamada.argument<List<String>>("pacotes") ?: throw IOException()
+                    gaveta.edit().putStringSet(LIGADOS, pacotes.toSet()).apply()
+                    resposta.success(null)
+                }
+                "vistos" -> resposta.success(listaDosVistos())
+                "ler" -> resposta.success(ler())
+                "apagar" -> {
+                    apagar(chamada.argument<Map<String, Any?>>("recibo") ?: throw IOException())
+                    resposta.success(null)
+                }
+                else -> resposta.notImplemented()
+            }
+        } catch (e: GeneralSecurityException) {
+            resposta.error(FALHA, null, null)
+        } catch (e: IOException) {
+            resposta.error(FALHA, null, null)
+        } catch (e: ClassCastException) {
+            resposta.error(FALHA, null, null)
+        }
+    }
+
+    private fun acesso(): Boolean =
+        NotificationManagerCompat.getEnabledListenerPackages(contexto).contains(contexto.packageName)
+
+    /** Leva ao ajuste do sistema: o do proprio leitor (Android 11+), senao a lista dos leitores. */
+    private fun abrirAjuste(): Boolean {
+        val pedidos = buildList {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                add(
+                    Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).putExtra(
+                        Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
+                        ComponentName(contexto, Leitor::class.java).flattenToString(),
+                    ),
+                )
+            }
+            add(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        }
+        for (pedido in pedidos) {
+            try {
+                contexto.startActivity(pedido.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                return true
+            } catch (e: ActivityNotFoundException) {
+                // CALADO-OK: o aparelho sem essa tela tenta a seguinte; sem nenhuma, a tela explica o caminho
+                continue
+            }
+        }
+        return false
+    }
+
+    private fun listaDosVistos(): List<Map<String, String>> = synchronized(TRAVA) {
+        val vistos = vistos()
+        vistos.keys().asSequence().map { mapOf("pacote" to it, "rotulo" to vistos.optString(it, it)) }.toList()
+    }
+
+    /** A fila inteira e o recibo que o [apagar] usa: so' o que foi lido aqui sai depois. */
+    private fun ler(): Map<String, Any?> {
+        val estado = Fila.de(contexto).estado()
+        val fora = gaveta.getInt(PERDIDOS, 0)
+        return mapOf(
+            "avisos" to estado.avisos.map {
+                mapOf(
+                    "pacote" to it.pacote,
+                    "chave" to it.chave,
+                    "quandoMs" to it.quandoMs,
+                    "data" to it.data,
+                    "titulo" to it.titulo,
+                    "texto" to it.texto,
+                )
+            },
+            "perdidos" to saturar(estado.perdidos.toLong() + fora),
+            "recomecada" to estado.recomecada,
+            "recibo" to mapOf(
+                "ate" to (estado.avisos.lastOrNull()?.numero ?: 0L),
+                "perdidos" to estado.perdidos,
+                "fora" to fora,
+                "recomecada" to estado.recomecada,
+            ),
+        )
+    }
+
+    private fun apagar(recibo: Map<String, Any?>) {
+        val ate = (recibo["ate"] as? Number)?.toLong() ?: throw IOException()
+        val perdidos = (recibo["perdidos"] as? Number)?.toInt() ?: throw IOException()
+        val fora = (recibo["fora"] as? Number)?.toInt() ?: throw IOException()
+        val recomecada = recibo["recomecada"] as? Boolean ?: throw IOException()
+        Fila.de(contexto).apagarAte(ate, perdidos, recomecada)
+        synchronized(TRAVA) {
+            val atual = gaveta.getInt(PERDIDOS, 0)
+            gaveta.edit().putInt(PERDIDOS, (atual - fora).coerceAtLeast(0)).apply()
+        }
+    }
+
+    companion object {
+        const val CANAL = "gaiafin/avisos"
+        private val TRAVA = Any()
+        private const val GAVETA = "gaiafin.avisos"
+        private const val LIGADOS = "ligados"
+        private const val VISTOS = "vistos"
+        private const val PERDIDOS = "perdidos"
+        private const val VISTOS_MAXIMO = 100
+        private const val FALHA = "avisos.falha"
+
+        private fun saturar(n: Long): Int = n.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+
+        @Volatile
+        private var unico: Avisos? = null
+
+        fun de(contexto: Context): Avisos = unico ?: synchronized(TRAVA) {
+            unico ?: Avisos(contexto.applicationContext).also { unico = it }
+        }
+    }
+}

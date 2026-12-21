@@ -58,6 +58,8 @@ class MainActivity : FlutterFragmentActivity() {
             .setMethodCallHandler(::atender)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, Arquivos.CANAL)
             .setMethodCallHandler(arquivos::atender)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, Avisos.CANAL)
+            .setMethodCallHandler(Avisos.de(this)::atender)
     }
 
     private fun atender(chamada: MethodCall, resposta: MethodChannel.Result) {

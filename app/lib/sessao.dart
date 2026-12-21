@@ -7,6 +7,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import 'arquivo.dart';
+import 'avisos.dart';
 import 'backup.dart';
 import 'cofre.dart';
 import 'demonstracao.dart';
@@ -30,6 +31,24 @@ enum Fase {
   aberta,
 }
 
+/// O que aconteceu na ultima entrega da fila de avisos do aparelho ao banco, para a faixa da casca contar.
+class EntregaDosAvisos {
+  const EntregaDosAvisos({
+    required this.resumo,
+    required this.perdidos,
+    required this.recomecada,
+  });
+
+  /// O que o nucleo fez com o lote.
+  final ResumoDosAvisos resumo;
+
+  /// Avisos que o aparelho nao conseguiu guardar.
+  final int perdidos;
+
+  /// A fila do aparelho nao abriu e foi recomecada.
+  final bool recomecada;
+}
+
 /// O estado que as telas compartilham: a fase, o espaco em uso e as listas que quase toda tela mostra.
 class Sessao extends ChangeNotifier {
   Sessao({
@@ -38,12 +57,16 @@ class Sessao extends ChangeNotifier {
     required this.preferencias,
     this.arquivos = const SeletorDoSistema(),
     DestinoDoBackup? destino,
+    AvisosDoAparelho? avisos,
     DateTime Function()? agora,
   }) : agora = agora ?? DateTime.now,
-       destino = destino ?? _destinoDoSistema;
+       destino = destino ?? _destinoDoSistema,
+       avisos = avisos ?? _avisosDoSistema;
 
   /// O destino do backup de cada sistema, quando quem cria a sessao nao da' outro.
   static DestinoDoBackup get _destinoDoSistema => destinoDoSistema();
+
+  static AvisosDoAparelho get _avisosDoSistema => avisosDoSistema();
 
   final Nucleo nucleo;
   final CofreDoAparelho cofre;
@@ -54,6 +77,9 @@ class Sessao extends ChangeNotifier {
 
   /// Onde os backups sao gravados e de onde vem o backup a restaurar.
   final DestinoDoBackup destino;
+
+  /// A fila dos avisos do banco que o aparelho guardou com o aplicativo trancado.
+  final AvisosDoAparelho avisos;
 
   /// O relogio do aparelho: quem diz que dia e' hoje e' o aplicativo, nao o nucleo.
   final DateTime Function() agora;
@@ -84,6 +110,21 @@ class Sessao extends ChangeNotifier {
 
   /// O banco de quem usa tem pelo menos um lancamento (para o aviso de "sem backup").
   bool _temLancamento = false;
+
+  /// As entregas da fila de avisos, uma de cada vez: a do destrancar e a da volta a' tela nao leem a mesma fila.
+  Future<void> _filaDosAvisos = Future<void>.value();
+
+  EntregaDosAvisos? _entregaDosAvisos;
+
+  /// A ultima entrega que tinha algo a contar; some quando quem usa dispensa a faixa ou o banco fecha.
+  EntregaDosAvisos? get entregaDosAvisos => _entregaDosAvisos;
+
+  /// Quem usa leu a faixa da entrega.
+  void dispensarEntregaDosAvisos() {
+    if (_entregaDosAvisos == null) return;
+    _entregaDosAvisos = null;
+    notifyListeners();
+  }
 
   Fase get fase => _fase;
 
@@ -285,6 +326,7 @@ class Sessao extends ChangeNotifier {
     _metas = const [];
     _falhaNoPlano = null;
     _temLancamento = false;
+    _entregaDosAvisos = null;
     _dia = null;
     _demonstracao = false;
     _fase = Fase.carregando;
@@ -437,6 +479,71 @@ class Sessao extends ChangeNotifier {
     _demonstracao = demonstracao;
     _fase = Fase.aberta;
     await recarregar();
+    // os avisos que chegaram com o banco trancado entram agora, sem segurar a tela
+    if (!demonstracao) unawaited(entregarAvisos());
+  }
+
+  /// Entrega a' caixa os avisos que o aparelho guardou. Nao lanca: quem chama e' o destrancar e a volta a' tela,
+  /// que nao esperam. A falha fica relatada e a fila do aparelho fica como estava (tenta de novo na proxima).
+  Future<void> entregarAvisos() async {
+    try {
+      await buscarAvisos();
+    } on Object catch (erro, pilha) {
+      _relatar(erro, pilha, 'ao entregar os avisos do banco');
+    }
+  }
+
+  /// Entrega a' caixa os avisos que o aparelho guardou e devolve o que aconteceu (`null`: nada na fila, ou nao e'
+  /// o banco de quem usa). A fila do aparelho so' se apaga depois de o banco aceitar o lote inteiro.
+  Future<EntregaDosAvisos?> buscarAvisos() {
+    final feito = _filaDosAvisos.then((_) => _buscarAvisos());
+    _filaDosAvisos = feito.then<void>((_) {}, onError: (Object _) {});
+    return feito;
+  }
+
+  Future<EntregaDosAvisos?> _buscarAvisos() async {
+    if (!avisos.existe || _fase != Fase.aberta || _demonstracao) return null;
+    // o leitor do aparelho consulta esta lista sem abrir o banco: o banco e' a fonte, a lista se refaz aqui
+    final fontes = await nucleo.fontesDeCaptura();
+    await avisos.ligar([
+      for (final f in fontes)
+        if (f.ligada) f.pacote,
+    ]);
+    final fila = await avisos.ler();
+    if (!fila.temAlgo) return null;
+    final resumo = fila.avisos.isEmpty
+        ? const ResumoDosAvisos(
+            novos: 0,
+            repetidos: 0,
+            semFonte: 0,
+            naoLidos: 0,
+            comDiaIlegivel: [],
+          )
+        : await nucleo.receberAvisos(fila.avisos);
+    final recibo = fila.recibo;
+    if (recibo != null) await avisos.apagar(recibo);
+    if (resumo.comDiaIlegivel.isNotEmpty) {
+      // so' as chaves que o aparelho deu (aplicativo e numero do aviso), nunca o texto
+      _relatar(
+        StateError('avisos com o dia ilegivel: ${resumo.comDiaIlegivel}'),
+        StackTrace.current,
+        'ao entregar os avisos do banco',
+      );
+    }
+    final entrega = EntregaDosAvisos(
+      resumo: resumo,
+      perdidos: fila.perdidos,
+      recomecada: fila.recomecada,
+    );
+    // o banco fechou depois de aceitar o lote: a faixa nao aparece na tela trancada
+    if (_fase != Fase.aberta || _demonstracao) return entrega;
+    _entregaDosAvisos = entrega;
+    if (resumo.novos > 0) {
+      await depoisDeGravar();
+    } else {
+      notifyListeners();
+    }
+    return entrega;
   }
 
   /// Rele as listas depois de uma gravacao que JA' deu certo. Nao lanca: devolvida a' tela, a falha da releitura

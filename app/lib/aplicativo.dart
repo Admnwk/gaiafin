@@ -153,6 +153,8 @@ class _EstadoDoAplicativo extends State<Aplicativo>
         } else {
           // voltou de outro dia: as telas recontam "hoje"
           unawaited(_sessao.conferirODia());
+          // os avisos que chegaram enquanto o aplicativo estava fora da tela
+          if (_sessao.fase == .aberta) unawaited(_sessao.entregarAvisos());
         }
         _acertarOsRelogios();
       case .inactive || .detached:

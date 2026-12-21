@@ -9,6 +9,7 @@ import '../pecas.dart';
 import '../sessao.dart';
 import '../textos.dart';
 import '../uma_vez.dart';
+import 'avisos.dart';
 import 'backup.dart';
 import 'categorias.dart';
 import 'frase.dart';
@@ -108,6 +109,18 @@ class TelaAjustes extends StatelessWidget {
             ),
             onTap: () => _abrir(context, TelaRegras(sessao: sessao)),
           ),
+          // so' no Android, e so' nos dados de quem usa: a fila do aparelho e' dos avisos de verdade
+          if (!exemplo && sessao.avisos.existe)
+            ListTile(
+              key: const Key('abrir_avisos'),
+              contentPadding: const .symmetric(horizontal: 20),
+              leading: const Icon(Icons.notifications_outlined),
+              title: const Text('Ler notificações do banco'),
+              subtitle: const Text(
+                'Compras e Pix do aplicativo do banco viram sugestões na caixa.',
+              ),
+              onTap: () => _abrir(context, TelaDosAvisos(sessao: sessao)),
+            ),
           titulo('Privacidade'),
           SwitchListTile(
             key: const Key('ocultar_valores'),

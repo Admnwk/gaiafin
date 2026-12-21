@@ -30,6 +30,20 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <!-- Le os avisos dos aplicativos que quem usa ligou, quando o acesso e' dado nos ajustes do sistema. So' o
+             sistema se liga a ele (a permissao abaixo); a notificacao fixa (musica, download) nem chega. -->
+        <service
+            android:name=".Leitor"
+            android:label="gaiafin"
+            android:exported="false"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService"/>
+            </intent-filter>
+            <meta-data
+                android:name="android.service.notification.disabled_filter_types"
+                android:value="ongoing"/>
+        </service>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

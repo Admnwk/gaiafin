@@ -299,6 +299,22 @@ class NucleoHostil implements Nucleo {
   Future<Autoteste> autoteste() => _vez(() => _n.autoteste());
 
   @override
+  Future<List<FonteDeCaptura>> fontesDeCaptura() =>
+      _vez(() => _n.fontesDeCaptura());
+
+  @override
+  Future<FonteDeCaptura> guardarFonte(
+    String pacote,
+    String conta,
+    String rotulo, {
+    required bool ligada,
+  }) => _vez(() => _n.guardarFonte(pacote, conta, rotulo, ligada: ligada));
+
+  @override
+  Future<ResumoDosAvisos> receberAvisos(List<AvisoDoAparelho> avisos) =>
+      _vez(() => _n.receberAvisos(avisos));
+
+  @override
   Future<int> marca() => _vez(() => _n.marca());
 
   @override
