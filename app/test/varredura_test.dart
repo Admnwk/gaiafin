@@ -52,6 +52,8 @@ const escritasDoNucleo = {
   'restaurarNaPrimeiraVez',
   'restaurarPorCima',
   'definirSenhaDoBackup',
+  'guardarFonte',
+  'receberAvisos',
 };
 
 /// O que so' le (ou fecha, que pode repetir sem estrago).
@@ -88,6 +90,7 @@ const leiturasDoNucleo = {
   'resumoDoBackup',
   'temSenhaDoBackup',
   'senhaDoBackupAceita',
+  'fontesDeCaptura',
 };
 
 const escritasDaSessao = {
@@ -108,9 +111,12 @@ const escritasDaSessao = {
   'restaurarNaPrimeiraVez',
   'restaurarPorCima',
   'definirSenhaDoBackup',
+  'buscarAvisos',
+  'repetirLigados',
 };
 
-/// `bloquear` fecha e pode repetir; `recarregar` e `depoisDeGravar` so' leem; `conta`/`categoria` procuram na lista.
+/// `bloquear` fecha e pode repetir; `recarregar` e `depoisDeGravar` so' leem; `conta`/`categoria` procuram na lista;
+/// `entregarAvisos` (como o `backupAutomatico`) tem fila propria na sessao e nao lanca.
 const leiturasDaSessao = {
   'iniciar',
   'recarregar',
@@ -125,6 +131,8 @@ const leiturasDaSessao = {
   'escolherBackup',
   'resumoDoBackup',
   'temSenhaDoBackup',
+  'entregarAvisos',
+  'dispensarEntregaDosAvisos',
 };
 
 /// Os nomes dos metodos publicos declarados no corpo da classe [classe] de [fonte], qualquer que seja o retorno

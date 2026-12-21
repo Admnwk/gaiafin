@@ -87,3 +87,22 @@ Em **Ajustes > Backup dos dados**:
   havia.
 
 O backup sai cifrado. Quem pegar o arquivo sem a frase ou a senha do backup não lê nada.
+
+## 8. Avisos do banco (Android)
+
+Em **Ajustes > Ler notificações do banco**, o gaiafin pode ler as notificações dos aplicativos do banco que você
+escolher: cada compra ou Pix vira uma sugestão na caixa **A confirmar**. Nada é lançado sozinho, e nada sai do
+aparelho (o aplicativo continua sem a permissão de internet).
+
+1. Toque em **Abrir o ajuste** e ligue o gaiafin em **Acesso às notificações**. Se o Android não deixar ligar
+   (Android 13 ou mais novo, aplicativo instalado fora da loja): **Configurações > Apps > gaiafin**, menu de três
+   pontos, **Permitir configurações restritas**, e volte ao ajuste.
+2. Os aplicativos que mostrarem notificação depois disso aparecem na lista. Ligue o do seu banco e escolha em que
+   conta os avisos dele caem (o cartão de crédito também é uma conta).
+
+Com o gaiafin trancado, os avisos esperam numa fila cifrada no aparelho e entram na caixa quando você abre. Uma
+faixa conta o que entrou e o que ficou de fora (aviso repetido, propaganda sem valor, aplicativo desligado). Quando
+o extrato do mesmo gasto chegar depois, a linha dele toma o lugar do aviso que ainda está na caixa; se você já
+confirmou o aviso, a linha oferece **Já lançado?** com ele. Nada duplica.
+
+Recusar o acesso não muda nada no resto do aplicativo. No Windows esse ajuste não existe.

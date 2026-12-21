@@ -74,12 +74,16 @@ class _ItemNaCaixa {
     required this.importacao,
     required this.linha,
     required this.planejada,
+    this.origem = OrigemDoItem.extrato,
   });
 
   final String id;
   final String espaco;
   final String conta;
-  final String importacao;
+
+  /// A importacao que trouxe a linha; `null` no item do aviso do banco.
+  final String? importacao;
+  final OrigemDoItem origem;
   final LinhaDoExtrato linha;
   final Planejada planejada;
   String situacao = 'pendente';
@@ -98,6 +102,10 @@ class _Importados {
   final contasLembradas = <String, String>{};
   final moldes = <String, MoldeDaPlanilha>{};
   final regras = <Regra>[];
+
+  /// Os aplicativos lidos (pacote -> fonte) e a identidade de cada aviso que ja' entrou.
+  final fontes = <String, FonteDeCaptura>{};
+  final avisos = <String>{};
   final alteracaoDaRegra = <String, int>{};
   int relogio = 0;
 }
@@ -426,7 +434,7 @@ mixin _Importacao {
         ItemDaCaixa(
           id: i.id,
           conta: i.conta,
-          origem: OrigemDoItem.extrato,
+          origem: i.origem,
           importacao: i.importacao,
           data: i.linha.data,
           valor: i.linha.valor,
@@ -467,7 +475,10 @@ mixin _Importacao {
         fatura: ajuste.fatura ?? _cicloDe(item.conta)?.faturaDaCompra(data),
       ),
     );
-    _imp.identidades[movimento.id] = (fitid, chave);
+    // o item do aviso nao da' identidade de extrato: o extrato que chegar depois oferece "ja' lancado?"
+    if (item.origem == OrigemDoItem.extrato) {
+      _imp.identidades[movimento.id] = (fitid, chave);
+    }
     item.situacao = 'confirmada';
     return movimento;
   }

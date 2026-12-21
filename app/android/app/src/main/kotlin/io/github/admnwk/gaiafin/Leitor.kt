@@ -1,0 +1,82 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+package io.github.admnwk.gaiafin
+
+import android.app.Notification
+import android.service.notification.NotificationListenerService
+import android.service.notification.StatusBarNotification
+import android.util.Log
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/**
+ * Le os avisos do aplicativo do banco, quando quem usa deu o acesso nos ajustes do sistema.
+ *
+ * So' os aplicativos LIGADOS na tela "Ler notificacoes do banco" sao guardados, e so' o que o leitor do nucleo
+ * precisa (aplicativo, chave, momento, dia, titulo e texto). Dos outros, so' o nome do aplicativo fica, para a tela
+ * mostrar quem ja' avisou e quem usa escolher; o conteudo nunca sai daqui.
+ */
+class Leitor : NotificationListenerService() {
+    override fun onNotificationPosted(aviso: StatusBarNotification) {
+        val pacote = aviso.packageName ?: return
+        if (pacote == packageName) return
+        val notificacao = aviso.notification ?: return
+        // a notificacao que resume um grupo repete o que as do grupo ja' trazem; a fixa (musica, download) nao e'
+        // aviso de dinheiro
+        if (notificacao.flags and Notification.FLAG_GROUP_SUMMARY != 0 || aviso.isOngoing) return
+        val avisos = Avisos.de(this)
+        val fila = Fila.de(this)
+        // aqui, na thread da tela, so' se tira do aviso o que a fila guarda; disco e cifra vao para a fila de trabalho
+        val guardar: (() -> Unit)? = try {
+            if (!avisos.ligado(pacote)) {
+                null
+            } else {
+                val extras = notificacao.extras
+                val titulo = extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+                val texto = (
+                    extras?.getCharSequence(Notification.EXTRA_BIG_TEXT)
+                        ?: extras?.getCharSequence(Notification.EXTRA_TEXT)
+                    )?.toString().orEmpty()
+                val quando = aviso.postTime
+                // o dia LOCAL do momento do aviso: o nucleo nao sabe o fuso do aparelho
+                val data = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(Date(quando))
+                val chave = aviso.key
+                if (titulo.isBlank() && texto.isBlank()) null else ({
+                    fila.guardar(pacote, chave, quando, data, titulo, texto)
+                })
+            }
+        } catch (e: Exception) {
+            // o aviso de outro aplicativo que nao se deixa ler (extras estragados) nao derruba o aplicativo
+            perdido(avisos, e)
+            null
+        }
+        Fila.TRABALHO.execute {
+            try {
+                avisos.anotarVisto(pacote)
+                guardar?.invoke()
+            } catch (e: Exception) {
+                // cofre de chaves, disco cheio, falha interna do sistema: conta, nunca derruba o aplicativo
+                perdido(avisos, e)
+            }
+        }
+    }
+
+    /** O aviso nao foi guardado (cofre de chaves, disco cheio): conta como perdido, e a tela avisa quantos. */
+    private fun perdido(avisos: Avisos, falha: Exception) {
+        // so' o nome da falha vai ao registro, nunca o texto do aviso
+        Log.w(ETIQUETA, "aviso nao guardado: ${falha.javaClass.simpleName}")
+        try {
+            avisos.contarPerdido()
+        } catch (e: Exception) {
+            // CALADO-OK: nem a contagem grava (disco cheio); o registro do sistema e' o ultimo lugar que sabe
+            Log.w(ETIQUETA, "perdido nao contado: ${e.javaClass.simpleName}")
+        }
+    }
+
+    private companion object {
+        const val ETIQUETA = "gaiafin.leitor"
+    }
+}

@@ -17,6 +17,7 @@ import 'package:gaiafin/sessao.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'nucleo_de_mentira.dart';
+import 'avisos_de_mentira.dart';
 import 'nucleo_hostil.dart';
 
 export 'nucleo_de_mentira.dart';
@@ -151,9 +152,13 @@ class Banca {
       preferencias: preferencias,
       arquivos: arquivos,
       destino: destino,
+      avisos: avisos,
       agora: () => agora,
     );
   }
+
+  /// A fila de avisos do aparelho; desligada (como no Windows) ate' o teste ligar.
+  final avisos = AvisosDeMentira();
 
   late final destino = DestinoDeMentira(() => agora);
 

@@ -12,6 +12,7 @@ import 'package:gaiafin/preferencias.dart';
 import 'importar_de_mentira.dart';
 import 'plano_de_mentira.dart';
 
+part 'nucleo_de_mentira_captura.dart';
 part 'nucleo_de_mentira_importar.dart';
 
 /// A frase que o nucleo de mentira entrega: 24 palavras diferentes.
@@ -94,7 +95,7 @@ String _dobra(String texto) {
 
 /// Um nucleo que mora na memoria, para os testes de tela. Segue as regras do nucleo de verdade no que as telas
 /// enxergam: a guarda com atraso, as listas, a busca, as somas e o lancar numa linha.
-class NucleoDeMentira with _Importacao implements Nucleo {
+class NucleoDeMentira with _Importacao, _Captura implements Nucleo {
   String? segredo;
   TipoDeSegredo tipo = TipoDeSegredo.pin;
   String frase = fraseDeMentira;

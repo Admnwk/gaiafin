@@ -77,6 +77,8 @@ const Map<String, String> _erros = {
   'cofre.invalidado':
       'A biometria do aparelho mudou. Entre com o seu segredo e ligue de novo.',
   'cofre.falha': 'A biometria não funcionou.',
+  'avisos.falha': 'O aparelho não respondeu sobre os avisos do banco.',
+  'avisos.sem_conta': 'Cadastre antes uma conta para os avisos caírem nela.',
   'backup.nao_e_backup': 'Esse arquivo não é um backup do gaiafin.',
   'backup.ilegivel':
       'O backup está danificado ou incompleto. Escolha outro arquivo.',
