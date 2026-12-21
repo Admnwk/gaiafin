@@ -327,6 +327,7 @@ class _EstadoDosAvisos extends State<TelaDosAvisos>
                     onTap: () => _trocarConta(app),
                     trailing: Switch(
                       key: Key('ligar_${app.pacote}'),
+                      // CALADO-OK: aplicativo sem fonte gravada e' desligado; a linha diz "Não lido"
                       value: _fonte(app.pacote)?.ligada ?? false,
                       onChanged: (ligar) => _ligar(app, ligar),
                     ),
