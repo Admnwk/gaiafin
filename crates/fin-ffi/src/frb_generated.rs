@@ -42,7 +42,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.12.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1482744186;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 172722885;
 
 // Section: executor
 
@@ -1305,6 +1305,47 @@ fn wire__crate__api__lancamentos_da_fatura_impl(
         },
     )
 }
+fn wire__crate__api__qr__lembrar_nota_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "lembrar_nota",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_espaco = <String>::sse_decode(&mut deserializer);
+            let api_chave = <String>::sse_decode(&mut deserializer);
+            let api_cnpj = <String>::sse_decode(&mut deserializer);
+            let api_lancamento = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::api::Falha>((move || {
+                    let output_ok = crate::api::qr::lembrar_nota(
+                        api_espaco,
+                        api_chave,
+                        api_cnpj,
+                        api_lancamento,
+                    )?;
+                    Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__api__importacao__ler_arquivo_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -1468,6 +1509,74 @@ fn wire__crate__api__movimentos_impl(
             move |context| {
                 transform_result_sse::<_, crate::api::Falha>((move || {
                     let output_ok = crate::api::movimentos(api_espaco, api_filtro)?;
+                    Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__qr__nota_conhecida_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "nota_conhecida",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_espaco = <String>::sse_decode(&mut deserializer);
+            let api_chave = <String>::sse_decode(&mut deserializer);
+            let api_cnpj = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::api::Falha>((move || {
+                    let output_ok =
+                        crate::api::qr::nota_conhecida(api_espaco, api_chave, api_cnpj)?;
+                    Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__qr__nota_conhecida_default_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "nota_conhecida_default",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok = Result::<_, ()>::Ok(crate::api::qr::NotaConhecida::default())?;
                     Ok(output_ok)
                 })())
             }
@@ -3725,6 +3834,22 @@ impl SseDecode for crate::api::NaturezaDaCategoria {
     }
 }
 
+impl SseDecode for crate::api::qr::NotaConhecida {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_lancamento = <Option<String>>::sse_decode(deserializer);
+        let mut var_lancadaEm = <Option<String>>::sse_decode(deserializer);
+        let mut var_descricaoDaLoja = <Option<String>>::sse_decode(deserializer);
+        let mut var_categoriaDaLoja = <Option<String>>::sse_decode(deserializer);
+        return crate::api::qr::NotaConhecida {
+            lancamento: var_lancamento,
+            lancada_em: var_lancadaEm,
+            descricao_da_loja: var_descricaoDaLoja,
+            categoria_da_loja: var_categoriaDaLoja,
+        };
+    }
+}
+
 impl SseDecode for crate::api::qr::NotaLida {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -4441,52 +4566,55 @@ fn pde_ffi_dispatcher_primary_impl(
         35 => wire__crate__api__interpretar_impl(port, ptr, rust_vec_len, data_len),
         36 => wire__crate__api__importacao__itens_na_caixa_impl(port, ptr, rust_vec_len, data_len),
         37 => wire__crate__api__lancamentos_da_fatura_impl(port, ptr, rust_vec_len, data_len),
-        38 => wire__crate__api__importacao__ler_arquivo_impl(port, ptr, rust_vec_len, data_len),
-        39 => wire__crate__api__qr__ler_qr_impl(port, ptr, rust_vec_len, data_len),
-        40 => wire__crate__api__copia__marca_do_banco_impl(port, ptr, rust_vec_len, data_len),
-        41 => wire__crate__api__metas_impl(port, ptr, rust_vec_len, data_len),
-        42 => wire__crate__api__movimentos_impl(port, ptr, rust_vec_len, data_len),
-        43 => wire__crate__api__nova_frase_impl(port, ptr, rust_vec_len, data_len),
-        44 => wire__crate__api__parcelar_impl(port, ptr, rust_vec_len, data_len),
-        45 => wire__crate__api__importacao__parear_itens_impl(port, ptr, rust_vec_len, data_len),
-        46 => wire__crate__api__plano_impl(port, ptr, rust_vec_len, data_len),
-        47 => wire__crate__api__posicao_impl(port, ptr, rust_vec_len, data_len),
-        48 => wire__crate__api__previstas_impl(port, ptr, rust_vec_len, data_len),
-        49 => wire__crate__api__projecao_impl(port, ptr, rust_vec_len, data_len),
-        50 => wire__crate__api__pular_impl(port, ptr, rust_vec_len, data_len),
-        51 => wire__crate__api__qr__qr_na_imagem_impl(port, ptr, rust_vec_len, data_len),
-        52 => wire__crate__api__captura__receber_avisos_impl(port, ptr, rust_vec_len, data_len),
-        53 => wire__crate__api__recuperar_com_frase_impl(port, ptr, rust_vec_len, data_len),
-        54 => wire__crate__api__importacao__regras_impl(port, ptr, rust_vec_len, data_len),
-        55 => wire__crate__api__restaurar_impl(port, ptr, rust_vec_len, data_len),
-        56 => wire__crate__api__copia__restaurar_backup_na_primeira_vez_impl(
+        38 => wire__crate__api__qr__lembrar_nota_impl(port, ptr, rust_vec_len, data_len),
+        39 => wire__crate__api__importacao__ler_arquivo_impl(port, ptr, rust_vec_len, data_len),
+        40 => wire__crate__api__qr__ler_qr_impl(port, ptr, rust_vec_len, data_len),
+        41 => wire__crate__api__copia__marca_do_banco_impl(port, ptr, rust_vec_len, data_len),
+        42 => wire__crate__api__metas_impl(port, ptr, rust_vec_len, data_len),
+        43 => wire__crate__api__movimentos_impl(port, ptr, rust_vec_len, data_len),
+        44 => wire__crate__api__qr__nota_conhecida_impl(port, ptr, rust_vec_len, data_len),
+        45 => wire__crate__api__qr__nota_conhecida_default_impl(port, ptr, rust_vec_len, data_len),
+        46 => wire__crate__api__nova_frase_impl(port, ptr, rust_vec_len, data_len),
+        47 => wire__crate__api__parcelar_impl(port, ptr, rust_vec_len, data_len),
+        48 => wire__crate__api__importacao__parear_itens_impl(port, ptr, rust_vec_len, data_len),
+        49 => wire__crate__api__plano_impl(port, ptr, rust_vec_len, data_len),
+        50 => wire__crate__api__posicao_impl(port, ptr, rust_vec_len, data_len),
+        51 => wire__crate__api__previstas_impl(port, ptr, rust_vec_len, data_len),
+        52 => wire__crate__api__projecao_impl(port, ptr, rust_vec_len, data_len),
+        53 => wire__crate__api__pular_impl(port, ptr, rust_vec_len, data_len),
+        54 => wire__crate__api__qr__qr_na_imagem_impl(port, ptr, rust_vec_len, data_len),
+        55 => wire__crate__api__captura__receber_avisos_impl(port, ptr, rust_vec_len, data_len),
+        56 => wire__crate__api__recuperar_com_frase_impl(port, ptr, rust_vec_len, data_len),
+        57 => wire__crate__api__importacao__regras_impl(port, ptr, rust_vec_len, data_len),
+        58 => wire__crate__api__restaurar_impl(port, ptr, rust_vec_len, data_len),
+        59 => wire__crate__api__copia__restaurar_backup_na_primeira_vez_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        57 => wire__crate__api__copia__restaurar_backup_por_cima_impl(
+        60 => wire__crate__api__copia__restaurar_backup_por_cima_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        58 => wire__crate__api__restaurar_compra_impl(port, ptr, rust_vec_len, data_len),
-        59 => wire__crate__api__copia__resumo_do_backup_impl(port, ptr, rust_vec_len, data_len),
-        60 => wire__crate__api__salvar_categoria_impl(port, ptr, rust_vec_len, data_len),
-        61 => wire__crate__api__salvar_conta_impl(port, ptr, rust_vec_len, data_len),
-        62 => wire__crate__api__salvar_conta_fixa_impl(port, ptr, rust_vec_len, data_len),
-        63 => wire__crate__api__salvar_lancamento_impl(port, ptr, rust_vec_len, data_len),
-        64 => wire__crate__api__salvar_meta_impl(port, ptr, rust_vec_len, data_len),
-        65 => wire__crate__api__importacao__salvar_regra_impl(port, ptr, rust_vec_len, data_len),
-        66 => wire__crate__api__salvar_transferencia_impl(port, ptr, rust_vec_len, data_len),
-        69 => wire__crate__api__situacao_da_guarda_impl(port, ptr, rust_vec_len, data_len),
-        70 => wire__crate__api__sugestoes_de_fixas_impl(port, ptr, rust_vec_len, data_len),
-        71 => wire__crate__api__copia__tem_senha_do_backup_impl(port, ptr, rust_vec_len, data_len),
-        72 => wire__crate__api__tetos_impl(port, ptr, rust_vec_len, data_len),
-        73 => wire__crate__api__totais_impl(port, ptr, rust_vec_len, data_len),
-        74 => wire__crate__api__importacao__transferir_item_impl(port, ptr, rust_vec_len, data_len),
-        75 => wire__crate__api__trocar_segredo_impl(port, ptr, rust_vec_len, data_len),
+        61 => wire__crate__api__restaurar_compra_impl(port, ptr, rust_vec_len, data_len),
+        62 => wire__crate__api__copia__resumo_do_backup_impl(port, ptr, rust_vec_len, data_len),
+        63 => wire__crate__api__salvar_categoria_impl(port, ptr, rust_vec_len, data_len),
+        64 => wire__crate__api__salvar_conta_impl(port, ptr, rust_vec_len, data_len),
+        65 => wire__crate__api__salvar_conta_fixa_impl(port, ptr, rust_vec_len, data_len),
+        66 => wire__crate__api__salvar_lancamento_impl(port, ptr, rust_vec_len, data_len),
+        67 => wire__crate__api__salvar_meta_impl(port, ptr, rust_vec_len, data_len),
+        68 => wire__crate__api__importacao__salvar_regra_impl(port, ptr, rust_vec_len, data_len),
+        69 => wire__crate__api__salvar_transferencia_impl(port, ptr, rust_vec_len, data_len),
+        72 => wire__crate__api__situacao_da_guarda_impl(port, ptr, rust_vec_len, data_len),
+        73 => wire__crate__api__sugestoes_de_fixas_impl(port, ptr, rust_vec_len, data_len),
+        74 => wire__crate__api__copia__tem_senha_do_backup_impl(port, ptr, rust_vec_len, data_len),
+        75 => wire__crate__api__tetos_impl(port, ptr, rust_vec_len, data_len),
+        76 => wire__crate__api__totais_impl(port, ptr, rust_vec_len, data_len),
+        77 => wire__crate__api__importacao__transferir_item_impl(port, ptr, rust_vec_len, data_len),
+        78 => wire__crate__api__trocar_segredo_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -4501,8 +4629,8 @@ fn pde_ffi_dispatcher_sync_impl(
     match func_id {
         11 => wire__crate__api__completar_palavra_impl(ptr, rust_vec_len, data_len),
         24 => wire__crate__api__estado_da_sessao_impl(ptr, rust_vec_len, data_len),
-        67 => wire__crate__api__segredo_aceito_impl(ptr, rust_vec_len, data_len),
-        68 => wire__crate__api__copia__senha_do_backup_aceita_impl(ptr, rust_vec_len, data_len),
+        70 => wire__crate__api__segredo_aceito_impl(ptr, rust_vec_len, data_len),
+        71 => wire__crate__api__copia__senha_do_backup_aceita_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -5323,6 +5451,26 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::NaturezaDaCategoria>
     for crate::api::NaturezaDaCategoria
 {
     fn into_into_dart(self) -> crate::api::NaturezaDaCategoria {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::qr::NotaConhecida {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.lancamento.into_into_dart().into_dart(),
+            self.lancada_em.into_into_dart().into_dart(),
+            self.descricao_da_loja.into_into_dart().into_dart(),
+            self.categoria_da_loja.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::qr::NotaConhecida {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::qr::NotaConhecida>
+    for crate::api::qr::NotaConhecida
+{
+    fn into_into_dart(self) -> crate::api::qr::NotaConhecida {
         self
     }
 }
@@ -6750,6 +6898,16 @@ impl SseEncode for crate::api::NaturezaDaCategoria {
             },
             serializer,
         );
+    }
+}
+
+impl SseEncode for crate::api::qr::NotaConhecida {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Option<String>>::sse_encode(self.lancamento, serializer);
+        <Option<String>>::sse_encode(self.lancada_em, serializer);
+        <Option<String>>::sse_encode(self.descricao_da_loja, serializer);
+        <Option<String>>::sse_encode(self.categoria_da_loja, serializer);
     }
 }
 

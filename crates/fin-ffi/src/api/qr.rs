@@ -7,7 +7,7 @@
 //! Nao usa o banco: funciona com o aplicativo trancado ou aberto. Nada e' lancado aqui; o aplicativo leva o que foi
 //! lido para a tela de lancar, ja' preenchida, e quem usa confere e salva.
 
-use super::Falha;
+use super::{com_banco, id_de, Falha};
 use fin_importa::{ImagemRecusada, Modelo, Qr, QrRecusado};
 
 /// Os QR Codes achados numa imagem.
@@ -166,4 +166,55 @@ const fn codigo_da_recusa(e: QrRecusado) -> &'static str {
         QrRecusado::NotaTeste => "qr.nota_teste",
         QrRecusado::NotaValor => "qr.nota_valor",
     }
+}
+
+/// O que o aparelho ja' sabe de uma nota lida.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct NotaConhecida {
+    /// O lancamento ja' feito com esta mesma nota.
+    pub lancamento: Option<String>,
+    /// O dia dele, `AAAA-MM-DD`.
+    pub lancada_em: Option<String>,
+    /// A descricao do ultimo lancamento de uma nota desta loja.
+    pub descricao_da_loja: Option<String>,
+    /// A categoria dele.
+    pub categoria_da_loja: Option<String>,
+}
+
+/// O que se sabe da nota (pela chave) e da loja (pelo CNPJ do emitente) no espaco.
+///
+/// # Errors
+/// `sessao.fechada` sem sessao aberta; `texto.invalido` se a chave ou o CNPJ estiverem fora da forma.
+pub fn nota_conhecida(espaco: String, chave: String, cnpj: String) -> Result<NotaConhecida, Falha> {
+    com_banco(|banco| {
+        let n = banco.nota_conhecida(id_de(&espaco)?, &chave, &cnpj)?;
+        let (lancamento, lancada_em) = match n.lancamento {
+            Some(l) => (Some(l.id.to_string()), Some(l.data.to_string())),
+            None => (None, None),
+        };
+        let (descricao_da_loja, categoria_da_loja) = match n.loja {
+            Some(l) => (Some(l.descricao), l.categoria.map(|c| c.to_string())),
+            None => (None, None),
+        };
+        Ok(NotaConhecida {
+            lancamento,
+            lancada_em,
+            descricao_da_loja,
+            categoria_da_loja,
+        })
+    })
+}
+
+/// Lembra que a nota foi lancada no lancamento dado (a loja aprende a descricao e a categoria dele).
+///
+/// # Errors
+/// `sessao.fechada` sem sessao aberta; `texto.invalido` se a chave ou o CNPJ estiverem fora da forma;
+/// `registro.referencia` se o lancamento nao existir, estiver excluido ou for de outro espaco.
+pub fn lembrar_nota(
+    espaco: String,
+    chave: String,
+    cnpj: String,
+    lancamento: String,
+) -> Result<(), Falha> {
+    com_banco(|banco| banco.lembrar_nota(id_de(&espaco)?, &chave, &cnpj, id_de(&lancamento)?))
 }

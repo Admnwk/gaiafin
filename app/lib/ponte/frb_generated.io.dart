@@ -305,6 +305,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   NaturezaDaCategoria dco_decode_natureza_da_categoria(dynamic raw);
 
   @protected
+  NotaConhecida dco_decode_nota_conhecida(dynamic raw);
+
+  @protected
   NotaLida dco_decode_nota_lida(dynamic raw);
 
   @protected
@@ -776,6 +779,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   NaturezaDaCategoria sse_decode_natureza_da_categoria(
     SseDeserializer deserializer,
   );
+
+  @protected
+  NotaConhecida sse_decode_nota_conhecida(SseDeserializer deserializer);
 
   @protected
   NotaLida sse_decode_nota_lida(SseDeserializer deserializer);
@@ -1363,6 +1369,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     NaturezaDaCategoria self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_nota_conhecida(NotaConhecida self, SseSerializer serializer);
 
   @protected
   void sse_encode_nota_lida(NotaLida self, SseSerializer serializer);

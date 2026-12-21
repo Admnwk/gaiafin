@@ -54,6 +54,7 @@ const escritasDoNucleo = {
   'definirSenhaDoBackup',
   'guardarFonte',
   'receberAvisos',
+  'lembrarNota',
 };
 
 /// O que so' le (ou fecha, que pode repetir sem estrago).
@@ -93,6 +94,7 @@ const leiturasDoNucleo = {
   'fontesDeCaptura',
   'qrNaImagem',
   'lerQr',
+  'notaConhecida',
 };
 
 const escritasDaSessao = {

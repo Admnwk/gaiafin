@@ -13,7 +13,7 @@ import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `codigo_da_recusa`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// Os QR Codes de uma imagem em luminancia: um byte por pixel (0 = preto), linha a linha, `passo` bytes por linha
 /// (pelo menos a `largura`; o quadro da camera pode trazer bytes de sobra no fim da linha).
@@ -40,6 +40,79 @@ Future<QrsDaImagem> qrNaImagem({
 /// `qr.nota_formato`, `qr.nota_chave`, `qr.nota_estado`, `qr.nota_teste`, `qr.nota_valor`.
 Future<QrLido> lerQr({required String texto}) =>
     RustLib.instance.api.crateApiQrLerQr(texto: texto);
+
+/// O que se sabe da nota (pela chave) e da loja (pelo CNPJ do emitente) no espaco.
+///
+/// # Errors
+/// `sessao.fechada` sem sessao aberta; `texto.invalido` se a chave ou o CNPJ estiverem fora da forma.
+Future<NotaConhecida> notaConhecida({
+  required String espaco,
+  required String chave,
+  required String cnpj,
+}) => RustLib.instance.api.crateApiQrNotaConhecida(
+  espaco: espaco,
+  chave: chave,
+  cnpj: cnpj,
+);
+
+/// Lembra que a nota foi lancada no lancamento dado (a loja aprende a descricao e a categoria dele).
+///
+/// # Errors
+/// `sessao.fechada` sem sessao aberta; `texto.invalido` se a chave ou o CNPJ estiverem fora da forma;
+/// `registro.referencia` se o lancamento nao existir, estiver excluido ou for de outro espaco.
+Future<void> lembrarNota({
+  required String espaco,
+  required String chave,
+  required String cnpj,
+  required String lancamento,
+}) => RustLib.instance.api.crateApiQrLembrarNota(
+  espaco: espaco,
+  chave: chave,
+  cnpj: cnpj,
+  lancamento: lancamento,
+);
+
+/// O que o aparelho ja' sabe de uma nota lida.
+class NotaConhecida {
+  /// O lancamento ja' feito com esta mesma nota.
+  final String? lancamento;
+
+  /// O dia dele, `AAAA-MM-DD`.
+  final String? lancadaEm;
+
+  /// A descricao do ultimo lancamento de uma nota desta loja.
+  final String? descricaoDaLoja;
+
+  /// A categoria dele.
+  final String? categoriaDaLoja;
+
+  const NotaConhecida({
+    this.lancamento,
+    this.lancadaEm,
+    this.descricaoDaLoja,
+    this.categoriaDaLoja,
+  });
+
+  static Future<NotaConhecida> default_() =>
+      RustLib.instance.api.crateApiQrNotaConhecidaDefault();
+
+  @override
+  int get hashCode =>
+      lancamento.hashCode ^
+      lancadaEm.hashCode ^
+      descricaoDaLoja.hashCode ^
+      categoriaDaLoja.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is NotaConhecida &&
+          runtimeType == other.runtimeType &&
+          lancamento == other.lancamento &&
+          lancadaEm == other.lancadaEm &&
+          descricaoDaLoja == other.descricaoDaLoja &&
+          categoriaDaLoja == other.categoriaDaLoja;
+}
 
 /// Uma nota fiscal lida.
 class NotaLida {

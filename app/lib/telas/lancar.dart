@@ -139,6 +139,9 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
   /// O dia veio suposto do QR da nota: salvar pede que quem usa escolha o dia antes.
   bool _diaSuposto = false;
 
+  /// A nota lida pelo QR: salvo o lancamento, o aparelho lembra a nota (e a loja aprende).
+  NotaLida? _notaDoQr;
+
   /// Em quantas parcelas a despesa vai: 1 e' a vista.
   int _parcelas = 1;
 
@@ -275,7 +278,7 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
       if (saida == null || !mounted) return;
       final lido = saida.lido;
       if (lido != null) {
-        _aplicarQr(LeituraDoQr.lido(lido));
+        await _aplicarQr(LeituraDoQr.lido(lido));
         return;
       }
       // pediu para escolher uma imagem: segue
@@ -299,11 +302,12 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
     );
     final leitura = await lerOsQrs(_sessao.nucleo, achado);
     if (!mounted) return;
-    _aplicarQr(leitura);
+    await _aplicarQr(leitura);
   }, aoFalhar: (erro) => setState(() => _aviso = textoDaFalha(erro)));
 
-  /// Preenche a tela com o QR lido, ou mostra o motivo.
-  void _aplicarQr(LeituraDoQr leitura) {
+  /// Preenche a tela com o QR lido, ou mostra o motivo. A nota ja' conhecida avisa; a loja conhecida preenche a
+  /// descricao e a categoria.
+  Future<void> _aplicarQr(LeituraDoQr leitura) async {
     final lido = leitura.lido;
     if (lido == null) {
       setState(() => _aviso = leitura.aviso);
@@ -318,9 +322,37 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
       );
       return;
     }
+    final nota = lido.nota;
+    NotaConhecida? conhecida;
+    if (nota != null) {
+      try {
+        conhecida = await _sessao.nucleo.notaConhecida(
+          _sessao.espaco,
+          nota.chave,
+          nota.emitente,
+        );
+      } on Falha {
+        // CALADO-OK: quem usa ve a tela preenchida pelo QR, so' sem o nome aprendido da loja e sem o aviso de nota
+        // ja' lancada (o QR lido e' o que vale)
+      }
+    }
+    if (!mounted) return;
+    final descricao = conhecida?.descricaoDaLoja ?? preenchido.descricao;
+    final daLoja = _sessao.categoria(conhecida?.categoriaDaLoja);
+    final lancadaEm = conhecida?.lancadaEm;
+    final aviso = [
+      if (lancadaEm != null)
+        'Essa nota já foi lançada (${diaCurto(lancadaEm, _sessao.dia)}): salvar lança de novo.',
+      ?preenchido.aviso,
+    ].join(' ');
     _pausa?.cancel();
     setState(() {
+      _notaDoQr = nota;
       _tipo = .despesa;
+      if (daLoja != null && daLoja.dados.natureza == .despesa) {
+        _categoria = daLoja.id;
+        _categoriaEscolhida = true;
+      }
       final categoria = _sessao.categoria(_categoria);
       if (categoria != null && categoria.dados.natureza != _natureza) {
         _categoria = null;
@@ -330,10 +362,10 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
       _data = preenchido.data;
       _diaSuposto = preenchido.diaSuposto;
       // a descricao vale como veio: o nome da loja com numero ("LOJA 24 HORAS") nao vira valor no interpretar
-      _linha.text = preenchido.descricao;
-      _lido = preenchido.descricao;
-      _descricao = preenchido.descricao;
-      _aviso = preenchido.aviso;
+      _linha.text = descricao;
+      _lido = descricao;
+      _descricao = descricao;
+      _aviso = aviso.isEmpty ? null : aviso;
     });
   }
 
@@ -410,6 +442,20 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
           descricao: _descricao,
         ),
       );
+    }
+    final nota = _notaDoQr;
+    if (nota != null && !_alterando && _tipo != .transferencia) {
+      try {
+        await _sessao.nucleo.lembrarNota(
+          _sessao.espaco,
+          nota.chave,
+          nota.emitente,
+          salvo.id,
+        );
+      } on Falha {
+        // CALADO-OK: o lancamento ja' esta' salvo e quem usa o ve na lista; so' a mesma nota lida de novo nao sera'
+        // reconhecida (e a loja nao aprende). Repetir o salvar duplicaria o lancamento.
+      }
     }
     await _sessao.depoisDeGravar();
     sair((_alterando ? Feito.alterado : Feito.criado, salvo));

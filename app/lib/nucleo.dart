@@ -62,7 +62,8 @@ export 'ponte/api.dart'
 export 'ponte/api/captura.dart'
     show AvisoDoAparelho, FonteDeCaptura, ResumoDosAvisos;
 export 'ponte/api/copia.dart' show AberturaDoBackup, ResumoDoBackup;
-export 'ponte/api/qr.dart' show NotaLida, PixLido, QrLido, QrsDaImagem;
+export 'ponte/api/qr.dart'
+    show NotaConhecida, NotaLida, PixLido, QrLido, QrsDaImagem;
 export 'ponte/api/importacao.dart'
     show
         AjusteDoItem,
@@ -249,6 +250,17 @@ abstract class Nucleo {
 
   /// O que o texto de um QR Code diz: um Pix ou uma nota fiscal; senao, `Falha` `qr.<motivo>`.
   Future<QrLido> lerQr(String texto);
+
+  /// O que se sabe da nota (pela chave) e da loja (pelo CNPJ do emitente) no espaco.
+  Future<NotaConhecida> notaConhecida(String espaco, String chave, String cnpj);
+
+  /// Lembra que a nota foi lancada no lancamento (a loja aprende a descricao e a categoria dele).
+  Future<void> lembrarNota(
+    String espaco,
+    String chave,
+    String cnpj,
+    String lancamento,
+  );
 
   // ---------------------------------------------------------------- backup
 
@@ -626,6 +638,26 @@ class NucleoDaPonte implements Nucleo {
 
   @override
   Future<QrLido> lerQr(String texto) => qr.lerQr(texto: texto);
+
+  @override
+  Future<NotaConhecida> notaConhecida(
+    String espaco,
+    String chave,
+    String cnpj,
+  ) => qr.notaConhecida(espaco: espaco, chave: chave, cnpj: cnpj);
+
+  @override
+  Future<void> lembrarNota(
+    String espaco,
+    String chave,
+    String cnpj,
+    String lancamento,
+  ) => qr.lembrarNota(
+    espaco: espaco,
+    chave: chave,
+    cnpj: cnpj,
+    lancamento: lancamento,
+  );
 
   @override
   Future<int> marca() => copia.marcaDoBanco();

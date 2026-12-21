@@ -203,7 +203,7 @@ fn banco_da_versao_anterior_e_atualizado_sem_perder_nada() {
     }
     let chave = Chave::de_bytes([9u8; 32]);
     let mut banco = Banco::abrir(&caminho, &chave).expect("atualizar");
-    assert_eq!(ESQUEMA, 8);
+    assert_eq!(ESQUEMA, 9);
     assert_eq!(banco.esquema(), Ok(ESQUEMA));
     assert_eq!(banco.ler_meta("saudacao"), Ok(Some("bom dia".to_string())));
     let aparelho = banco.aparelho().expect("aparelho");
@@ -488,6 +488,9 @@ fn as_tabelas_tambem_recusam_valor_e_data_que_o_programa_recusa() {
 
 /// Leva um banco do desenho atual ao da versao 3: tira o que as versoes 5 e 4 puseram.
 /// Leva um banco da versao 8 de volta a' 7: sem os avisos do banco (os itens que vieram de aviso saem da caixa).
+/// Volta o arquivo da versao 9 para a 8 (a migracao refaz).
+const DESFAZ_A_VERSAO_9: &str = "DROP TABLE nota_lida; PRAGMA user_version = 8;";
+
 const DESFAZ_A_VERSAO_8: &str = "CREATE TABLE caixa_7 (
          id TEXT NOT NULL PRIMARY KEY,
          espaco_id TEXT NOT NULL REFERENCES espaco (id),
@@ -575,6 +578,8 @@ fn banco_da_versao_7_ganha_os_avisos_sem_perder_a_caixa() {
     };
     {
         let con = abrir_cru(&caminho, chave);
+        con.execute_batch(DESFAZ_A_VERSAO_9)
+            .expect("desfazer a versao 9");
         con.execute_batch(DESFAZ_A_VERSAO_8)
             .expect("voltar para a versao 7");
     }
@@ -744,6 +749,8 @@ fn banco_da_versao_6_ganha_a_transferencia_do_extrato_sem_perder_a_caixa() {
     };
     {
         let con = abrir_cru(&caminho, chave);
+        con.execute_batch(DESFAZ_A_VERSAO_9)
+            .expect("desfazer a versao 9");
         con.execute_batch(DESFAZ_A_VERSAO_8)
             .expect("desfazer a versao 8");
         con.execute_batch(DESFAZ_A_VERSAO_7)
@@ -814,6 +821,8 @@ fn banco_da_versao_5_ganha_a_importacao_sem_perder_o_que_tinha() {
     };
     {
         let con = abrir_cru(&caminho, chave);
+        con.execute_batch(DESFAZ_A_VERSAO_9)
+            .expect("desfazer a versao 9");
         con.execute_batch(DESFAZ_A_VERSAO_8)
             .expect("desfazer a versao 8");
         con.execute_batch(DESFAZ_A_VERSAO_7)
@@ -849,6 +858,8 @@ fn banco_da_versao_4_ganha_teto_e_meta_sem_perder_o_que_tinha() {
     };
     {
         let con = abrir_cru(&caminho, chave);
+        con.execute_batch(DESFAZ_A_VERSAO_9)
+            .expect("desfazer a versao 9");
         con.execute_batch(DESFAZ_A_VERSAO_8)
             .expect("desfazer a versao 8");
         con.execute_batch(DESFAZ_A_VERSAO_7)
@@ -908,6 +919,8 @@ fn banco_da_versao_3_ganha_cartao_e_fixas_sem_perder_o_que_tinha() {
     };
     {
         let con = abrir_cru(&caminho, chave);
+        con.execute_batch(DESFAZ_A_VERSAO_9)
+            .expect("desfazer a versao 9");
         con.execute_batch(DESFAZ_A_VERSAO_8)
             .expect("desfazer a versao 8");
         con.execute_batch(DESFAZ_A_VERSAO_7)
@@ -987,6 +1000,8 @@ fn banco_da_versao_2_ganha_cor_e_icone_sem_perder_o_que_tinha() {
     };
     {
         let con = abrir_cru(&caminho, chave);
+        con.execute_batch(DESFAZ_A_VERSAO_9)
+            .expect("desfazer a versao 9");
         con.execute_batch(DESFAZ_A_VERSAO_8)
             .expect("desfazer a versao 8");
         con.execute_batch(DESFAZ_A_VERSAO_7)

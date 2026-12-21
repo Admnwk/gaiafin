@@ -54,6 +54,7 @@ String _linha(WidgetTester tester) =>
 
 void main() {
   _leitorDeQuadros();
+  _notaELoja();
 
   group('preenchidoDoQr', () {
     test('Pix com valor: recebedor sem espaco dobrado, hoje, sem aviso', () {
@@ -379,5 +380,97 @@ void _leitorDeQuadros() {
       agora = agora.add(const Duration(seconds: 1));
       expect(await leitor.quadro(y, 4, 3, 4), isNull);
     });
+  });
+}
+
+void _notaELoja() {
+  testWidgets('a loja aprende com o lancamento e a mesma nota avisa', (
+    tester,
+  ) async {
+    final banca = await _naTelaDeLancar(tester);
+    final mercado = await banca.nucleo.salvarCategoria(
+      banca.sessao.espaco,
+      null,
+      const DadosDaCategoria(
+        nome: 'Mercado',
+        natureza: NaturezaDaCategoria.despesa,
+        arquivada: false,
+      ),
+    );
+    await banca.sessao.depoisDeGravar();
+    banca.nucleo
+      ..proximosQrs = const QrsDaImagem(textos: ['nota-1'], ilegiveis: 0)
+      ..qrs['nota-1'] = QrLido(nota: _nota(data: '2026-12-05', valor: 4730));
+    await _lerImagem(tester, banca);
+    // 1a vez: a descricao do CNPJ; salvo, a nota fica lembrada
+    expect(_linha(tester), 'Nota fiscal 11.222.333/0001-81');
+    await tocar(tester, find.byKey(const Key('salvar')));
+    final lembrada = banca.nucleo.notasLidas['3' * 44];
+    expect(lembrada, isNotNull);
+    // quem usa renomeia e poe a categoria: a loja aprende
+    final salvo = (await banca.nucleo.movimentos(
+      banca.sessao.espaco,
+      const FiltroDeMovimentos(limite: 50),
+    )).firstWhere((m) => m.id == lembrada!.$3);
+    await banca.nucleo.salvarLancamento(
+      banca.sessao.espaco,
+      salvo.id,
+      DadosDoLancamento(
+        conta: salvo.conta,
+        categoria: mercado.id,
+        valor: salvo.valor,
+        data: salvo.data,
+        descricao: 'Padaria do bairro',
+      ),
+    );
+    await banca.sessao.depoisDeGravar();
+    // a mesma nota de novo: avisa e preenche com a loja
+    await tocar(tester, find.byKey(const Key('lancar')));
+    banca.nucleo.proximosQrs = const QrsDaImagem(
+      textos: ['nota-1'],
+      ilegiveis: 0,
+    );
+    await _lerImagem(tester, banca);
+    expect(_linha(tester), 'Padaria do bairro');
+    expect(find.textContaining('já foi lançada'), findsOneWidget);
+    // a categoria da loja veio junto: o lancamento novo sai com ela
+    final ids = {
+      for (final m in await banca.nucleo.movimentos(
+        banca.sessao.espaco,
+        const FiltroDeMovimentos(limite: 50),
+      ))
+        m.id,
+    };
+    await tocar(tester, find.byKey(const Key('salvar')));
+    final novo = (await banca.nucleo.movimentos(
+      banca.sessao.espaco,
+      const FiltroDeMovimentos(limite: 50),
+    )).firstWhere((m) => !ids.contains(m.id));
+    expect((novo.descricao, novo.categoria), ('Padaria do bairro', mercado.id));
+    // a nota agora aponta para o lancamento novo
+    expect(banca.nucleo.notasLidas['3' * 44]!.$3, novo.id);
+  });
+
+  testWidgets('falha ao lembrar a nota nao impede o lancamento salvo', (
+    tester,
+  ) async {
+    final banca = await _naTelaDeLancar(tester);
+    banca.nucleo
+      ..proximosQrs = const QrsDaImagem(textos: ['nota-1'], ilegiveis: 0)
+      ..qrs['nota-1'] = QrLido(nota: _nota(data: '2026-12-05', valor: 4730))
+      ..falhaAoLembrarNota = 'banco.falha';
+    final antes = (await banca.nucleo.movimentos(
+      banca.sessao.espaco,
+      const FiltroDeMovimentos(limite: 50),
+    )).length;
+    await _lerImagem(tester, banca);
+    await tocar(tester, find.byKey(const Key('salvar')));
+    expect(find.byKey(const Key('salvar')), findsNothing, reason: 'saiu');
+    final depois = (await banca.nucleo.movimentos(
+      banca.sessao.espaco,
+      const FiltroDeMovimentos(limite: 50),
+    )).length;
+    expect(depois, antes + 1);
+    expect(banca.nucleo.notasLidas, isEmpty);
   });
 }
