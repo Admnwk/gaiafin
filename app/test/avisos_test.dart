@@ -195,7 +195,16 @@ void main() {
       banca.avisos.chegou(avisoDeCompra());
       banca.nucleo.falhaAoReceberAvisos = 'banco.falha';
 
-      await _trancarEAbrir(tester, banca);
+      final relatados = <FlutterErrorDetails>[];
+      final antes = FlutterError.onError;
+      FlutterError.onError = relatados.add;
+      try {
+        await _trancarEAbrir(tester, banca);
+      } finally {
+        FlutterError.onError = antes;
+      }
+      // a recusa fica no registro, e a fila no aparelho
+      expect(relatados, hasLength(1));
       expect(banca.avisos.fila, hasLength(1));
       expect(await _caixa(banca), isEmpty);
       expect(find.byKey(const Key('faixa_dos_avisos')), findsNothing);
@@ -338,6 +347,12 @@ void main() {
     'sem conta cadastrada, ligar avisa em vez de abrir uma lista vazia',
     (tester) async {
       final banca = await _aberta(tester);
+      // a Carteira que a primeira abertura cria, excluida: nenhuma conta em uso
+      for (final c in banca.sessao.contasEmUso) {
+        await banca.nucleo.excluir(TipoDeRegistro.conta, c.id);
+      }
+      await banca.sessao.depoisDeGravar();
+      expect(banca.sessao.contasEmUso, isEmpty);
       banca.avisos.chegou(avisoDeCompra());
       await tocar(tester, find.text('Ajustes').last);
       await tocar(tester, find.byKey(const Key('abrir_avisos')));

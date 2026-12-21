@@ -523,11 +523,10 @@ class Sessao extends ChangeNotifier {
     final recibo = fila.recibo;
     if (recibo != null) await avisos.apagar(recibo);
     if (resumo.comDiaIlegivel.isNotEmpty) {
-      // so' as chaves que o aparelho deu (aplicativo e numero do aviso), nunca o texto
-      _relatar(
-        StateError('avisos com o dia ilegivel: ${resumo.comDiaIlegivel}'),
-        StackTrace.current,
-        'ao entregar os avisos do banco',
+      // vai ao registro do aplicativo (nao e' erro do aplicativo: a faixa ja' conta quantos), so' as chaves que o
+      // aparelho deu (aplicativo e numero do aviso), nunca o texto
+      debugPrint(
+        'gaiafin: avisos com o dia ilegivel: ${resumo.comDiaIlegivel}',
       );
     }
     final entrega = EntregaDosAvisos(

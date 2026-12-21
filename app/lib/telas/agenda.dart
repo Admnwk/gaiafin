@@ -73,12 +73,15 @@ Future<List<ItemDaAgenda>> lerAgenda(
   int porPagina = 200,
 }) async {
   final hoje = sessao.dia;
+  // o espaco se le antes do primeiro await: o bloqueio no meio da leitura zera o da sessao, e a chamada seguinte
+  // recebe `sessao.fechada` do nucleo (Falha), em vez de um erro de nulo
+  final espaco = sessao.espaco;
   final mesDeHoje = DateTime(hoje.year, hoje.month);
   // no mes de hoje, todas as atrasadas aparecem, de qualquer mes: ficam ate' serem lancadas ou puladas
   // (o nucleo ja' nao devolve o que caiu antes do cadastro nem antes da ultima resolvida)
   final de = primeiroDia == mesDeHoje ? desdeSempre : paraIso(primeiroDia);
   final previstas = await sessao.nucleo.previstas(
-    sessao.espaco,
+    espaco,
     de,
     paraIso(ultimoDia),
     sessao.hoje,
@@ -91,7 +94,7 @@ Future<List<ItemDaAgenda>> lerAgenda(
     Movimento? ultimo;
     while (true) {
       final pagina = await sessao.nucleo.movimentos(
-        sessao.espaco,
+        espaco,
         FiltroDeMovimentos(
           de: paraIso(primeiroDia.isAfter(amanha) ? primeiroDia : amanha),
           ate: paraIso(ultimoDia),

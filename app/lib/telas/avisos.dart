@@ -279,18 +279,20 @@ class _EstadoDosAvisos extends State<TelaDosAvisos>
                   ),
                 titulo('Acesso às notificações'),
                 ListTile(
-                  key: const Key('acesso_aos_avisos'),
                   contentPadding: const .symmetric(horizontal: 20),
                   leading: Icon(
                     acesso == true
                         ? Icons.notifications_active_outlined
                         : Icons.notifications_off_outlined,
                   ),
-                  title: Text(switch (acesso) {
-                    true => 'Concedido',
-                    false => 'Não concedido',
-                    null => 'Conferindo...',
-                  }),
+                  title: Text(
+                    key: const Key('acesso_aos_avisos'),
+                    switch (acesso) {
+                      true => 'Concedido',
+                      false => 'Não concedido',
+                      null => 'Conferindo...',
+                    },
+                  ),
                   trailing: TextButton(
                     key: const Key('abrir_ajuste_dos_avisos'),
                     onPressed: _abrirAjuste,
