@@ -20,6 +20,109 @@ mixin _Captura {
   /// Quantas vezes o nucleo recebeu um lote.
   int lotesRecebidos = 0;
 
+  /// O que o proximo [qrNaImagem] acha (e esquece); sem ele, a imagem nao tem QR.
+  QrsDaImagem? proximosQrs;
+
+  /// As imagens entregues ao [qrNaImagem]: (largura, altura, passo, bytes).
+  final imagensLidas = <(int, int, int, int)>[];
+
+  /// O que cada texto de QR diz; texto fora daqui = `qr.desconhecido`.
+  final qrs = <String, QrLido>{};
+
+  Future<QrsDaImagem> qrNaImagem(
+    Uint8List luminancia,
+    int largura,
+    int altura,
+    int passo,
+  ) async {
+    if (largura <= 0 ||
+        altura <= 0 ||
+        passo < largura ||
+        luminancia.length < passo * (altura - 1) + largura) {
+      throw const Falha(codigo: 'qr.imagem_tamanho', esperaS: 0);
+    }
+    imagensLidas.add((largura, altura, passo, luminancia.length));
+    final achado = proximosQrs;
+    proximosQrs = null;
+    return achado ?? const QrsDaImagem(textos: [], ilegiveis: 0);
+  }
+
+  /// O codigo da falha que o proximo [notaConhecida] lanca.
+  String? falhaAoConferirNota;
+
+  /// O codigo da falha que o proximo [lembrarNota] lanca.
+  String? falhaAoLembrarNota;
+
+  /// As notas lembradas: chave -> (espaco, cnpj, lancamento, ordem).
+  final notasLidas = <String, (String, String, String, int)>{};
+  int _ordemDasNotas = 0;
+
+  Movimento? _lancamentoVivo(String id) => _vivo(id)
+      ? _dados.movimentos
+            .where((m) => m.id == id && !m.transferencia)
+            .firstOrNull
+      : null;
+
+  Future<NotaConhecida> notaConhecida(
+    String espaco,
+    String chave,
+    String cnpj,
+  ) async {
+    final falha = falhaAoConferirNota;
+    if (falha != null) {
+      falhaAoConferirNota = null;
+      throw Falha(codigo: falha, esperaS: 0);
+    }
+    if (chave.length != 44 || cnpj.length != 14) {
+      throw const Falha(codigo: 'texto.invalido', esperaS: 0);
+    }
+    final daNota = notasLidas[chave];
+    final lancada = daNota != null && daNota.$1 == espaco
+        ? _lancamentoVivo(daNota.$3)
+        : null;
+    final daLoja =
+        (notasLidas.values
+                .where((n) => n.$1 == espaco && n.$2 == cnpj)
+                .where((n) => _lancamentoVivo(n.$3) != null)
+                .toList()
+              ..sort((a, b) => b.$4.compareTo(a.$4)))
+            .firstOrNull;
+    final loja = daLoja == null ? null : _lancamentoVivo(daLoja.$3);
+    return NotaConhecida(
+      lancamento: lancada?.id,
+      lancadaEm: lancada?.data,
+      descricaoDaLoja: loja?.descricao,
+      categoriaDaLoja: loja?.categoria,
+    );
+  }
+
+  Future<void> lembrarNota(
+    String espaco,
+    String chave,
+    String cnpj,
+    String lancamento,
+  ) async {
+    _gravar();
+    final falha = falhaAoLembrarNota;
+    if (falha != null) {
+      falhaAoLembrarNota = null;
+      throw Falha(codigo: falha, esperaS: 0);
+    }
+    if (chave.length != 44 || cnpj.length != 14) {
+      throw const Falha(codigo: 'texto.invalido', esperaS: 0);
+    }
+    if (_lancamentoVivo(lancamento) == null) {
+      throw const Falha(codigo: 'registro.referencia', esperaS: 0);
+    }
+    notasLidas[chave] = (espaco, cnpj, lancamento, ++_ordemDasNotas);
+  }
+
+  Future<QrLido> lerQr(String texto) async {
+    final lido = qrs[texto];
+    if (lido == null) throw const Falha(codigo: 'qr.desconhecido', esperaS: 0);
+    return lido;
+  }
+
   Future<List<FonteDeCaptura>> fontesDeCaptura() async {
     final fontes = _imp.fontes.values.toList()
       ..sort((a, b) => a.rotulo.compareTo(b.rotulo));

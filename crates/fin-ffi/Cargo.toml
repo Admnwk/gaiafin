@@ -29,4 +29,5 @@ flutter_rust_bridge = "=2.12.0"
 zeroize.workspace = true
 
 [dev-dependencies]
+qrcode.workspace = true
 tempfile = "3"

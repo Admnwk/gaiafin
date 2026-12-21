@@ -135,3 +135,11 @@ String mesIso(DateTime dia) => paraIso(dia).substring(0, 7);
 String dataEHora(DateTime instante) =>
     '${_dois(instante.day)}/${_dois(instante.month)}/${instante.year} '
     '\u00e0s ${_dois(instante.hour)}:${_dois(instante.minute)}';
+
+/// O CNPJ de 14 posicoes no formato `00.000.000/0000-00` (as letras do CNPJ alfanumerico ficam como vieram); outro
+/// tamanho volta como veio.
+String cnpj(String digitos) {
+  if (digitos.length != 14) return digitos;
+  final d = digitos;
+  return '${d.substring(0, 2)}.${d.substring(2, 5)}.${d.substring(5, 8)}/${d.substring(8, 12)}-${d.substring(12)}';
+}

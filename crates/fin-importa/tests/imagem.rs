@@ -94,6 +94,16 @@ fn medidas_erradas_e_grande() {
         qr_na_imagem(&px, IMAGEM_MAXIMA, 2, IMAGEM_MAXIMA),
         Err(ImagemRecusada::Grande)
     );
+    // no limite exato passa do tamanho (e cai na conferencia dos bytes, que aqui faltam); um a mais e' grande
+    // (mutacao E6a 21/12)
+    assert_eq!(
+        qr_na_imagem(&px, IMAGEM_MAXIMA, 1, IMAGEM_MAXIMA),
+        Err(ImagemRecusada::Tamanho)
+    );
+    assert_eq!(
+        qr_na_imagem(&px, IMAGEM_MAXIMA + 1, 1, IMAGEM_MAXIMA + 1),
+        Err(ImagemRecusada::Grande)
+    );
 }
 
 #[test]

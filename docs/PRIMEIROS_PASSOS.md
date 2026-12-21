@@ -106,3 +106,21 @@ o extrato do mesmo gasto chegar depois, a linha dele toma o lugar do aviso que a
 confirmou o aviso, a linha oferece **Já lançado?** com ele. Nada duplica.
 
 Recusar o acesso não muda nada no resto do aplicativo. No Windows esse ajuste não existe.
+
+## 9. QR Code do Pix e da nota fiscal
+
+Na tela de lançar, o botão de QR Code lê o QR de um Pix ou do cupom fiscal e preenche a tela; você confere e salva.
+No Android ele abre a câmera (o aplicativo pede a permissão na primeira vez); **Escolher uma imagem** lê uma foto
+ou um print da galeria. No Windows o botão escolhe uma imagem. A leitura é feita no aparelho, sem internet.
+
+- **Pix:** o nome de quem recebe e o valor, quando o QR traz. A chave Pix de quem recebe não é guardada.
+- **Nota fiscal:** o QR da nota comum só traz a loja (o CNPJ) e o mês; o valor e o dia estão no site da Secretaria
+  da Fazenda, que o aplicativo não consulta. Digite o valor do cupom e toque no dia da compra (a tela só salva
+  depois disso: o dia decide a fatura do cartão). **Ver a nota no site da SEFAZ** abre a consulta no navegador do
+  aparelho, para ver o valor. A nota emitida sem a Secretaria no ar (contingência) já traz o
+  dia e o valor.
+- Na primeira nota de uma loja a descrição é o CNPJ. Troque pelo nome que quiser e escolha a categoria: a próxima
+  nota da mesma loja já vem com esse nome e essa categoria.
+- A mesma nota lida de novo avisa que já foi lançada.
+
+QR de endereço que não é de uma Secretaria da Fazenda, nota de teste e Pix danificado são recusados com o motivo.

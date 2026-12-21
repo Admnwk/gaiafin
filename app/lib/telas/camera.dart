@@ -1,0 +1,230 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+import 'dart:async';
+
+import 'package:camera/camera.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../qr.dart';
+import '../sessao.dart';
+import '../textos.dart';
+import '../uma_vez.dart';
+
+/// O que a camera devolve: o QR lido, ou ([lido] vazio) o pedido de escolher uma imagem no lugar.
+class SaidaDaCamera {
+  const SaidaDaCamera.lido(LeituraDoQr this.leitura);
+  const SaidaDaCamera.imagem() : leitura = null;
+
+  /// O QR lido (com o texto); vazio quando quem usa pediu a imagem.
+  final LeituraDoQr? leitura;
+}
+
+/// Abre a camera para ler o QR Code. `null` se quem usa voltou sem ler.
+Future<SaidaDaCamera?> abrirCamera(BuildContext context, Sessao sessao) =>
+    Navigator.of(context).push<SaidaDaCamera>(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => TelaCamera(sessao: sessao),
+      ),
+    );
+
+/// A camera de tras, com cada quadro entregue ao leitor de QR do nucleo (no aparelho, sem servico de fora). Sem a
+/// permissao, a tela explica e oferece escolher uma imagem.
+class TelaCamera extends StatefulWidget {
+  const TelaCamera({super.key, required this.sessao});
+
+  final Sessao sessao;
+
+  @override
+  State<TelaCamera> createState() => _EstadoDaCamera();
+}
+
+class _EstadoDaCamera extends State<TelaCamera> with WidgetsBindingObserver {
+  CameraController? _camera;
+  late final LeitorDeQuadros _leitor = LeitorDeQuadros(widget.sessao.nucleo);
+
+  /// Por que a camera nao abriu; `null` enquanto abre ou aberta.
+  String? _falha;
+
+  /// O motivo do ultimo QR recusado (continua lendo).
+  String? _aviso;
+  bool _saiu = false;
+
+  /// Abrindo: o pedido de permissao deixa o aplicativo inativo e de volta, e a volta nao abre uma 2a camera.
+  bool _abrindo = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    unawaited(_abrir());
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _saiu = true;
+    unawaited(_fechar());
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState estado) {
+    // fora da tela a camera fica com o sistema; na volta, abre de novo
+    if (estado == AppLifecycleState.inactive) {
+      unawaited(_fechar());
+    } else if (estado == AppLifecycleState.resumed &&
+        _camera == null &&
+        !_abrindo &&
+        _falha == null) {
+      unawaited(_abrir());
+    }
+  }
+
+  Future<void> _fechar() async {
+    final camera = _camera;
+    _camera = null;
+    if (mounted) setState(() {});
+    if (camera == null) return;
+    try {
+      if (camera.value.isStreamingImages) await camera.stopImageStream();
+    } on CameraException {
+      // CALADO-OK: a camera ja' estava parando; quem usa nao ve nada (a tela esta' saindo ou indo para o fundo)
+    }
+    await camera.dispose();
+  }
+
+  Future<void> _abrir() async {
+    if (_abrindo) return;
+    _abrindo = true;
+    try {
+      final cameras = await availableCameras();
+      if (cameras.isEmpty) {
+        _falhou('Este aparelho não tem câmera.');
+        return;
+      }
+      final tras = cameras.firstWhere(
+        (c) => c.lensDirection == CameraLensDirection.back,
+        orElse: () => cameras.first,
+      );
+      final camera = CameraController(
+        tras,
+        ResolutionPreset.high,
+        enableAudio: false,
+        imageFormatGroup: ImageFormatGroup.yuv420,
+      );
+      await camera.initialize();
+      if (_saiu || !mounted) {
+        await camera.dispose();
+        return;
+      }
+      await camera.startImageStream(_quadro);
+      setState(() {
+        _camera = camera;
+        _falha = null;
+      });
+    } on CameraException catch (e) {
+      _falhou(switch (e.code) {
+        'CameraAccessDenied' ||
+        'CameraAccessDeniedWithoutPrompt' ||
+        'CameraAccessRestricted' => 'Sem acesso à câmera. Para ler com a câmera, permita o acesso nas configurações do aparelho; ou escolha uma imagem.',
+        _ => 'A câmera não abriu. Escolha uma imagem com o QR Code.',
+      });
+    } finally {
+      _abrindo = false;
+    }
+  }
+
+  void _falhou(String motivo) {
+    if (mounted) setState(() => _falha = motivo);
+  }
+
+  void _quadro(CameraImage quadro) {
+    if (_saiu || quadro.planes.isEmpty) return;
+    // plano 0 do YUV_420_888 = luminancia, 1 byte por pixel, `bytesPerRow` por linha
+    final y = quadro.planes.first;
+    unawaited(
+      _leitor
+          .quadro(y.bytes, quadro.width, quadro.height, y.bytesPerRow)
+          .then(_leu, onError: _errou),
+    );
+  }
+
+  void _leu(LeituraDoQr? leitura) {
+    if (leitura == null || _saiu || !mounted) return;
+    if (leitura.lido != null) {
+      _saiu = true;
+      Navigator.pop(context, SaidaDaCamera.lido(leitura));
+      return;
+    }
+    if (leitura.aviso != _aviso) setState(() => _aviso = leitura.aviso);
+  }
+
+  void _errou(Object erro, StackTrace pilha) {
+    relatarSeNaoFalha(erro, pilha);
+    if (!_saiu && mounted) setState(() => _aviso = textoDaFalha(erro));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final camera = _camera;
+    final falha = _falha;
+    final cores = Theme.of(context).colorScheme;
+    return Scaffold(
+      appBar: AppBar(
+        leading: IconButton(
+          tooltip: 'Fechar',
+          icon: const Icon(Icons.close),
+          onPressed: () => Navigator.pop(context),
+        ),
+        title: const Text('Ler QR Code'),
+      ),
+      body: SafeArea(
+        child: Column(
+          children: [
+            Expanded(
+              child: Center(
+                child: falha != null
+                    ? Padding(
+                        padding: const .all(24),
+                        child: Text(
+                          falha,
+                          key: const Key('camera_falha'),
+                          textAlign: TextAlign.center,
+                        ),
+                      )
+                    : camera == null || !camera.value.isInitialized
+                    ? const CircularProgressIndicator()
+                    : CameraPreview(camera),
+              ),
+            ),
+            if (falha == null)
+              Padding(
+                padding: const .fromLTRB(20, 12, 20, 4),
+                child: Text(
+                  _aviso ?? 'Aponte para o QR Code do Pix ou da nota fiscal. Nada é lançado sem você conferir.',
+                  key: const Key('camera_aviso'),
+                  textAlign: TextAlign.center,
+                  style: _aviso == null ? null : TextStyle(color: cores.error),
+                ),
+              ),
+            Padding(
+              padding: const .fromLTRB(20, 8, 20, 16),
+              child: OutlinedButton.icon(
+                key: const Key('escolher_imagem'),
+                icon: const Icon(Icons.image_outlined),
+                label: const Text('Escolher uma imagem'),
+                onPressed: () {
+                  _saiu = true;
+                  Navigator.pop(context, const SaidaDaCamera.imagem());
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

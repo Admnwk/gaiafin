@@ -193,6 +193,18 @@ impl Banco {
                 impressao.update(texto.as_bytes());
             }
         }
+        // As notas lidas e o lancamento de cada uma (a loja que a proxima nota preenche sai daqui).
+        let mut notas = self
+            .con
+            .prepare("SELECT chave, cnpj, lancamento_id FROM nota_lida ORDER BY chave")?;
+        let mut linhas = notas.query([])?;
+        while let Some(l) = linhas.next()? {
+            for coluna in 0..3 {
+                let texto: String = l.get(coluna)?;
+                impressao.update(texto.len().to_le_bytes());
+                impressao.update(texto.as_bytes());
+            }
+        }
         let feita = impressao.finalize();
         let mut primeiros = [0u8; 8];
         primeiros.copy_from_slice(&feita[..8]);

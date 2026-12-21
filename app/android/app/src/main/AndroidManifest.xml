@@ -1,6 +1,15 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <!-- Abrir com a digital ou o rosto, para quem ligar. O aplicativo nao pede a permissao de internet. -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC"/>
+    <!-- A camera so' le QR Code: sem microfone e sem gravar arquivo (o plugin da camera pede os dois). -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" tools:node="remove"/>
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" tools:node="remove"/>
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" tools:node="remove"/>
+    <!-- O seletor de imagem traz uma biblioteca de video que pede o estado da rede: o aplicativo nao usa rede. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove"/>
+    <uses-feature android:name="android.hardware.camera" android:required="false"/>
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" tools:replace="android:required"/>
     <application
         android:label="gaiafin"
         android:allowBackup="false"

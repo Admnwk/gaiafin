@@ -6,11 +6,15 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:file_selector/file_selector.dart';
+import 'package:image_picker/image_picker.dart';
 
 /// Escolhe um arquivo do aparelho e devolve o conteudo dele. O aplicativo guarda so' os bytes, nunca o caminho.
 abstract class EscolherArquivo {
   /// O conteudo do arquivo escolhido, ou `null` se quem usa desistiu.
   Future<Uint8List?> extrato();
+
+  /// Os bytes de uma imagem (foto, print) com um QR Code, ou `null` se quem usa desistiu.
+  Future<Uint8List?> imagem();
 }
 
 /// O seletor de arquivos do sistema. No Android, o do proprio sistema (sem pedir acesso aos arquivos); la' o
@@ -32,5 +36,12 @@ class SeletorDoSistema implements EscolherArquivo {
             ],
     );
     return arquivo?.readAsBytes();
+  }
+
+  /// No Android, o seletor de fotos do sistema (sem pedir acesso aos arquivos); no Windows, o seletor de arquivos.
+  @override
+  Future<Uint8List?> imagem() async {
+    final foto = await ImagePicker().pickImage(source: ImageSource.gallery);
+    return foto?.readAsBytes();
   }
 }

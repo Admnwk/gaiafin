@@ -407,7 +407,7 @@ checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 
 [[package]]
 name = "fin-core"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "aes-gcm",
  "argon2",
@@ -427,18 +427,19 @@ dependencies = [
 
 [[package]]
 name = "fin-ffi"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "fin-core",
  "fin-importa",
  "flutter_rust_bridge",
+ "qrcode",
  "tempfile",
  "zeroize",
 ]
 
 [[package]]
 name = "fin-importa"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "fin-tipos",
  "qrcode",
@@ -450,7 +451,7 @@ dependencies = [
 
 [[package]]
 name = "fin-tipos"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "serde",
  "serde_json",

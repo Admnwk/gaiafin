@@ -584,6 +584,76 @@ mod testes {
         assert!(!chave_confere(base));
     }
 
+    /// Todo endereco da lista le a nota do proprio estado e modelo: a tabela do IBGE aqui e' escrita a parte, e a de
+    /// producao tem de dar a mesma sigla (mutacao E6a 21/12: braco tirado da tabela, modelo trocado).
+    #[test]
+    fn todo_endereco_le_a_nota_do_seu_estado() {
+        const IBGE: [(&str, &str); 27] = [
+            ("RO", "11"),
+            ("AC", "12"),
+            ("AM", "13"),
+            ("RR", "14"),
+            ("PA", "15"),
+            ("AP", "16"),
+            ("TO", "17"),
+            ("MA", "21"),
+            ("PI", "22"),
+            ("CE", "23"),
+            ("RN", "24"),
+            ("PB", "25"),
+            ("PE", "26"),
+            ("AL", "27"),
+            ("SE", "28"),
+            ("BA", "29"),
+            ("MG", "31"),
+            ("ES", "32"),
+            ("RJ", "33"),
+            ("SP", "35"),
+            ("PR", "41"),
+            ("SC", "42"),
+            ("RS", "43"),
+            ("MS", "50"),
+            ("MT", "51"),
+            ("GO", "52"),
+            ("DF", "53"),
+        ];
+        let mut estados = std::collections::BTreeSet::new();
+        for &(host, sigla, modelo, ambiente) in ENDERECOS {
+            let codigo = IBGE
+                .iter()
+                .find(|(s, _)| *s == sigla)
+                .expect("sigla da lista")
+                .1;
+            // estado, AAMM, CNPJ, modelo, serie, numero, emissao normal, codigo: 43 posicoes
+            let base = format!("{codigo}261211222333000181{modelo}001000000123100000042");
+            assert_eq!(base.len(), 43);
+            let base = base.as_str();
+            let dv = (0..10)
+                .find(|d| chave_confere(&format!("{base}{d}")))
+                .expect("digito");
+            let url = format!("https://{host}/qrcode?p={base}{dv}|3|{ambiente}");
+            let lido = ler_qr(&url);
+            if ambiente == 2 {
+                assert_eq!(lido, Err(QrRecusado::NotaTeste), "{host} {sigla} {modelo}");
+                continue;
+            }
+            let Ok(Qr::Nota(n)) = lido else {
+                panic!("{host} {sigla} {modelo}: {lido:?}")
+            };
+            assert_eq!(n.uf, sigla);
+            assert_eq!(
+                n.modelo,
+                if modelo == 65 {
+                    Modelo::Consumidor
+                } else {
+                    Modelo::Nota
+                }
+            );
+            estados.insert(sigla);
+        }
+        assert_eq!(estados.len(), 27, "todo estado tem endereco de producao");
+    }
+
     #[test]
     fn url_sem_esquema_so_da_lista() {
         assert!(endereco("www.nfce.fazenda.sp.gov.br/qrcode?p=1").is_some());

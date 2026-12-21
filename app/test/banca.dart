@@ -13,6 +13,7 @@ import 'package:gaiafin/arquivo.dart';
 import 'package:gaiafin/backup.dart';
 import 'package:gaiafin/nucleo.dart' show Falha;
 import 'package:gaiafin/preferencias.dart';
+import 'package:gaiafin/qr.dart';
 import 'package:gaiafin/sessao.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -35,6 +36,17 @@ class ArquivosDeMentira implements EscolherArquivo {
     final arquivo = proximo;
     proximo = null;
     return arquivo;
+  }
+
+  /// A proxima imagem que o seletor devolve (e esquece); sem ela, quem usa desistiu.
+  Uint8List? proximaImagem;
+
+  @override
+  Future<Uint8List?> imagem() async {
+    pedidos++;
+    final imagem = proximaImagem;
+    proximaImagem = null;
+    return imagem;
   }
 }
 
@@ -154,8 +166,21 @@ class Banca {
       destino: destino,
       avisos: avisos,
       agora: () => agora,
+      abrirFoto: (foto) => abrirFoto(foto),
+      abrirEndereco: (endereco) async {
+        enderecosAbertos.add(endereco);
+        return abreEndereco;
+      },
     );
   }
+
+  /// Os enderecos que o aplicativo mandou abrir no navegador, e se o navegador abre.
+  final enderecosAbertos = <Uri>[];
+  bool abreEndereco = true;
+
+  /// O decodificador da foto do teste: os bytes viram uma imagem de 1 linha; o teste troca para falhar.
+  Future<Luminancia> Function(Uint8List foto) abrirFoto = (foto) async =>
+      Luminancia(foto, foto.length, 1);
 
   /// A fila de avisos do aparelho; desligada (como no Windows) ate' o teste ligar.
   final avisos = AvisosDeMentira();

@@ -3,8 +3,10 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'arquivo.dart';
 import 'avisos.dart';
@@ -14,6 +16,7 @@ import 'demonstracao.dart';
 import 'formatos.dart';
 import 'nucleo.dart';
 import 'preferencias.dart';
+import 'qr.dart';
 import 'textos.dart';
 
 /// Em que ponto o aplicativo esta'.
@@ -56,10 +59,15 @@ class Sessao extends ChangeNotifier {
     required this.cofre,
     required this.preferencias,
     this.arquivos = const SeletorDoSistema(),
+    this.abrirFoto = luminanciaDaFoto,
+    bool? comCamera,
+    Future<bool> Function(Uri endereco)? abrirEndereco,
     DestinoDoBackup? destino,
     AvisosDoAparelho? avisos,
     DateTime Function()? agora,
-  }) : agora = agora ?? DateTime.now,
+  }) : comCamera = comCamera ?? Platform.isAndroid,
+       abrirEndereco = abrirEndereco ?? _abrirNoNavegador,
+       agora = agora ?? DateTime.now,
        destino = destino ?? _destinoDoSistema,
        avisos = avisos ?? _avisosDoSistema;
 
@@ -72,8 +80,20 @@ class Sessao extends ChangeNotifier {
   final CofreDoAparelho cofre;
   final Preferencias preferencias;
 
-  /// De onde vem o arquivo do extrato a importar.
+  /// De onde vem o arquivo do extrato a importar (e a imagem com o QR Code).
   final EscolherArquivo arquivos;
+
+  /// Abre a foto com o QR Code e devolve a luminancia (o teste troca para nao depender do decodificador).
+  final Future<Luminancia> Function(Uint8List foto) abrirFoto;
+
+  /// O QR Code se le pela camera (Android); sem ela (Windows), so' pela imagem.
+  final bool comCamera;
+
+  /// Abre o endereco no navegador do aparelho (a consulta da nota). `false` se nao abriu.
+  final Future<bool> Function(Uri endereco) abrirEndereco;
+
+  static Future<bool> _abrirNoNavegador(Uri endereco) =>
+      launchUrl(endereco, mode: LaunchMode.externalApplication);
 
   /// Onde os backups sao gravados e de onde vem o backup a restaurar.
   final DestinoDoBackup destino;

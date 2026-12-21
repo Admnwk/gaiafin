@@ -204,7 +204,6 @@ impl Dobrado {
 fn primeira(texto: &str, palavra: &str) -> Option<usize> {
     texto.match_indices(palavra).map(|(i, _)| i).find(|&i| {
         i == 0
-            || palavra.starts_with(' ')
             || !texto[..i]
                 .chars()
                 .next_back()

@@ -12,7 +12,7 @@ use fin_tipos::Relogio;
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 
 /// A versao do desenho das tabelas que este programa conhece.
-pub const ESQUEMA: u32 = 8;
+pub const ESQUEMA: u32 = 9;
 
 type Passo = fn(&Transaction<'_>) -> Result<(), Erro>;
 
@@ -26,6 +26,7 @@ const PASSOS: [Passo; ESQUEMA as usize] = [
     importacao,
     transferencia_do_extrato,
     captura,
+    nota_lida,
 ];
 
 /// Leva o arquivo ate' o desenho de tabelas deste programa.
@@ -502,6 +503,22 @@ fn captura(tx: &Transaction<'_>) -> Result<(), Erro> {
         CREATE UNIQUE INDEX caixa_chave ON caixa (conta_id, chave);
         CREATE UNIQUE INDEX caixa_fitid ON caixa (conta_id, fitid) WHERE fitid IS NOT NULL;
         CREATE INDEX caixa_situacao ON caixa (espaco_id, situacao, data);",
+    )?;
+    Ok(())
+}
+
+/// Versao 9: as notas fiscais lidas pelo QR Code, cada uma com o lancamento feito com ela (a loja e' o ultimo
+/// lancamento vivo do mesmo CNPJ, ver `notas.rs`).
+fn nota_lida(tx: &Transaction<'_>) -> Result<(), Erro> {
+    tx.execute_batch(
+        "CREATE TABLE nota_lida (
+            chave TEXT NOT NULL PRIMARY KEY CHECK (length(chave) = 44),
+            espaco_id TEXT NOT NULL REFERENCES espaco (id),
+            cnpj TEXT NOT NULL CHECK (length(cnpj) = 14),
+            lancamento_id TEXT NOT NULL REFERENCES lancamento (id),
+            lida_em INTEGER NOT NULL
+        ) STRICT, WITHOUT ROWID;
+        CREATE INDEX nota_lida_loja ON nota_lida (espaco_id, cnpj, lida_em);",
     )?;
     Ok(())
 }
