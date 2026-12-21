@@ -79,6 +79,8 @@ pub struct Importacao {
     pub repetidas: u32,
     /// Quantas a conta ja' tinha visto com outra identidade do banco (o banco troca a identidade a cada arquivo).
     pub instaveis: u32,
+    /// Quantos avisos do banco ainda pendentes as linhas novas substituiram (o mesmo gasto, agora pelo extrato).
+    pub substituidas: u32,
     /// O que o leitor nao leu, com o texto cru.
     pub nao_lidas: Vec<NaoLida>,
 }
@@ -92,8 +94,10 @@ pub struct ItemDaCaixa {
     pub espaco: Id,
     /// A conta.
     pub conta: Id,
-    /// A importacao de onde veio.
-    pub importacao: Id,
+    /// A importacao de onde veio, se veio do extrato.
+    pub importacao: Option<Id>,
+    /// O aviso do banco de onde veio, se veio de um (exatamente um dos dois existe).
+    pub captura: Option<Id>,
     /// O dia da linha.
     pub data: Data,
     /// O valor: negativo e' saida.
@@ -182,13 +186,28 @@ fn regras_vivas(con: &Connection, espaco: Id) -> Result<Vec<RegraDeCategoria>, E
 }
 
 const SELECAO_DA_IMPORTACAO: &str = "SELECT id, espaco_id, conta_id, arquivo, formato, quando, \
-     lidas, novas, repetidas, instaveis, nao_lidas FROM importacao";
+     lidas, novas, repetidas, instaveis, nao_lidas, substituidas FROM importacao";
 
 fn ler_id(l: &Row<'_>, coluna: usize) -> rusqlite::Result<Id> {
     let texto: String = l.get(coluna)?;
     Id::de_texto(&texto).map_err(|e| {
         rusqlite::Error::FromSqlConversionFailure(coluna, rusqlite::types::Type::Text, Box::new(e))
     })
+}
+
+fn ler_id_opcional(l: &Row<'_>, coluna: usize) -> rusqlite::Result<Option<Id>> {
+    let texto: Option<String> = l.get(coluna)?;
+    texto
+        .map(|t| {
+            Id::de_texto(&t).map_err(|e| {
+                rusqlite::Error::FromSqlConversionFailure(
+                    coluna,
+                    rusqlite::types::Type::Text,
+                    Box::new(e),
+                )
+            })
+        })
+        .transpose()
 }
 
 fn ilegivel(coluna: usize) -> rusqlite::Error {
@@ -214,6 +233,7 @@ fn importacao_da_linha(l: &Row<'_>) -> rusqlite::Result<Importacao> {
         repetidas: l.get(8)?,
         instaveis: l.get(9)?,
         nao_lidas: serde_json::from_str(&nao_lidas).map_err(|_| ilegivel(10))?,
+        substituidas: l.get(11)?,
     })
 }
 
@@ -222,7 +242,8 @@ struct Pendente {
     id: Id,
     espaco: Id,
     conta: Id,
-    importacao: Id,
+    importacao: Option<Id>,
+    captura: Option<Id>,
     data: Data,
     valor: Dinheiro,
     descricao: String,
@@ -233,7 +254,7 @@ struct Pendente {
 }
 
 const SELECAO_DA_CAIXA: &str = "SELECT id, espaco_id, conta_id, importacao_id, data, valor, \
-     descricao, fitid, chave, candidatos, criado_em FROM caixa";
+     descricao, fitid, chave, candidatos, criado_em, captura_id FROM caixa";
 
 fn pendente_da_linha(l: &Row<'_>) -> rusqlite::Result<Pendente> {
     let data: String = l.get(4)?;
@@ -243,7 +264,8 @@ fn pendente_da_linha(l: &Row<'_>) -> rusqlite::Result<Pendente> {
         id: ler_id(l, 0)?,
         espaco: ler_id(l, 1)?,
         conta: ler_id(l, 2)?,
-        importacao: ler_id(l, 3)?,
+        importacao: ler_id_opcional(l, 3)?,
+        captura: ler_id_opcional(l, 11)?,
         data: Data::de_iso(&data).map_err(|_| ilegivel(4))?,
         valor: Dinheiro::de_centavos(l.get(5)?),
         descricao: l.get(6)?,
@@ -256,6 +278,23 @@ fn pendente_da_linha(l: &Row<'_>) -> rusqlite::Result<Pendente> {
             .map_err(|_| ilegivel(9))?,
         criado_em: Instante::de_ms(l.get(10)?),
     })
+}
+
+impl Pendente {
+    /// O item veio do extrato: so' ele da' a identidade da linha ao que vira. O do aviso nao: o lancamento (ou o
+    /// lado da transferencia) fica como digitado, para o extrato que chegar depois casar com ele.
+    const fn do_extrato(&self) -> bool {
+        self.importacao.is_some()
+    }
+
+    /// (identidade do banco, chave) que o item da' ao que vira.
+    fn identidade(&self) -> (Option<String>, Option<String>) {
+        if self.do_extrato() {
+            (self.fitid.clone(), Some(self.chave.clone()))
+        } else {
+            (None, None)
+        }
+    }
 }
 
 /// O item pendente; [`Erro::NaoEncontrado`] se nao existir ou ja' tiver sido resolvido.
@@ -314,15 +353,16 @@ fn serve_a_transferencia(t: &Transferencia, conta: Id, valor: Dinheiro) -> bool 
 
 /// Os campos que dao a identidade da linha ao lado dela na transferencia.
 fn identidade_no_lado(item: &Pendente) -> CamposTransferencia {
+    let (fitid, chave) = item.identidade();
     match Lado::da_linha(item.valor) {
         Lado::Origem => CamposTransferencia {
-            fitid_origem: item.fitid.clone(),
-            chave_origem: Some(item.chave.clone()),
+            fitid_origem: fitid,
+            chave_origem: chave,
             ..CamposTransferencia::default()
         },
         Lado::Destino => CamposTransferencia {
-            fitid_destino: item.fitid.clone(),
-            chave_destino: Some(item.chave.clone()),
+            fitid_destino: fitid,
+            chave_destino: chave,
             ..CamposTransferencia::default()
         },
     }
@@ -379,8 +419,8 @@ fn confirmar_na(
         data: Some(ajuste.data.unwrap_or(item.data)),
         descricao: Some(ajuste.descricao.unwrap_or_else(|| item.descricao.clone())),
         fatura: ajuste.fatura,
-        fitid: item.fitid.clone(),
-        chave: Some(item.chave.clone()),
+        fitid: item.identidade().0,
+        chave: item.identidade().1,
         ..CamposLancamento::default()
     };
     let lancamento: Lancamento = mudar_na(con, agora, None, Some(item.espaco), campos)?;
@@ -392,6 +432,41 @@ fn confirmar_na(
         agora,
     )?;
     Ok(lancamento)
+}
+
+/// As linhas novas do extrato tomam o lugar dos avisos do banco ainda pendentes do mesmo gasto: mesma conta, mesmo
+/// valor, a ate' [`JANELA_DO_JA_LANCADO`] dias. Cada linha leva no maximo um aviso, o mais perto dela (empate: o
+/// que entrou primeiro na caixa); cada aviso sai uma vez. Devolve quantos avisos sairam.
+fn substituir_avisos(
+    con: &Connection,
+    conta: Id,
+    novas: &[(Data, Dinheiro)],
+    agora: i64,
+) -> Result<u32, Erro> {
+    let mut consulta = con.prepare(&format!(
+        "{SELECAO_DA_CAIXA} WHERE conta_id = ?1 AND situacao = 'pendente' AND captura_id IS NOT NULL
+         ORDER BY criado_em, id"
+    ))?;
+    let mut avisos = consulta
+        .query_map([conta.to_string()], pendente_da_linha)?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut saiu = 0u32;
+    for (data, valor) in novas {
+        let mais_perto = avisos
+            .iter()
+            .enumerate()
+            .filter(|(_, a)| {
+                a.valor == *valor && a.data.dias_ate(*data).abs() <= JANELA_DO_JA_LANCADO
+            })
+            .min_by_key(|(i, a)| (a.data.dias_ate(*data).abs(), *i))
+            .map(|(i, _)| i);
+        if let Some(i) = mais_perto {
+            let aviso = avisos.remove(i);
+            resolver(con, aviso.id, "substituida", Virou::Nada, agora)?;
+            saiu = saiu.saturating_add(1);
+        }
+    }
+    Ok(saiu)
 }
 
 /// As transferencias vivas do espaco com algum lado sem identidade de extrato entre os dois dias.
@@ -488,6 +563,7 @@ impl Banco {
             repetidas: conte(Destino::Repetida),
             instaveis: conte(Destino::Instavel),
             nao_lidas: nao_lidas.to_vec(),
+            substituidas: 0,
         };
         tx.execute(
             "INSERT INTO importacao (id, espaco_id, conta_id, arquivo, formato, quando, lidas, novas,
@@ -539,8 +615,22 @@ impl Banco {
                 ),
             )?;
         }
+        let novas: Vec<(Data, Dinheiro)> = do_extrato
+            .iter()
+            .zip(&plano)
+            .filter(|(_, p)| p.destino == Destino::Nova)
+            .map(|(l, _)| (l.data, l.valor))
+            .collect();
+        let substituidas = substituir_avisos(&tx, conta.id, &novas, agora)?;
+        tx.execute(
+            "UPDATE importacao SET substituidas = ?2 WHERE id = ?1",
+            (importacao.id.to_string(), substituidas),
+        )?;
         tx.commit()?;
-        Ok(importacao)
+        Ok(Importacao {
+            substituidas,
+            ..importacao
+        })
     }
 
     /// Os itens pendentes da caixa do espaco, do dia mais novo para o mais antigo.
@@ -613,6 +703,7 @@ impl Banco {
                     espaco: p.espaco,
                     conta: p.conta,
                     importacao: p.importacao,
+                    captura: p.captura,
                     data: p.data,
                     valor: p.valor,
                     descricao: p.descricao,
@@ -707,12 +798,18 @@ impl Banco {
         if !serve(&digitado, item.conta, item.valor) {
             return Err(Erro::NaoCasa);
         }
-        let campos = CamposLancamento {
-            fitid: item.fitid.clone(),
-            chave: Some(item.chave.clone()),
-            ..CamposLancamento::default()
+        let casado: Lancamento = if item.do_extrato() {
+            let (fitid, chave) = item.identidade();
+            let campos = CamposLancamento {
+                fitid,
+                chave,
+                ..CamposLancamento::default()
+            };
+            mudar_na(&tx, agora, Some(digitado.id), None, campos)?
+        } else {
+            // O aviso casado com o digitado: o digitado fica como esta'.
+            digitado
         };
-        let casado: Lancamento = mudar_na(&tx, agora, Some(digitado.id), None, campos)?;
         resolver(&tx, item.id, "casada", Virou::Lancamento(casado.id), agora)?;
         tx.commit()?;
         Ok(casado)
@@ -785,8 +882,11 @@ impl Banco {
         if !serve_a_transferencia(&feita, item.conta, item.valor) {
             return Err(Erro::NaoCasa);
         }
-        let casada: Transferencia =
-            mudar_na(&tx, agora, Some(feita.id), None, identidade_no_lado(&item))?;
+        let casada: Transferencia = if item.do_extrato() {
+            mudar_na(&tx, agora, Some(feita.id), None, identidade_no_lado(&item))?
+        } else {
+            feita
+        };
         resolver(
             &tx,
             item.id,
@@ -831,10 +931,10 @@ impl Banco {
             valor: Some(entrada.valor),
             data: Some(saida.data),
             descricao: Some(saida.descricao.clone()),
-            fitid_origem: saida.fitid.clone(),
-            chave_origem: Some(saida.chave.clone()),
-            fitid_destino: entrada.fitid.clone(),
-            chave_destino: Some(entrada.chave.clone()),
+            fitid_origem: saida.identidade().0,
+            chave_origem: saida.identidade().1,
+            fitid_destino: entrada.identidade().0,
+            chave_destino: entrada.identidade().1,
             ..CamposTransferencia::default()
         };
         let feita: Transferencia = mudar_na(&tx, agora, None, Some(um.espaco), campos)?;

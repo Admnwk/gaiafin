@@ -14,7 +14,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `contagem`, `erro_de_leitura`, `ler`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Lido`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `try_from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `try_from`
 
 /// Le o arquivo sem gravar nada: as contas dele (com a conta do app que lembra cada numero), o que ficou de fora,
 /// os avisos, o molde da planilha e se o mesmo arquivo ja' entrou. `molde` vazio usa o lembrado pelo cabecalho ou
@@ -396,7 +396,7 @@ enum FormatoDoArquivo {
   planilha,
 }
 
-/// Uma linha importada esperando quem usa confirmar, casar ou descartar.
+/// Uma linha importada (ou um aviso do banco) esperando quem usa confirmar, casar ou descartar.
 class ItemDaCaixa {
   /// O identificador do item.
   final String id;
@@ -404,8 +404,11 @@ class ItemDaCaixa {
   /// A conta em que a linha entrou.
   final String conta;
 
-  /// A importacao que trouxe a linha.
-  final String importacao;
+  /// De onde veio.
+  final OrigemDoItem origem;
+
+  /// A importacao que trouxe a linha, se veio do extrato.
+  final String? importacao;
 
   /// O dia, `AAAA-MM-DD`.
   final String data;
@@ -433,7 +436,8 @@ class ItemDaCaixa {
   const ItemDaCaixa({
     required this.id,
     required this.conta,
-    required this.importacao,
+    required this.origem,
+    this.importacao,
     required this.data,
     required this.valor,
     required this.descricao,
@@ -447,6 +451,7 @@ class ItemDaCaixa {
   int get hashCode =>
       id.hashCode ^
       conta.hashCode ^
+      origem.hashCode ^
       importacao.hashCode ^
       data.hashCode ^
       valor.hashCode ^
@@ -463,6 +468,7 @@ class ItemDaCaixa {
           runtimeType == other.runtimeType &&
           id == other.id &&
           conta == other.conta &&
+          origem == other.origem &&
           importacao == other.importacao &&
           data == other.data &&
           valor == other.valor &&
@@ -607,6 +613,15 @@ class NaoLida {
           onde == other.onde &&
           motivo == other.motivo &&
           texto == other.texto;
+}
+
+/// De onde veio o item da caixa.
+enum OrigemDoItem {
+  /// Uma linha do extrato importado.
+  extrato,
+
+  /// Um aviso do aplicativo do banco no celular.
+  aviso,
 }
 
 /// De onde veio o molde da leitura.
@@ -767,6 +782,9 @@ class ResumoDaImportacao {
   /// As que o banco mandou com outra identidade (contadas como ja' vistas).
   final int instaveis;
 
+  /// Os avisos do banco ainda pendentes que as linhas novas substituiram (o mesmo gasto, agora pelo extrato).
+  final int substituidas;
+
   /// O que o leitor nao leu.
   final List<NaoLida> naoLidas;
 
@@ -779,6 +797,7 @@ class ResumoDaImportacao {
     required this.novas,
     required this.repetidas,
     required this.instaveis,
+    required this.substituidas,
     required this.naoLidas,
   });
 
@@ -792,6 +811,7 @@ class ResumoDaImportacao {
       novas.hashCode ^
       repetidas.hashCode ^
       instaveis.hashCode ^
+      substituidas.hashCode ^
       naoLidas.hashCode;
 
   @override
@@ -807,6 +827,7 @@ class ResumoDaImportacao {
           novas == other.novas &&
           repetidas == other.repetidas &&
           instaveis == other.instaveis &&
+          substituidas == other.substituidas &&
           naoLidas == other.naoLidas;
 }
 

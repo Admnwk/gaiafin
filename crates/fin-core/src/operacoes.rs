@@ -148,8 +148,9 @@ impl Banco {
     /// importado, item da caixa resolvido) e so' nela. O backup automatico so' grava se ela mudou desde o ultimo.
     ///
     /// Entra o registro de operacoes inteiro pela contagem e pelo maior relogio (ele so' cresce; a recebida pode
-    /// ficar atras do maior, mas aumenta a contagem) e o que fica fora dele: as importacoes (so' crescem) e a
-    /// situacao de cada item da caixa. Dois bancos com o mesmo conteudo tem a mesma marca.
+    /// ficar atras do maior, mas aumenta a contagem) e o que fica fora dele: as importacoes (so' crescem), a
+    /// situacao de cada item da caixa e os aplicativos cujos avisos sao lidos. Dois bancos com o mesmo conteudo tem
+    /// a mesma marca.
     ///
     /// # Errors
     /// [`Erro::Banco`] se a leitura falhar.
@@ -179,6 +180,18 @@ impl Banco {
                 impressao.update(texto.as_bytes());
             }
             impressao.update(l.get::<_, i64>(4)?.to_le_bytes());
+        }
+        // Os aplicativos lidos e a conta de cada um (o aviso que vira item ja' muda a caixa acima).
+        let mut fontes = self.con.prepare(
+            "SELECT pacote, conta_id, rotulo, CAST(ligada AS TEXT) FROM fonte_de_captura ORDER BY pacote",
+        )?;
+        let mut linhas = fontes.query([])?;
+        while let Some(l) = linhas.next()? {
+            for coluna in 0..4 {
+                let texto: String = l.get(coluna)?;
+                impressao.update(texto.len().to_le_bytes());
+                impressao.update(texto.as_bytes());
+            }
         }
         let feita = impressao.finalize();
         let mut primeiros = [0u8; 8];

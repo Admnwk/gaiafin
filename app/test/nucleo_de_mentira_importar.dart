@@ -354,6 +354,7 @@ mixin _Importacao {
           plano.where((p) => p.destino == destino).length;
       final resumo = ResumoDaImportacao(
         id: importacao,
+        substituidas: 0,
         conta: d.conta,
         formato: lido.formato,
         quandoMs: DateTime.now().millisecondsSinceEpoch,
@@ -425,6 +426,7 @@ mixin _Importacao {
         ItemDaCaixa(
           id: i.id,
           conta: i.conta,
+          origem: OrigemDoItem.extrato,
           importacao: i.importacao,
           data: i.linha.data,
           valor: i.linha.valor,

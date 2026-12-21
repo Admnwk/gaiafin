@@ -17,6 +17,7 @@
 //! O [`copia`] faz e restaura o backup: um arquivo cifrado que a frase (ou a senha propria do backup) abre.
 
 pub mod banco;
+mod captura;
 mod cartao;
 mod consultas;
 pub mod copia;
@@ -37,6 +38,10 @@ mod tabelas;
 /// Os tipos de valor e do contrato: dinheiro, data, identificador, os registros e a operacao.
 pub use fin_tipos as tipos;
 
+pub use captura::{
+    conteudo_do_aviso, identidade_do_aviso, Aviso, FonteDeCaptura, ResumoDosAvisos, MESMO_AVISO_MS,
+    PACOTE_MAXIMO, TEXTO_DO_AVISO_MAXIMO,
+};
 pub use cartao::{Cartao, Fatura, SituacaoDaFatura};
 pub use consultas::{Habitos, Posicao, Totais};
 pub use erro::Erro;

@@ -203,7 +203,7 @@ fn banco_da_versao_anterior_e_atualizado_sem_perder_nada() {
     }
     let chave = Chave::de_bytes([9u8; 32]);
     let mut banco = Banco::abrir(&caminho, &chave).expect("atualizar");
-    assert_eq!(ESQUEMA, 7);
+    assert_eq!(ESQUEMA, 8);
     assert_eq!(banco.esquema(), Ok(ESQUEMA));
     assert_eq!(banco.ler_meta("saudacao"), Ok(Some("bom dia".to_string())));
     let aparelho = banco.aparelho().expect("aparelho");
@@ -487,6 +487,128 @@ fn as_tabelas_tambem_recusam_valor_e_data_que_o_programa_recusa() {
 }
 
 /// Leva um banco do desenho atual ao da versao 3: tira o que as versoes 5 e 4 puseram.
+/// Leva um banco da versao 8 de volta a' 7: sem os avisos do banco (os itens que vieram de aviso saem da caixa).
+const DESFAZ_A_VERSAO_8: &str = "CREATE TABLE caixa_7 (
+         id TEXT NOT NULL PRIMARY KEY,
+         espaco_id TEXT NOT NULL REFERENCES espaco (id),
+         conta_id TEXT NOT NULL REFERENCES conta (id),
+         importacao_id TEXT NOT NULL REFERENCES importacao (id),
+         valor INTEGER NOT NULL CHECK (valor <> 0),
+         data TEXT NOT NULL CHECK (data IS date(data)),
+         descricao TEXT NOT NULL,
+         fitid TEXT,
+         chave TEXT NOT NULL,
+         candidatos TEXT NOT NULL,
+         situacao TEXT NOT NULL
+             CHECK (situacao IN ('pendente', 'confirmada', 'casada', 'descartada')),
+         lancamento_id TEXT REFERENCES lancamento (id),
+         transferencia_id TEXT REFERENCES transferencia (id),
+         criado_em INTEGER NOT NULL,
+         resolvido_em INTEGER,
+         CHECK ((situacao IN ('confirmada', 'casada'))
+                = ((lancamento_id IS NOT NULL) + (transferencia_id IS NOT NULL) = 1)),
+         CHECK (lancamento_id IS NULL OR transferencia_id IS NULL),
+         CHECK ((situacao = 'pendente') = (resolvido_em IS NULL))
+     ) STRICT, WITHOUT ROWID;
+     INSERT INTO caixa_7 SELECT id, espaco_id, conta_id, importacao_id, valor, data, descricao, fitid, chave,
+         candidatos, situacao, lancamento_id, transferencia_id, criado_em, resolvido_em
+         FROM caixa WHERE captura_id IS NULL;
+     DROP TABLE caixa;
+     ALTER TABLE caixa_7 RENAME TO caixa;
+     CREATE UNIQUE INDEX caixa_chave ON caixa (conta_id, chave);
+     CREATE UNIQUE INDEX caixa_fitid ON caixa (conta_id, fitid) WHERE fitid IS NOT NULL;
+     CREATE INDEX caixa_situacao ON caixa (espaco_id, situacao, data);
+     DROP TABLE captura;
+     DROP TABLE fonte_de_captura;
+     ALTER TABLE importacao DROP COLUMN substituidas;
+     PRAGMA user_version = 7;";
+
+#[test]
+fn banco_da_versao_7_ganha_os_avisos_sem_perder_a_caixa() {
+    let pasta = pasta();
+    let caminho = pasta.path().join("banco.db");
+    let chave = [11u8; 32];
+    let dia = |t: &str| fin_core::tipos::Data::de_iso(t).expect("data");
+    let linha = |data: &str, centavos: i64, texto: &str| fin_importa::Linha {
+        data: dia(data),
+        valor: fin_core::tipos::Dinheiro::de_centavos(centavos),
+        descricao: texto.to_string(),
+        fitid: None,
+        numero: None,
+    };
+    let (casa, corrente) = {
+        let mut banco = Banco::abrir(&caminho, &Chave::de_bytes(chave)).expect("criar");
+        let casa = banco.criar_espaco(espaco_de_teste()).expect("espaco");
+        let corrente: fin_core::tipos::Conta = banco
+            .criar(
+                casa.id,
+                fin_core::tipos::CamposConta {
+                    nome: Some("Corrente".to_string()),
+                    tipo: Some(fin_core::tipos::TipoConta::Corrente),
+                    ..Default::default()
+                },
+            )
+            .expect("conta");
+        banco
+            .importar(
+                casa.id,
+                corrente.id,
+                fin_core::Formato::Planilha,
+                b"x",
+                &[
+                    linha("2026-12-10", -2000, "CONFIRMADA"),
+                    linha("2026-12-11", -3000, "PENDENTE"),
+                ],
+                &[],
+            )
+            .expect("importar");
+        let confirmada = banco
+            .caixa(casa.id)
+            .expect("caixa")
+            .into_iter()
+            .find(|i| i.descricao == "CONFIRMADA")
+            .expect("item");
+        banco
+            .confirmar_item(confirmada.id, fin_core::tipos::CamposLancamento::default())
+            .expect("confirmar");
+        (casa, corrente)
+    };
+    {
+        let con = abrir_cru(&caminho, chave);
+        con.execute_batch(DESFAZ_A_VERSAO_8)
+            .expect("voltar para a versao 7");
+    }
+    let mut banco = Banco::abrir(&caminho, &Chave::de_bytes(chave)).expect("atualizar");
+    assert_eq!(banco.esquema(), Ok(ESQUEMA));
+    // o pendente continua na caixa, vindo da importacao; o resumo antigo tem zero substituidos
+    let caixa = banco.caixa(casa.id).expect("caixa");
+    assert_eq!(caixa.len(), 1);
+    assert_eq!(caixa[0].descricao, "PENDENTE");
+    assert!(caixa[0].importacao.is_some() && caixa[0].captura.is_none());
+    assert_eq!(
+        banco
+            .importacoes_do_arquivo(casa.id, b"x")
+            .expect("importacoes")[0]
+            .substituidas,
+        0
+    );
+    // e o aviso ja' entra
+    banco
+        .guardar_fonte("com.exemplo.banco", corrente.id, "Banco", true)
+        .expect("ligar");
+    let recebido = banco
+        .receber_avisos(&[fin_core::Aviso {
+            pacote: "com.exemplo.banco".to_string(),
+            chave: "k".to_string(),
+            quando: fin_core::tipos::Instante::de_ms(0),
+            data: dia("2026-12-12"),
+            titulo: "Compra".to_string(),
+            texto: "Compra de R$ 5,00 em LOJA".to_string(),
+        }])
+        .expect("receber");
+    assert_eq!(recebido.novos, 1);
+}
+
 /// Leva um banco da versao 7 de volta a' 6: a transferencia sem identidade do extrato, a caixa so' com lancamento.
 const DESFAZ_A_VERSAO_7: &str = "DROP INDEX transferencia_chave_origem;
      DROP INDEX transferencia_chave_destino;
@@ -622,6 +744,8 @@ fn banco_da_versao_6_ganha_a_transferencia_do_extrato_sem_perder_a_caixa() {
     };
     {
         let con = abrir_cru(&caminho, chave);
+        con.execute_batch(DESFAZ_A_VERSAO_8)
+            .expect("desfazer a versao 8");
         con.execute_batch(DESFAZ_A_VERSAO_7)
             .expect("voltar para a versao 6");
     }
@@ -690,6 +814,8 @@ fn banco_da_versao_5_ganha_a_importacao_sem_perder_o_que_tinha() {
     };
     {
         let con = abrir_cru(&caminho, chave);
+        con.execute_batch(DESFAZ_A_VERSAO_8)
+            .expect("desfazer a versao 8");
         con.execute_batch(DESFAZ_A_VERSAO_7)
             .expect("desfazer a versao 7");
         con.execute_batch(DESFAZ_A_VERSAO_6)
@@ -723,6 +849,8 @@ fn banco_da_versao_4_ganha_teto_e_meta_sem_perder_o_que_tinha() {
     };
     {
         let con = abrir_cru(&caminho, chave);
+        con.execute_batch(DESFAZ_A_VERSAO_8)
+            .expect("desfazer a versao 8");
         con.execute_batch(DESFAZ_A_VERSAO_7)
             .expect("desfazer a versao 7");
         con.execute_batch(DESFAZ_A_VERSAO_6)
@@ -780,6 +908,8 @@ fn banco_da_versao_3_ganha_cartao_e_fixas_sem_perder_o_que_tinha() {
     };
     {
         let con = abrir_cru(&caminho, chave);
+        con.execute_batch(DESFAZ_A_VERSAO_8)
+            .expect("desfazer a versao 8");
         con.execute_batch(DESFAZ_A_VERSAO_7)
             .expect("desfazer a versao 7");
         con.execute_batch(DESFAZ_A_VERSAO_6)
@@ -857,6 +987,8 @@ fn banco_da_versao_2_ganha_cor_e_icone_sem_perder_o_que_tinha() {
     };
     {
         let con = abrir_cru(&caminho, chave);
+        con.execute_batch(DESFAZ_A_VERSAO_8)
+            .expect("desfazer a versao 8");
         con.execute_batch(DESFAZ_A_VERSAO_7)
             .expect("desfazer a versao 7");
         con.execute_batch(DESFAZ_A_VERSAO_6)

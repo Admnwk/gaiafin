@@ -8,6 +8,7 @@
 // ignore_for_file: unused_import, unused_element, unnecessary_import, duplicate_ignore, invalid_use_of_internal_member, annotate_overrides, non_constant_identifier_names, curly_braces_in_flow_control_structures, prefer_const_literals_to_create_immutables, unused_field
 
 import 'api.dart';
+import 'api/captura.dart';
 import 'api/copia.dart';
 import 'api/importacao.dart';
 
@@ -47,6 +48,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   AvisoDaLeitura dco_decode_aviso_da_leitura(dynamic raw);
+
+  @protected
+  AvisoDoAparelho dco_decode_aviso_do_aparelho(dynamic raw);
 
   @protected
   bool dco_decode_bool(dynamic raw);
@@ -165,6 +169,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   FiltroDeMovimentos dco_decode_filtro_de_movimentos(dynamic raw);
 
   @protected
+  FonteDeCaptura dco_decode_fonte_de_captura(dynamic raw);
+
+  @protected
   FormatoDoArquivo dco_decode_formato_do_arquivo(dynamic raw);
 
   @protected
@@ -187,6 +194,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<AvisoDaLeitura> dco_decode_list_aviso_da_leitura(dynamic raw);
+
+  @protected
+  List<AvisoDoAparelho> dco_decode_list_aviso_do_aparelho(dynamic raw);
 
   @protected
   List<Categoria> dco_decode_list_categoria(dynamic raw);
@@ -214,6 +224,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<Fatura> dco_decode_list_fatura(dynamic raw);
+
+  @protected
+  List<FonteDeCaptura> dco_decode_list_fonte_de_captura(dynamic raw);
 
   @protected
   List<ItemDaCaixa> dco_decode_list_item_da_caixa(dynamic raw);
@@ -320,6 +333,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Origem dco_decode_origem(dynamic raw);
 
   @protected
+  OrigemDoItem dco_decode_origem_do_item(dynamic raw);
+
+  @protected
   OrigemDoMolde dco_decode_origem_do_molde(dynamic raw);
 
   @protected
@@ -348,6 +364,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ResumoDoBackup dco_decode_resumo_do_backup(dynamic raw);
+
+  @protected
+  ResumoDosAvisos dco_decode_resumo_dos_avisos(dynamic raw);
 
   @protected
   SaldoDaConta dco_decode_saldo_da_conta(dynamic raw);
@@ -426,6 +445,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   AvisoDaLeitura sse_decode_aviso_da_leitura(SseDeserializer deserializer);
+
+  @protected
+  AvisoDoAparelho sse_decode_aviso_do_aparelho(SseDeserializer deserializer);
 
   @protected
   bool sse_decode_bool(SseDeserializer deserializer);
@@ -574,6 +596,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  FonteDeCaptura sse_decode_fonte_de_captura(SseDeserializer deserializer);
+
+  @protected
   FormatoDoArquivo sse_decode_formato_do_arquivo(SseDeserializer deserializer);
 
   @protected
@@ -596,6 +621,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<AvisoDaLeitura> sse_decode_list_aviso_da_leitura(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<AvisoDoAparelho> sse_decode_list_aviso_do_aparelho(
     SseDeserializer deserializer,
   );
 
@@ -633,6 +663,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<Fatura> sse_decode_list_fatura(SseDeserializer deserializer);
+
+  @protected
+  List<FonteDeCaptura> sse_decode_list_fonte_de_captura(
+    SseDeserializer deserializer,
+  );
 
   @protected
   List<ItemDaCaixa> sse_decode_list_item_da_caixa(SseDeserializer deserializer);
@@ -753,6 +788,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Origem sse_decode_origem(SseDeserializer deserializer);
 
   @protected
+  OrigemDoItem sse_decode_origem_do_item(SseDeserializer deserializer);
+
+  @protected
   OrigemDoMolde sse_decode_origem_do_molde(SseDeserializer deserializer);
 
   @protected
@@ -783,6 +821,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ResumoDoBackup sse_decode_resumo_do_backup(SseDeserializer deserializer);
+
+  @protected
+  ResumoDosAvisos sse_decode_resumo_dos_avisos(SseDeserializer deserializer);
 
   @protected
   SaldoDaConta sse_decode_saldo_da_conta(SseDeserializer deserializer);
@@ -872,6 +913,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_aviso_da_leitura(
     AvisoDaLeitura self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_aviso_do_aparelho(
+    AvisoDoAparelho self,
     SseSerializer serializer,
   );
 
@@ -1059,6 +1106,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_fonte_de_captura(
+    FonteDeCaptura self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_formato_do_arquivo(
     FormatoDoArquivo self,
     SseSerializer serializer,
@@ -1085,6 +1138,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_aviso_da_leitura(
     List<AvisoDaLeitura> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_aviso_do_aparelho(
+    List<AvisoDoAparelho> self,
     SseSerializer serializer,
   );
 
@@ -1132,6 +1191,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_list_fatura(List<Fatura> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_fonte_de_captura(
+    List<FonteDeCaptura> self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_list_item_da_caixa(
@@ -1293,6 +1358,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_origem(Origem self, SseSerializer serializer);
 
   @protected
+  void sse_encode_origem_do_item(OrigemDoItem self, SseSerializer serializer);
+
+  @protected
   void sse_encode_origem_do_molde(OrigemDoMolde self, SseSerializer serializer);
 
   @protected
@@ -1325,6 +1393,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_resumo_do_backup(
     ResumoDoBackup self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_resumo_dos_avisos(
+    ResumoDosAvisos self,
     SseSerializer serializer,
   );
 
