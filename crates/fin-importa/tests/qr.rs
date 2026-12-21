@@ -134,6 +134,40 @@ fn pix_sem_valor_e_dinamico() {
     assert_eq!(p.valor.map(|v| v.centavos()), Some(500));
 }
 
+/// O digito da chave nas fronteiras do modulo 11: resto 0 e 1 dao digito 0, resto 2 da' 9 (mutacao E6a 21/12).
+#[test]
+fn digito_da_chave_nas_fronteiras() {
+    let mut vistos = [false; 3];
+    for n in 0..500u32 {
+        let base = format!("35261211222333000181650010000001231{n:08}");
+        let soma: u32 = base
+            .bytes()
+            .rev()
+            .zip((0u32..).map(|i| 2 + i % 8))
+            .map(|(c, p)| (u32::from(c) - 48) * p)
+            .sum();
+        let resto = (soma % 11) as usize;
+        if resto > 2 || vistos[resto] {
+            continue;
+        }
+        vistos[resto] = true;
+        let dv = digito(&base);
+        assert_eq!(dv, if resto < 2 { 0 } else { 9 });
+        let k = format!("{base}{dv}");
+        assert!(
+            matches!(ler_qr(&format!("{SP}{k}|3|1")), Ok(Qr::Nota(_))),
+            "resto {resto}"
+        );
+        // o outro digito da fronteira e' recusado
+        let errado = format!("{base}{}", if dv == 0 { 9 } else { 0 });
+        assert_eq!(
+            ler_qr(&format!("{SP}{errado}|3|1")),
+            Err(QrRecusado::NotaChave)
+        );
+    }
+    assert_eq!(vistos, [true; 3]);
+}
+
 /// O que diz se a cobranca e' da internet: o `01` = `12`, ou so' o endereco sem chave (mutacao E6a 21/12).
 #[test]
 fn pix_dinamico_pela_iniciacao_ou_pelo_endereco_sem_chave() {
