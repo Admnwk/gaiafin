@@ -85,8 +85,16 @@ class AvisosDeMentira implements AvisosDoAparelho {
     );
   }
 
+  /// O codigo da falha que o proximo [apagar] lanca.
+  String? falhaAoApagar;
+
   @override
   Future<void> apagar(Object recibo) async {
+    final falha = falhaAoApagar;
+    if (falha != null) {
+      falhaAoApagar = null;
+      throw Falha(codigo: falha, esperaS: 0);
+    }
     final (ate, p, r) = recibo as (int, int, bool);
     fila.removeWhere((e) => e.$1 <= ate);
     perdidos = (perdidos - p).clamp(0, perdidos);

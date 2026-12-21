@@ -499,6 +499,8 @@ class Sessao extends ChangeNotifier {
       _relatar(erro, pilha, 'ao entregar os avisos do banco');
       // quem usa ve na faixa que os avisos nao entraram agora (e que ficaram guardados no aparelho)
       if (_fase == Fase.aberta && !_demonstracao) {
+        // a noticia agora e' a falha: o resumo de uma entrega anterior nao fica por cima dela
+        _entregaDosAvisos = null;
         _falhaDosAvisos = erro;
         notifyListeners();
       }
@@ -552,7 +554,15 @@ class Sessao extends ChangeNotifier {
           )
         : await nucleo.receberAvisos(fila.avisos);
     final recibo = fila.recibo;
-    if (recibo != null) await avisos.apagar(recibo);
+    if (recibo != null) {
+      try {
+        await avisos.apagar(recibo);
+      } on Object catch (erro, pilha) {
+        // CALADO-OK: quem usa ve o resumo (o lote ja' entrou no banco); a fila que ficou no aparelho volta na
+        // proxima entrega e o banco conta cada aviso como repetido
+        _relatar(erro, pilha, 'ao apagar a fila do aparelho depois da entrega');
+      }
+    }
     if (resumo.comDiaIlegivel.isNotEmpty) {
       // vai ao registro do aplicativo (nao e' erro do aplicativo: a faixa ja' conta quantos), so' as chaves que o
       // aparelho deu (aplicativo e numero do aviso), nunca o texto

@@ -423,4 +423,65 @@ void main() {
       expect(banca.avisos.ligados, unorderedEquals([_banco, 'br.outro.banco']));
     },
   );
+
+  testWidgets('a falha nova toma o lugar do resumo antigo na faixa', (
+    tester,
+  ) async {
+    final banca = await _aberta(tester);
+    final conta = await _conta(banca, 'Corrente');
+    await _ligarOBanco(banca, conta);
+    banca.avisos.chegou(avisoDeCompra());
+    await sairEVoltar(tester, banca, const Duration(seconds: 5));
+    expect(textoDe(tester, 'faixa_dos_avisos'), contains('1 novo na caixa'));
+
+    // sem dispensar a faixa, a entrega seguinte falha
+    banca.avisos
+      ..chegou(avisoDeCompra(chave: '0|br.exemplo.banco|2'))
+      ..falhaAoLer = 'avisos.falha';
+    final antes = FlutterError.onError;
+    FlutterError.onError = (_) {};
+    try {
+      await sairEVoltar(tester, banca, const Duration(seconds: 5));
+    } finally {
+      FlutterError.onError = antes;
+    }
+    final faixa = textoDe(tester, 'faixa_dos_avisos')!;
+    expect(faixa, contains('não entraram agora'));
+    expect(faixa, isNot(contains('1 novo na caixa')));
+  });
+
+  testWidgets(
+    'o aparelho que nao apaga a fila depois do banco aceitar: a faixa conta o que entrou e nada duplica',
+    (tester) async {
+      final banca = await _aberta(tester);
+      final conta = await _conta(banca, 'Corrente');
+      await _ligarOBanco(banca, conta);
+      banca.avisos
+        ..chegou(avisoDeCompra())
+        ..falhaAoApagar = 'avisos.falha';
+      final relatados = <FlutterErrorDetails>[];
+      final antes = FlutterError.onError;
+      FlutterError.onError = relatados.add;
+      try {
+        await sairEVoltar(tester, banca, const Duration(seconds: 5));
+      } finally {
+        FlutterError.onError = antes;
+      }
+      expect(relatados, hasLength(1));
+      expect(await _caixa(banca), hasLength(1));
+      expect(banca.avisos.fila, hasLength(1));
+      final faixa = textoDe(tester, 'faixa_dos_avisos')!;
+      expect(faixa, contains('1 novo na caixa'));
+      expect(faixa, isNot(contains('não entraram')));
+
+      // a fila que ficou volta, e o banco a conta como repetida
+      await sairEVoltar(tester, banca, const Duration(seconds: 5));
+      expect(await _caixa(banca), hasLength(1));
+      expect(banca.avisos.fila, isEmpty);
+      expect(
+        textoDe(tester, 'faixa_dos_avisos'),
+        contains('1 já tinha entrado'),
+      );
+    },
+  );
 }
