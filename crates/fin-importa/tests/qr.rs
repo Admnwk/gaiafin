@@ -134,6 +134,27 @@ fn pix_sem_valor_e_dinamico() {
     assert_eq!(p.valor.map(|v| v.centavos()), Some(500));
 }
 
+/// O hash da v2 com 40 posicoes hexadecimais, e o dia da contingencia com 2 digitos (mutacao E6a 21/12).
+#[test]
+fn hash_da_v2_e_dia_da_contingencia_na_forma() {
+    let k = chave("65", '1');
+    for hash in ["g".repeat(40), "a".repeat(39), "a".repeat(41)] {
+        assert_eq!(
+            ler_qr(&format!("{SP}{k}|2|1|1|{hash}")),
+            Err(QrRecusado::NotaFormato),
+            "{hash}"
+        );
+    }
+    let k = chave("65", '9');
+    for dia in ["5", "005"] {
+        assert_eq!(
+            ler_qr(&format!("{SP}{k}|3|1|{dia}|47.30|2|1|x")),
+            Err(QrRecusado::NotaValor),
+            "{dia}"
+        );
+    }
+}
+
 /// O digito da chave nas fronteiras do modulo 11: resto 0 e 1 dao digito 0, resto 2 da' 9 (mutacao E6a 21/12).
 #[test]
 fn digito_da_chave_nas_fronteiras() {
