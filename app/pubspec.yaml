@@ -16,6 +16,7 @@ dependencies:
   file_selector: ^1.1.0
   image_picker: ^1.2.4
   camera: ^0.12.2
+  url_launcher: ^6.3.3
 
 dev_dependencies:
   flutter_test:

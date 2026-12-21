@@ -143,11 +143,33 @@ String _semEspacosDobrados(String texto) =>
 
 /// O resultado de procurar o QR: o que foi lido, ou o que dizer a quem usa.
 class LeituraDoQr {
-  const LeituraDoQr.lido(QrLido this.lido) : aviso = null;
-  const LeituraDoQr.aviso(String this.aviso) : lido = null;
+  const LeituraDoQr.lido(QrLido this.lido, String this.texto) : aviso = null;
+  const LeituraDoQr.aviso(String this.aviso) : lido = null, texto = null;
 
   final QrLido? lido;
+
+  /// O texto do QR lido (o endereco da nota fica para o "Ver a nota no site").
+  final String? texto;
   final String? aviso;
+}
+
+/// O endereco da consulta da nota, para abrir no navegador: so' http(s), sem usuario no endereco e sem barra
+/// invertida (o nucleo ja' conferiu o host na lista das Secretarias; aqui so' se recusa a forma que o navegador
+/// leria diferente). `null` se nao servir.
+Uri? enderecoDaNota(String texto) {
+  final t = texto.trim();
+  if (t.contains('\\')) return null;
+  final comEsquema = RegExp(r'^https?://', caseSensitive: false).hasMatch(t)
+      ? t
+      : 'https://$t';
+  final uri = Uri.tryParse(comEsquema);
+  if (uri == null ||
+      !(uri.scheme == 'http' || uri.scheme == 'https') ||
+      uri.host.isEmpty ||
+      uri.userInfo.isNotEmpty) {
+    return null;
+  }
+  return uri;
 }
 
 /// Sem QR achado na imagem.
@@ -165,7 +187,7 @@ Future<LeituraDoQr> lerOsQrs(Nucleo nucleo, QrsDaImagem achado) async {
   Falha? recusa;
   for (final texto in achado.textos) {
     try {
-      return LeituraDoQr.lido(await nucleo.lerQr(texto));
+      return LeituraDoQr.lido(await nucleo.lerQr(texto), texto);
     } on Falha catch (f) {
       recusa ??= f;
     }

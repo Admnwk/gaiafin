@@ -18,7 +18,8 @@ Captura no aparelho: notificações do banco (Android) e QR Code do Pix e da not
   pendente, sem duplicar.
 - QR Code na tela de lançar: câmera no Android, imagem no Android e no Windows. O Pix preenche quem recebe e o valor;
   a nota preenche a loja e o mês, e o dia e o valor quando o QR traz. Sem o dia, a tela só salva depois de
-  escolhido. A mesma nota lida de novo avisa; a loja lembra o nome e a categoria do último lançamento dela.
+  escolhido; **Ver a nota no site da SEFAZ** abre a consulta no navegador (só endereço de Secretaria da Fazenda).
+  A mesma nota lida de novo avisa; a loja lembra o nome e a categoria do último lançamento dela.
 - Banco na versão 9 do desenho das tabelas (a atualização é automática ao abrir).
 
 ### Permissões

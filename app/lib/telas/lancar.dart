@@ -142,6 +142,9 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
   /// A nota lida pelo QR: salvo o lancamento, o aparelho lembra a nota (e a loja aprende).
   NotaLida? _notaDoQr;
 
+  /// O endereco da consulta da nota lida, para ver o valor no site da Secretaria.
+  Uri? _siteDaNota;
+
   /// Em quantas parcelas a despesa vai: 1 e' a vista.
   int _parcelas = 1;
 
@@ -276,9 +279,9 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
     if (_sessao.comCamera) {
       final saida = await abrirCamera(context, _sessao);
       if (saida == null || !mounted) return;
-      final lido = saida.lido;
-      if (lido != null) {
-        await _aplicarQr(LeituraDoQr.lido(lido));
+      final leitura = saida.leitura;
+      if (leitura != null) {
+        await _aplicarQr(leitura);
         return;
       }
       // pediu para escolher uma imagem: segue
@@ -350,6 +353,10 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
     _pausa?.cancel();
     setState(() {
       _notaDoQr = nota;
+      final texto = leitura.texto;
+      _siteDaNota = nota == null || texto == null
+          ? null
+          : enderecoDaNota(texto);
       _tipo = .despesa;
       if (daLoja != null && daLoja.dados.natureza == .despesa) {
         _categoria = daLoja.id;
@@ -369,6 +376,16 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
       _descricao = descricao;
       _aviso = aviso.isEmpty ? null : aviso;
     });
+  }
+
+  /// Abre a consulta da nota no navegador do aparelho (o valor esta' la'; o aplicativo nao acessa a internet).
+  Future<void> _verNota() async {
+    final site = _siteDaNota;
+    if (site == null) return;
+    final abriu = await _sessao.abrirEndereco(site);
+    if (!abriu && mounted) {
+      setState(() => _aviso = 'Não deu para abrir o navegador.');
+    }
   }
 
   Future<void> _escolherData() async {
@@ -643,6 +660,16 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
                       onChanged: _aoEscrever,
                       onSubmitted: (_) => _salvar(),
                     ),
+                    if (_siteDaNota != null && !transferencia)
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton.icon(
+                          key: const Key('ver_nota'),
+                          icon: const Icon(Icons.open_in_new),
+                          label: const Text('Ver a nota no site da SEFAZ'),
+                          onPressed: _verNota,
+                        ),
+                      ),
                     titulo(transferencia ? 'Sai de' : 'Conta'),
                     contas(_conta, chave: 'conta', (id) {
                       setState(() {

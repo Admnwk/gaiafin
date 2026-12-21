@@ -7,7 +7,6 @@ import 'dart:async';
 import 'package:camera/camera.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../nucleo.dart';
 import '../qr.dart';
 import '../sessao.dart';
 import '../textos.dart';
@@ -15,10 +14,11 @@ import '../uma_vez.dart';
 
 /// O que a camera devolve: o QR lido, ou ([lido] vazio) o pedido de escolher uma imagem no lugar.
 class SaidaDaCamera {
-  const SaidaDaCamera.lido(QrLido this.lido);
-  const SaidaDaCamera.imagem() : lido = null;
+  const SaidaDaCamera.lido(LeituraDoQr this.leitura);
+  const SaidaDaCamera.imagem() : leitura = null;
 
-  final QrLido? lido;
+  /// O QR lido (com o texto); vazio quando quem usa pediu a imagem.
+  final LeituraDoQr? leitura;
 }
 
 /// Abre a camera para ler o QR Code. `null` se quem usa voltou sem ler.
@@ -154,10 +154,9 @@ class _EstadoDaCamera extends State<TelaCamera> with WidgetsBindingObserver {
 
   void _leu(LeituraDoQr? leitura) {
     if (leitura == null || _saiu || !mounted) return;
-    final lido = leitura.lido;
-    if (lido != null) {
+    if (leitura.lido != null) {
       _saiu = true;
-      Navigator.pop(context, SaidaDaCamera.lido(lido));
+      Navigator.pop(context, SaidaDaCamera.lido(leitura));
       return;
     }
     if (leitura.aviso != _aviso) setState(() => _aviso = leitura.aviso);

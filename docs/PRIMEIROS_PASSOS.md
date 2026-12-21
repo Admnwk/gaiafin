@@ -116,7 +116,8 @@ ou um print da galeria. No Windows o botão escolhe uma imagem. A leitura é fei
 - **Pix:** o nome de quem recebe e o valor, quando o QR traz. A chave Pix de quem recebe não é guardada.
 - **Nota fiscal:** o QR da nota comum só traz a loja (o CNPJ) e o mês; o valor e o dia estão no site da Secretaria
   da Fazenda, que o aplicativo não consulta. Digite o valor do cupom e toque no dia da compra (a tela só salva
-  depois disso: o dia decide a fatura do cartão). A nota emitida sem a Secretaria no ar (contingência) já traz o
+  depois disso: o dia decide a fatura do cartão). **Ver a nota no site da SEFAZ** abre a consulta no navegador do
+  aparelho, para ver o valor. A nota emitida sem a Secretaria no ar (contingência) já traz o
   dia e o valor.
 - Na primeira nota de uma loja a descrição é o CNPJ. Troque pelo nome que quiser e escolha a categoria: a próxima
   nota da mesma loja já vem com esse nome e essa categoria.

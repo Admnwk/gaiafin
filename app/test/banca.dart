@@ -167,8 +167,16 @@ class Banca {
       avisos: avisos,
       agora: () => agora,
       abrirFoto: (foto) => abrirFoto(foto),
+      abrirEndereco: (endereco) async {
+        enderecosAbertos.add(endereco);
+        return abreEndereco;
+      },
     );
   }
+
+  /// Os enderecos que o aplicativo mandou abrir no navegador, e se o navegador abre.
+  final enderecosAbertos = <Uri>[];
+  bool abreEndereco = true;
 
   /// O decodificador da foto do teste: os bytes viram uma imagem de 1 linha; o teste troca para falhar.
   Future<Luminancia> Function(Uint8List foto) abrirFoto = (foto) async =>

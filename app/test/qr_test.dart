@@ -55,6 +55,7 @@ String _linha(WidgetTester tester) =>
 void main() {
   _leitorDeQuadros();
   _notaELoja();
+  _verANota();
 
   group('preenchidoDoQr', () {
     test('Pix com valor: recebedor sem espaco dobrado, hoje, sem aviso', () {
@@ -205,6 +206,12 @@ void main() {
       const FiltroDeMovimentos(limite: 50),
     );
     await digitar(tester, '1290');
+    // o botao "ver a nota" empurra o dia para baixo: rola ate' ele
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('dia_suposto')),
+      120,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.byKey(const Key('dia_suposto')), findsOneWidget);
     // nenhum dia aparece escolhido enquanto o dia e' suposto (jornada no emulador 21/12)
     bool marcado(String rotulo) => tester
@@ -496,5 +503,50 @@ void _notaELoja() {
     )).length;
     expect(depois, antes + 1);
     expect(banca.nucleo.notasLidas, isEmpty);
+  });
+}
+
+void _verANota() {
+  test('endereco da nota: so http(s), sem usuario, sem barra invertida', () {
+    expect(
+      enderecoDaNota('https://www.nfce.fazenda.sp.gov.br/qrcode?p=1|3|1')
+          .toString(),
+      'https://www.nfce.fazenda.sp.gov.br/qrcode?p=1%7C3%7C1',
+    );
+    expect(
+      enderecoDaNota('www.nfce.fazenda.sp.gov.br/qrcode?p=1')?.host,
+      'www.nfce.fazenda.sp.gov.br',
+    );
+    expect(enderecoDaNota('HTTP://WWW.SEFAZ.EXEMPLO.COM.BR/x')?.scheme, 'http');
+    expect(
+      enderecoDaNota(r'https://www.w3.org\@sefaz.exemplo.com.br/x'),
+      isNull,
+    );
+    expect(
+      enderecoDaNota('https://usuario:senha@sefaz.exemplo.com.br/x'),
+      isNull,
+    );
+    expect(enderecoDaNota('javascript:alert(1)'), isNull);
+  });
+
+  testWidgets('a nota oferece ver no site; o Pix nao', (tester) async {
+    final banca = await _naTelaDeLancar(tester);
+    const url = 'https://www.nfce.fazenda.sp.gov.br/qrcode?p=1|3|1';
+    banca.nucleo
+      ..proximosQrs = const QrsDaImagem(textos: [url], ilegiveis: 0)
+      ..qrs[url] = QrLido(nota: _nota());
+    await _lerImagem(tester, banca);
+    await tocar(tester, find.byKey(const Key('ver_nota')));
+    expect(banca.enderecosAbertos.single.host, 'www.nfce.fazenda.sp.gov.br');
+    // o navegador que nao abre avisa
+    banca.abreEndereco = false;
+    await tocar(tester, find.byKey(const Key('ver_nota')));
+    expect(find.text('Não deu para abrir o navegador.'), findsOneWidget);
+    // o Pix lido depois tira o botao
+    banca.nucleo
+      ..proximosQrs = const QrsDaImagem(textos: ['pix-1'], ilegiveis: 0)
+      ..qrs['pix-1'] = const QrLido(pix: _pix);
+    await _lerImagem(tester, banca);
+    expect(find.byKey(const Key('ver_nota')), findsNothing);
   });
 }

@@ -6,6 +6,7 @@ import 'dart:async';
 import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'arquivo.dart';
 import 'avisos.dart';
@@ -60,10 +61,12 @@ class Sessao extends ChangeNotifier {
     this.arquivos = const SeletorDoSistema(),
     this.abrirFoto = luminanciaDaFoto,
     bool? comCamera,
+    Future<bool> Function(Uri endereco)? abrirEndereco,
     DestinoDoBackup? destino,
     AvisosDoAparelho? avisos,
     DateTime Function()? agora,
   }) : comCamera = comCamera ?? Platform.isAndroid,
+       abrirEndereco = abrirEndereco ?? _abrirNoNavegador,
        agora = agora ?? DateTime.now,
        destino = destino ?? _destinoDoSistema,
        avisos = avisos ?? _avisosDoSistema;
@@ -85,6 +88,12 @@ class Sessao extends ChangeNotifier {
 
   /// O QR Code se le pela camera (Android); sem ela (Windows), so' pela imagem.
   final bool comCamera;
+
+  /// Abre o endereco no navegador do aparelho (a consulta da nota). `false` se nao abriu.
+  final Future<bool> Function(Uri endereco) abrirEndereco;
+
+  static Future<bool> _abrirNoNavegador(Uri endereco) =>
+      launchUrl(endereco, mode: LaunchMode.externalApplication);
 
   /// Onde os backups sao gravados e de onde vem o backup a restaurar.
   final DestinoDoBackup destino;
