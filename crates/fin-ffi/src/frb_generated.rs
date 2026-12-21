@@ -3971,11 +3971,13 @@ impl SseDecode for crate::api::captura::ResumoDosAvisos {
         let mut var_repetidos = <u32>::sse_decode(deserializer);
         let mut var_semFonte = <u32>::sse_decode(deserializer);
         let mut var_naoLidos = <u32>::sse_decode(deserializer);
+        let mut var_comDiaIlegivel = <u32>::sse_decode(deserializer);
         return crate::api::captura::ResumoDosAvisos {
             novos: var_novos,
             repetidos: var_repetidos,
             sem_fonte: var_semFonte,
             nao_lidos: var_naoLidos,
+            com_dia_ilegivel: var_comDiaIlegivel,
         };
     }
 }
@@ -5422,6 +5424,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::captura::ResumoDosAvisos {
             self.repetidos.into_into_dart().into_dart(),
             self.sem_fonte.into_into_dart().into_dart(),
             self.nao_lidos.into_into_dart().into_dart(),
+            self.com_dia_ilegivel.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -6769,6 +6772,7 @@ impl SseEncode for crate::api::captura::ResumoDosAvisos {
         <u32>::sse_encode(self.repetidos, serializer);
         <u32>::sse_encode(self.sem_fonte, serializer);
         <u32>::sse_encode(self.nao_lidos, serializer);
+        <u32>::sse_encode(self.com_dia_ilegivel, serializer);
     }
 }
 

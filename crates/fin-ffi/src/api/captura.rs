@@ -102,11 +102,14 @@ pub struct ResumoDosAvisos {
     pub sem_fonte: u32,
     /// Sem dinheiro entrando ou saindo (propaganda, compra recusada).
     pub nao_lidos: u32,
+    /// Com o dia fora de `AAAA-MM-DD` (defeito de quem montou o aviso no aparelho): nao entraram, e a tela avisa.
+    pub com_dia_ilegivel: u32,
 }
 
 /// Entrega um lote de avisos: os que o leitor entende, de aplicativo ligado, viram itens da caixa. O lote entra
-/// inteiro ou nada entra: o aparelho so' apaga a fila depois do `Ok`. O aviso com o dia ilegivel conta como nao
-/// lido (um aviso estragado nao prende a fila inteira).
+/// inteiro ou nada entra: o aparelho so' apaga a fila depois do `Ok`. O aviso com o dia ilegivel fica de fora e
+/// conta em [`ResumoDosAvisos::com_dia_ilegivel`] (um aviso estragado nao prende a fila inteira; o dia LOCAL nao sai
+/// do momento sem o fuso do aparelho).
 ///
 /// # Errors
 /// `sessao.fechada` sem sessao aberta; ou a [`Falha`] com o codigo do erro do nucleo.
@@ -132,7 +135,8 @@ pub fn receber_avisos(avisos: Vec<AvisoDoAparelho>) -> Result<ResumoDosAvisos, F
             novos: r.novos,
             repetidos: r.repetidos,
             sem_fonte: r.sem_fonte,
-            nao_lidos: r.nao_lidos.saturating_add(ilegiveis),
+            nao_lidos: r.nao_lidos,
+            com_dia_ilegivel: ilegiveis,
         })
     })
 }

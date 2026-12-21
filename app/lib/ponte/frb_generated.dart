@@ -3842,13 +3842,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ResumoDosAvisos dco_decode_resumo_dos_avisos(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 4)
-      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
     return ResumoDosAvisos(
       novos: dco_decode_u_32(arr[0]),
       repetidos: dco_decode_u_32(arr[1]),
       semFonte: dco_decode_u_32(arr[2]),
       naoLidos: dco_decode_u_32(arr[3]),
+      comDiaIlegivel: dco_decode_u_32(arr[4]),
     );
   }
 
@@ -5413,11 +5414,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_repetidos = sse_decode_u_32(deserializer);
     var var_semFonte = sse_decode_u_32(deserializer);
     var var_naoLidos = sse_decode_u_32(deserializer);
+    var var_comDiaIlegivel = sse_decode_u_32(deserializer);
     return ResumoDosAvisos(
       novos: var_novos,
       repetidos: var_repetidos,
       semFonte: var_semFonte,
       naoLidos: var_naoLidos,
+      comDiaIlegivel: var_comDiaIlegivel,
     );
   }
 
@@ -6747,6 +6750,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_u_32(self.repetidos, serializer);
     sse_encode_u_32(self.semFonte, serializer);
     sse_encode_u_32(self.naoLidos, serializer);
+    sse_encode_u_32(self.comDiaIlegivel, serializer);
   }
 
   @protected

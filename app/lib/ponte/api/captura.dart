@@ -39,8 +39,9 @@ Future<FonteDeCaptura> guardarFonte({
 );
 
 /// Entrega um lote de avisos: os que o leitor entende, de aplicativo ligado, viram itens da caixa. O lote entra
-/// inteiro ou nada entra: o aparelho so' apaga a fila depois do `Ok`. O aviso com o dia ilegivel conta como nao
-/// lido (um aviso estragado nao prende a fila inteira).
+/// inteiro ou nada entra: o aparelho so' apaga a fila depois do `Ok`. O aviso com o dia ilegivel fica de fora e
+/// conta em [`ResumoDosAvisos::com_dia_ilegivel`] (um aviso estragado nao prende a fila inteira; o dia LOCAL nao sai
+/// do momento sem o fuso do aparelho).
 ///
 /// # Errors
 /// `sessao.fechada` sem sessao aberta; ou a [`Falha`] com o codigo do erro do nucleo.
@@ -149,11 +150,15 @@ class ResumoDosAvisos {
   /// Sem dinheiro entrando ou saindo (propaganda, compra recusada).
   final int naoLidos;
 
+  /// Com o dia fora de `AAAA-MM-DD` (defeito de quem montou o aviso no aparelho): nao entraram, e a tela avisa.
+  final int comDiaIlegivel;
+
   const ResumoDosAvisos({
     required this.novos,
     required this.repetidos,
     required this.semFonte,
     required this.naoLidos,
+    required this.comDiaIlegivel,
   });
 
   @override
@@ -161,7 +166,8 @@ class ResumoDosAvisos {
       novos.hashCode ^
       repetidos.hashCode ^
       semFonte.hashCode ^
-      naoLidos.hashCode;
+      naoLidos.hashCode ^
+      comDiaIlegivel.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -171,5 +177,6 @@ class ResumoDosAvisos {
           novos == other.novos &&
           repetidos == other.repetidos &&
           semFonte == other.semFonte &&
-          naoLidos == other.naoLidos;
+          naoLidos == other.naoLidos &&
+          comDiaIlegivel == other.comDiaIlegivel;
 }

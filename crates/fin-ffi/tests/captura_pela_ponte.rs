@@ -115,6 +115,7 @@ fn ligar_entregar_e_ver_na_caixa() {
             repetidos: 1,
             sem_fonte: 0,
             nao_lidos: 1,
+            com_dia_ilegivel: 0,
         }
     );
     let itens = caixa(espaco).expect("caixa");
@@ -127,7 +128,7 @@ fn ligar_entregar_e_ver_na_caixa() {
 }
 
 #[test]
-fn dia_ilegivel_conta_como_nao_lido_e_o_resto_entra_e_pacote_estranho_e_recusado() {
+fn dia_ilegivel_fica_de_fora_contado_e_o_resto_entra_e_pacote_estranho_e_recusado() {
     let (_b, espaco, conta) = bancada();
     guardar_fonte(PACOTE.into(), conta.clone(), "Banco".into(), true).expect("ligar");
     assert_eq!(
@@ -140,7 +141,8 @@ fn dia_ilegivel_conta_como_nao_lido_e_o_resto_entra_e_pacote_estranho_e_recusado
             novos: 2,
             repetidos: 0,
             sem_fonte: 0,
-            nao_lidos: 1,
+            nao_lidos: 0,
+            com_dia_ilegivel: 1,
         })
     );
     assert_eq!(caixa(espaco).expect("caixa").len(), 2);
