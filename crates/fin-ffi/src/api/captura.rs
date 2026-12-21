@@ -105,32 +105,34 @@ pub struct ResumoDosAvisos {
 }
 
 /// Entrega um lote de avisos: os que o leitor entende, de aplicativo ligado, viram itens da caixa. O lote entra
-/// inteiro ou nada entra: o aparelho so' apaga a fila depois do `Ok`.
+/// inteiro ou nada entra: o aparelho so' apaga a fila depois do `Ok`. O aviso com o dia ilegivel conta como nao
+/// lido (um aviso estragado nao prende a fila inteira).
 ///
 /// # Errors
-/// `sessao.fechada` sem sessao aberta; `data.invalida` se o dia de um aviso nao for `AAAA-MM-DD` valido (nada
-/// entra); ou a [`Falha`] com o codigo do erro do nucleo.
+/// `sessao.fechada` sem sessao aberta; ou a [`Falha`] com o codigo do erro do nucleo.
 pub fn receber_avisos(avisos: Vec<AvisoDoAparelho>) -> Result<ResumoDosAvisos, Falha> {
     com_banco(|banco| {
-        let avisos = avisos
-            .into_iter()
-            .map(|a| {
-                Ok(fin_core::Aviso {
-                    data: data_de(&a.data)?,
+        let mut ilegiveis = 0u32;
+        let mut bons = Vec::with_capacity(avisos.len());
+        for a in avisos {
+            match data_de(&a.data) {
+                Ok(data) => bons.push(fin_core::Aviso {
+                    data,
                     pacote: a.pacote,
                     chave: a.chave,
                     quando: Instante::de_ms(a.quando_ms),
                     titulo: a.titulo,
                     texto: a.texto,
-                })
-            })
-            .collect::<Result<Vec<_>, fin_core::Erro>>()?;
-        let r = banco.receber_avisos(&avisos)?;
+                }),
+                Err(_) => ilegiveis = ilegiveis.saturating_add(1),
+            }
+        }
+        let r = banco.receber_avisos(&bons)?;
         Ok(ResumoDosAvisos {
             novos: r.novos,
             repetidos: r.repetidos,
             sem_fonte: r.sem_fonte,
-            nao_lidos: r.nao_lidos,
+            nao_lidos: r.nao_lidos.saturating_add(ilegiveis),
         })
     })
 }

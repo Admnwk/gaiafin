@@ -334,3 +334,34 @@ fn conta_excluida_depois_de_ligar_nao_recebe() {
         Ok(resumo(0, 0, 1, 0))
     );
 }
+
+#[test]
+fn mesmo_texto_e_mesma_chave_em_outro_momento_e_outra_compra() {
+    // Muitos aplicativos usam a mesma chave para todo aviso: o momento separa duas compras iguais; o mesmo aviso
+    // reposto em ate' um minuto e' o mesmo.
+    let mut b = bancada();
+    let casa = espaco(&mut b.banco, "Casa");
+    let corrente = conta(&mut b.banco, casa.id, "Corrente");
+    b.banco
+        .guardar_fonte(PACOTE, corrente.id, "Banco Exemplo", true)
+        .expect("ligar");
+    let cafe = aviso(
+        "sempre-a-mesma",
+        "2026-12-10",
+        "Compra de R$ 6,00 em CAFE EXEMPLO",
+    );
+    let em = |ms: i64| Aviso {
+        quando: Instante::de_ms(1_797_000_000_000 + ms),
+        ..cafe.clone()
+    };
+    assert_eq!(
+        b.banco.receber_avisos(&[em(0), em(30_000), em(300_000)]),
+        Ok(resumo(2, 1, 0, 0))
+    );
+    // o mesmo de novo em outro lote: repetido
+    assert_eq!(
+        b.banco.receber_avisos(&[em(300_000)]),
+        Ok(resumo(0, 1, 0, 0))
+    );
+    assert_eq!(b.banco.itens_na_caixa(casa.id), Ok(2));
+}

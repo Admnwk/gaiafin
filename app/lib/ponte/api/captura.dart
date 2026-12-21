@@ -24,7 +24,7 @@ Future<List<FonteDeCaptura>> fontesDeCaptura() =>
 /// Liga (ou desliga) um aplicativo, na conta escolhida.
 ///
 /// # Errors
-/// `sessao.fechada` sem sessao aberta; `dado.texto` se o pacote nao tiver a forma de identificador de aplicativo
+/// `sessao.fechada` sem sessao aberta; `texto.invalido` se o pacote nao tiver a forma de identificador de aplicativo
 /// ou o rotulo for vazio ou grande demais; `registro.referencia` se a conta nao existir.
 Future<FonteDeCaptura> guardarFonte({
   required String pacote,
@@ -39,11 +39,11 @@ Future<FonteDeCaptura> guardarFonte({
 );
 
 /// Entrega um lote de avisos: os que o leitor entende, de aplicativo ligado, viram itens da caixa. O lote entra
-/// inteiro ou nada entra: o aparelho so' apaga a fila depois do `Ok`.
+/// inteiro ou nada entra: o aparelho so' apaga a fila depois do `Ok`. O aviso com o dia ilegivel conta como nao
+/// lido (um aviso estragado nao prende a fila inteira).
 ///
 /// # Errors
-/// `sessao.fechada` sem sessao aberta; `dado.data` se o dia de um aviso nao for `AAAA-MM-DD` valido (nada
-/// entra); ou a [`Falha`] com o codigo do erro do nucleo.
+/// `sessao.fechada` sem sessao aberta; ou a [`Falha`] com o codigo do erro do nucleo.
 Future<ResumoDosAvisos> receberAvisos({
   required List<AvisoDoAparelho> avisos,
 }) => RustLib.instance.api.crateApiCapturaReceberAvisos(avisos: avisos);

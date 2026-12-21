@@ -437,7 +437,8 @@ fn transferencia_do_extrato(tx: &Transaction<'_>) -> Result<(), Erro> {
 /// Versao 8: o aviso do aplicativo do banco no celular vira sugestao na caixa.
 ///
 /// `fonte_de_captura` diz quais aplicativos quem usa ligou e em que conta cai o aviso de cada um; `captura` guarda a
-/// identidade de cada aviso que virou item (o mesmo aviso de novo e' reconhecido). A `importacao` nao muda de forma
+/// identidade de cada aviso que virou item e o conteudo dele sem o momento (o mesmo aviso de novo, ou reposto em
+/// seguida, e' reconhecido). A `importacao` nao muda de forma
 /// (ela e' a mae da `caixa`, com a chave estrangeira ligada): ganha so' a contagem dos avisos que o extrato
 /// substituiu. A `caixa` e' refeita: o item vem de uma importacao OU de uma captura, e ganha a situacao
 /// `substituida` (o aviso pendente que a linha do extrato tomou o lugar).
@@ -458,9 +459,11 @@ fn captura(tx: &Transaction<'_>) -> Result<(), Erro> {
             conta_id TEXT NOT NULL REFERENCES conta (id),
             pacote TEXT NOT NULL,
             identidade TEXT NOT NULL UNIQUE,
+            conteudo TEXT NOT NULL,
             quando INTEGER NOT NULL,
             recebida_em INTEGER NOT NULL
         ) STRICT, WITHOUT ROWID;
+        CREATE INDEX captura_conteudo ON captura (conteudo, quando);
 
         ALTER TABLE importacao ADD COLUMN substituidas INTEGER NOT NULL DEFAULT 0 CHECK (substituidas >= 0);
 

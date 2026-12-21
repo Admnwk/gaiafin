@@ -6,8 +6,8 @@
 //!
 //! So' os aplicativos que quem usa ligou ([`FonteDeCaptura`]) sao lidos, cada um na conta que ele escolheu. O aviso
 //! que o leitor entende vira um item pendente, nunca um lancamento: quem usa confirma, casa ou descarta. O mesmo
-//! aviso de novo (o celular repete, ou atualiza com o mesmo texto) e' reconhecido pela identidade e nao entra duas
-//! vezes. O item do aviso nao da' identidade de extrato ao que vira: o extrato que chegar depois casa com o
+//! aviso de novo (a fila reenviada, ou o aviso atualizado com o mesmo texto em ate' [`MESMO_AVISO_MS`]) e'
+//! reconhecido e nao entra duas vezes; o mesmo texto mais tarde e' outra compra. O item do aviso nao da' identidade de extrato ao que vira: o extrato que chegar depois casa com o
 //! lancamento confirmado, ou toma o lugar do aviso ainda pendente (ver [`Banco::importar`]).
 
 use crate::banco::{novo_id, Banco};
@@ -25,6 +25,13 @@ pub const PACOTE_MAXIMO: usize = 255;
 
 /// O maior texto de um aviso (titulo e texto, cada um) aceito; acima disso o aviso nao e' lido.
 pub const TEXTO_DO_AVISO_MAXIMO: usize = 4096;
+
+/// O mesmo conteudo (pacote, chave, titulo e texto) reposto ate' este tanto depois e' o mesmo aviso (o aparelho
+/// atualiza o aviso); depois disso e' outra compra (muito aplicativo usa a mesma chave para todo aviso).
+pub const MESMO_AVISO_MS: i64 = 60_000;
+
+/// A descricao do item quando a do aviso nao serve.
+const DESCRICAO_PADRAO: &str = "Aviso do banco";
 
 /// Um aplicativo cujos avisos sao lidos.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -83,16 +90,22 @@ pub struct ResumoDosAvisos {
     pub nao_lidos: u32,
 }
 
-/// A identidade de um aviso: BLAKE2b-256 de pacote, chave, titulo e texto, em hexadecimal minusculo. O momento nao
-/// entra: o aparelho que atualiza o mesmo aviso com o mesmo texto da' a mesma identidade.
+/// O conteudo de um aviso sem o momento: BLAKE2b-256 de pacote, chave, titulo e texto, em hexadecimal minusculo.
 #[must_use]
-pub fn identidade_do_aviso(aviso: &Aviso) -> String {
+pub fn conteudo_do_aviso(aviso: &Aviso) -> String {
     let mut h = Blake2b256::new();
     for parte in [&aviso.pacote, &aviso.chave, &aviso.titulo, &aviso.texto] {
         h.update((parte.len() as u64).to_le_bytes());
         h.update(parte.as_bytes());
     }
     h.finalize().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// A identidade de um aviso: o conteudo e o momento. A mesma entrega de novo (a fila do aparelho reenviada) da' a
+/// mesma identidade.
+#[must_use]
+pub fn identidade_do_aviso(aviso: &Aviso) -> String {
+    format!("{}@{}", conteudo_do_aviso(aviso), aviso.quando.ms())
 }
 
 fn pacote_valido(pacote: &str) -> bool {
@@ -240,9 +253,17 @@ impl Banco {
                 continue;
             }
             let identidade = identidade_do_aviso(aviso);
+            let conteudo = conteudo_do_aviso(aviso);
+            let quando = aviso.quando.ms();
             let ja_entrou: bool = tx.query_row(
-                "SELECT EXISTS (SELECT 1 FROM captura WHERE identidade = ?1)",
-                [&identidade],
+                "SELECT EXISTS (SELECT 1 FROM captura WHERE identidade = ?1)
+                     OR EXISTS (SELECT 1 FROM captura WHERE conteudo = ?2 AND quando BETWEEN ?3 AND ?4)",
+                (
+                    &identidade,
+                    &conteudo,
+                    quando.saturating_sub(MESMO_AVISO_MS),
+                    quando.saturating_add(MESMO_AVISO_MS),
+                ),
                 |l| l.get(0),
             )?;
             if ja_entrou {
@@ -260,9 +281,10 @@ impl Banco {
                 resumo.nao_lidos = resumo.nao_lidos.saturating_add(1);
                 continue;
             };
-            let Ok(descricao) = fin_tipos::texto::descricao(&lida.descricao) else {
-                resumo.nao_lidos = resumo.nao_lidos.saturating_add(1);
-                continue;
+            // A descricao que o leitor achou nao serve (vazia, grande): o dinheiro fica, com a descricao padrao.
+            let descricao = match fin_tipos::texto::descricao(&lida.descricao) {
+                Ok(d) if !d.is_empty() => d,
+                _ => DESCRICAO_PADRAO.to_string(),
             };
             let linha = LinhaDoExtrato {
                 data: aviso.data,
@@ -282,15 +304,17 @@ impl Banco {
             .collect();
             let captura = novo_id(Relogio::novo(agora, 0))?;
             tx.execute(
-                "INSERT INTO captura (id, espaco_id, conta_id, pacote, identidade, quando, recebida_em)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                "INSERT INTO captura (id, espaco_id, conta_id, pacote, identidade, conteudo, quando,
+                                      recebida_em)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
                 (
                     captura.to_string(),
                     fonte.espaco.to_string(),
                     fonte.conta.to_string(),
                     &aviso.pacote,
                     &identidade,
-                    aviso.quando.ms(),
+                    &conteudo,
+                    quando,
                     agora,
                 ),
             )?;

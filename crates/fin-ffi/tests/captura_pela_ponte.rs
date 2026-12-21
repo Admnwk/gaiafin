@@ -127,21 +127,27 @@ fn ligar_entregar_e_ver_na_caixa() {
 }
 
 #[test]
-fn dia_ilegivel_recusa_o_lote_inteiro_e_pacote_estranho_e_recusado() {
+fn dia_ilegivel_conta_como_nao_lido_e_o_resto_entra_e_pacote_estranho_e_recusado() {
     let (_b, espaco, conta) = bancada();
     guardar_fonte(PACOTE.into(), conta.clone(), "Banco".into(), true).expect("ligar");
     assert_eq!(
-        codigo(receber_avisos(vec![
+        receber_avisos(vec![
             aviso("k1", "2026-12-10", "Compra de R$ 1,00 em LOJA"),
-            aviso("k2", "10/12/2026", "Compra de R$ 2,00 em LOJA"),
-        ])),
-        "data.invalida"
+            aviso("k2", "2026-02-30", "Compra de R$ 2,00 em LOJA"),
+            aviso("k3", "2026-12-11", "Compra de R$ 3,00 em LOJA"),
+        ]),
+        Ok(ResumoDosAvisos {
+            novos: 2,
+            repetidos: 0,
+            sem_fonte: 0,
+            nao_lidos: 1,
+        })
     );
-    assert_eq!(caixa(espaco).expect("caixa").len(), 0);
+    assert_eq!(caixa(espaco).expect("caixa").len(), 2);
     assert_eq!(
         codigo(guardar_fonte(
             "com exemplo".into(),
-            conta,
+            conta.clone(),
             "Banco".into(),
             true
         )),

@@ -39,8 +39,8 @@ mod tabelas;
 pub use fin_tipos as tipos;
 
 pub use captura::{
-    identidade_do_aviso, Aviso, FonteDeCaptura, ResumoDosAvisos, PACOTE_MAXIMO,
-    TEXTO_DO_AVISO_MAXIMO,
+    conteudo_do_aviso, identidade_do_aviso, Aviso, FonteDeCaptura, ResumoDosAvisos, MESMO_AVISO_MS,
+    PACOTE_MAXIMO, TEXTO_DO_AVISO_MAXIMO,
 };
 pub use cartao::{Cartao, Fatura, SituacaoDaFatura};
 pub use consultas::{Habitos, Posicao, Totais};
