@@ -12,8 +12,12 @@ import org.json.JSONException
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
-import java.security.GeneralSecurityException
 import java.security.KeyStore
+import java.security.SecureRandom
+import java.security.UnrecoverableKeyException
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -42,8 +46,12 @@ class Fila private constructor(private val arquivo: File) {
         val texto: String,
     )
 
-    /** O conteudo da fila. [recomecada]: o arquivo anterior nao abriu (chave do cofre perdida) e foi trocado. */
+    /**
+     * O conteudo da fila. [recomecada]: o arquivo anterior nao abriu (chave do cofre perdida, arquivo estragado) e foi
+     * posto de lado. [epoca] muda a cada recomeco: o recibo lido antes nao apaga o que chegou depois dele.
+     */
     data class Estado(
+        val epoca: Long,
         val proximo: Long,
         val perdidos: Int,
         val recomecada: Boolean,
@@ -78,8 +86,10 @@ class Fila private constructor(private val arquivo: File) {
      * Apaga o que o aplicativo ja' entregou ao banco: os avisos de numero ate' [ate], e desconta os [perdidos] e o
      * aviso de "recomecada" que ele ja' mostrou. O que chegou depois da leitura fica.
      */
-    fun apagarAte(ate: Long, perdidos: Int, recomecada: Boolean) = synchronized(TRAVA) {
+    fun apagarAte(epoca: Long, ate: Long, perdidos: Int, recomecada: Boolean) = synchronized(TRAVA) {
         val atual = ler()
+        // a fila recomecou depois da leitura: o recibo e' de outra fila, nada dela se apaga
+        if (atual.epoca != epoca) return@synchronized
         gravar(
             atual.copy(
                 perdidos = (atual.perdidos - perdidos).coerceAtLeast(0),
@@ -89,27 +99,38 @@ class Fila private constructor(private val arquivo: File) {
         )
     }
 
+    /**
+     * Le a fila. So' o defeito DEFINITIVO recomeca (arquivo cortado, cifra que nao confere, chave que nao volta, conteudo
+     * que nao e' a fila); a falha passageira do cofre de chaves ou do disco sobe e o arquivo fica intacto para a
+     * proxima tentativa.
+     */
     private fun ler(): Estado {
-        if (!arquivo.exists()) return VAZIA
-        return try {
-            val bytes = arquivo.readBytes()
-            if (bytes.size <= VETOR) throw IOException()
+        if (!arquivo.exists()) return nova(recomecada = false)
+        val bytes = arquivo.readBytes()
+        if (bytes.size <= VETOR) return recomecar()
+        val claro = try {
             val cifra = Cipher.getInstance(TRANSFORMACAO).apply {
                 init(Cipher.DECRYPT_MODE, chave(), GCMParameterSpec(128, bytes.copyOfRange(0, VETOR)))
             }
-            deJson(JSONObject(String(cifra.doFinal(bytes, VETOR, bytes.size - VETOR), Charsets.UTF_8)))
-        } catch (e: GeneralSecurityException) {
-            recomecar()
+            cifra.doFinal(bytes, VETOR, bytes.size - VETOR)
+        } catch (e: AEADBadTagException) {
+            return recomecar()
+        } catch (e: UnrecoverableKeyException) {
+            return recomecar()
+        }
+        return try {
+            deJson(JSONObject(String(claro, Charsets.UTF_8)))
         } catch (e: JSONException) {
-            recomecar()
-        } catch (e: IOException) {
             recomecar()
         }
     }
 
-    /** O arquivo nao abre (chave perdida, arquivo cortado): recomeca vazia, marcada, para a tela avisar. */
+    /** A fila nao abre de vez: o arquivo vai para o lado (nao e' apagado) e a fila recomeca marcada, para a tela avisar. */
     private fun recomecar(): Estado {
-        val nova = VAZIA.copy(recomecada = true)
+        val deLado = File(arquivo.parentFile, arquivo.name + ".estragada")
+        deLado.delete()
+        if (!arquivo.renameTo(deLado)) throw IOException("fila: por de lado")
+        val nova = nova(recomecada = true)
         gravar(nova)
         return nova
     }
@@ -140,7 +161,13 @@ class Fila private constructor(private val arquivo: File) {
         private const val TRANSFORMACAO = "AES/GCM/NoPadding"
         private const val COFRE_DO_SISTEMA = "AndroidKeyStore"
         private const val APELIDO = "gaiafin.fila"
-        private val VAZIA = Estado(1, 0, false, emptyList())
+        private val SORTE = SecureRandom()
+
+        /** Uma fila vazia, de epoca nova. */
+        private fun nova(recomecada: Boolean) = Estado(SORTE.nextLong(), 1, 0, recomecada, emptyList())
+
+        /** Toda leitura e gravacao da fila, uma de cada vez e fora da thread da tela (o leitor e o canal rodam nela). */
+        val TRABALHO: ExecutorService = Executors.newSingleThreadExecutor()
 
         private fun Int.saturatingInc(): Int = if (this == Int.MAX_VALUE) this else this + 1
 
@@ -162,6 +189,7 @@ class Fila private constructor(private val arquivo: File) {
         }
 
         private fun paraJson(estado: Estado): JSONObject = JSONObject()
+            .put("epoca", estado.epoca)
             .put("proximo", estado.proximo)
             .put("perdidos", estado.perdidos)
             .put("recomecada", estado.recomecada)
@@ -197,7 +225,7 @@ class Fila private constructor(private val arquivo: File) {
                     a.getString("texto"),
                 )
             }
-            return Estado(json.getLong("proximo"), json.getInt("perdidos"), json.getBoolean("recomecada"), avisos)
+            return Estado(json.getLong("epoca"), json.getLong("proximo"), json.getInt("perdidos"), json.getBoolean("recomecada"), avisos)
         }
 
         @Volatile

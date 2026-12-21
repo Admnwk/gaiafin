@@ -11,6 +11,8 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import androidx.core.app.NotificationManagerCompat
 import io.flutter.plugin.common.MethodCall
@@ -18,7 +20,6 @@ import io.flutter.plugin.common.MethodChannel
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
-import java.security.GeneralSecurityException
 
 /**
  * O que o aplicativo sabe dos avisos do banco sem abrir o banco: quais aplicativos estao ligados (o banco e' a
@@ -32,18 +33,25 @@ class Avisos private constructor(private val contexto: Context) {
     fun ligado(pacote: String): Boolean = gaveta.getStringSet(LIGADOS, emptySet())?.contains(pacote) == true
 
     /** Guarda o nome do aplicativo que avisou, para a tela oferecer. So' o nome: o conteudo nao fica. */
-    fun anotarVisto(pacote: String) = synchronized(TRAVA) {
-        val vistos = vistos()
-        if (vistos.has(pacote)) return
-        // os mais antigos saem quando a lista enche: e' so' a oferta da tela
-        while (vistos.length() >= VISTOS_MAXIMO) vistos.remove(vistos.keys().next())
-        vistos.put(pacote, rotulo(pacote))
-        gaveta.edit().putString(VISTOS, vistos.toString()).apply()
+    fun anotarVisto(pacote: String) {
+        synchronized(TRAVA) {
+            val vistos = vistos()
+            if (vistos.has(pacote)) return
+            // os mais antigos saem quando a lista enche: e' so' a oferta da tela
+            while (vistos.length() >= VISTOS_MAXIMO) vistos.remove(vistos.keys().next())
+            vistos.put(pacote, rotulo(pacote))
+            gaveta.edit().putString(VISTOS, vistos.toString()).apply()
+        }
     }
 
-    fun contarPerdido() = synchronized(TRAVA) {
-        val atual = gaveta.getInt(PERDIDOS, 0)
-        if (atual < Int.MAX_VALUE) gaveta.edit().putInt(PERDIDOS, atual + 1).apply()
+    /** Conta o aviso que nao chegou a' fila. Grava na hora (`commit`): o processo pode morrer logo depois. */
+    fun contarPerdido() {
+        synchronized(TRAVA) {
+            val atual = gaveta.getInt(PERDIDOS, 0)
+            if (atual < Int.MAX_VALUE && !gaveta.edit().putInt(PERDIDOS, atual + 1).commit()) {
+                throw IOException("perdidos: gravar")
+            }
+        }
     }
 
     private fun vistos(): JSONObject = try {
@@ -61,30 +69,52 @@ class Avisos private constructor(private val contexto: Context) {
         pacote
     }
 
+    /**
+     * O canal da tela. O que toca o disco ou a cifra roda na fila de trabalho da [Fila] (a mesma do leitor, uma coisa
+     * de cada vez) e responde na thread da tela; qualquer falha volta como `avisos.falha`, nunca derruba o aplicativo.
+     */
     fun atender(chamada: MethodCall, resposta: MethodChannel.Result) {
-        try {
-            when (chamada.method) {
-                "acesso" -> resposta.success(acesso())
-                "abrirAjuste" -> resposta.success(abrirAjuste())
-                "ligar" -> {
-                    val pacotes = chamada.argument<List<String>>("pacotes") ?: throw IOException()
-                    gaveta.edit().putStringSet(LIGADOS, pacotes.toSet()).apply()
-                    resposta.success(null)
-                }
-                "vistos" -> resposta.success(listaDosVistos())
-                "ler" -> resposta.success(ler())
-                "apagar" -> {
-                    apagar(chamada.argument<Map<String, Any?>>("recibo") ?: throw IOException())
-                    resposta.success(null)
-                }
-                else -> resposta.notImplemented()
+        when (chamada.method) {
+            "acesso" -> responder(resposta) { acesso() }
+            "abrirAjuste" -> responder(resposta) { abrirAjuste() }
+            "ligar" -> naFila(resposta) {
+                val pacotes = chamada.argument<List<String>>("pacotes") ?: throw IOException()
+                if (!gaveta.edit().putStringSet(LIGADOS, pacotes.toSet()).commit()) throw IOException()
+                null
             }
-        } catch (e: GeneralSecurityException) {
+            "vistos" -> naFila(resposta) { listaDosVistos() }
+            "ler" -> naFila(resposta) { ler() }
+            "apagar" -> naFila(resposta) {
+                apagar(chamada.argument<Map<String, Any?>>("recibo") ?: throw IOException())
+                null
+            }
+            else -> resposta.notImplemented()
+        }
+    }
+
+    private fun responder(resposta: MethodChannel.Result, passo: () -> Any?) {
+        val resultado = try {
+            passo()
+        } catch (e: Exception) {
             resposta.error(FALHA, null, null)
-        } catch (e: IOException) {
-            resposta.error(FALHA, null, null)
-        } catch (e: ClassCastException) {
-            resposta.error(FALHA, null, null)
+            return
+        }
+        resposta.success(resultado)
+    }
+
+    private fun naFila(resposta: MethodChannel.Result, passo: () -> Any?) {
+        Fila.TRABALHO.execute {
+            val resultado: Result<Any?> = try {
+                Result.success(passo())
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+            tela.post {
+                resultado.fold(
+                    onSuccess = { resposta.success(it) },
+                    onFailure = { resposta.error(FALHA, null, null) },
+                )
+            }
         }
     }
 
@@ -122,6 +152,8 @@ class Avisos private constructor(private val contexto: Context) {
     }
 
     /** A fila inteira e o recibo que o [apagar] usa: so' o que foi lido aqui sai depois. */
+    private val tela = Handler(Looper.getMainLooper())
+
     private fun ler(): Map<String, Any?> {
         val estado = Fila.de(contexto).estado()
         val fora = gaveta.getInt(PERDIDOS, 0)
@@ -139,6 +171,7 @@ class Avisos private constructor(private val contexto: Context) {
             "perdidos" to saturar(estado.perdidos.toLong() + fora),
             "recomecada" to estado.recomecada,
             "recibo" to mapOf(
+                "epoca" to estado.epoca,
                 "ate" to (estado.avisos.lastOrNull()?.numero ?: 0L),
                 "perdidos" to estado.perdidos,
                 "fora" to fora,
@@ -148,14 +181,15 @@ class Avisos private constructor(private val contexto: Context) {
     }
 
     private fun apagar(recibo: Map<String, Any?>) {
+        val epoca = (recibo["epoca"] as? Number)?.toLong() ?: throw IOException()
         val ate = (recibo["ate"] as? Number)?.toLong() ?: throw IOException()
         val perdidos = (recibo["perdidos"] as? Number)?.toInt() ?: throw IOException()
         val fora = (recibo["fora"] as? Number)?.toInt() ?: throw IOException()
         val recomecada = recibo["recomecada"] as? Boolean ?: throw IOException()
-        Fila.de(contexto).apagarAte(ate, perdidos, recomecada)
+        Fila.de(contexto).apagarAte(epoca, ate, perdidos, recomecada)
         synchronized(TRAVA) {
             val atual = gaveta.getInt(PERDIDOS, 0)
-            gaveta.edit().putInt(PERDIDOS, (atual - fora).coerceAtLeast(0)).apply()
+            if (!gaveta.edit().putInt(PERDIDOS, (atual - fora).coerceAtLeast(0)).commit()) throw IOException()
         }
     }
 
