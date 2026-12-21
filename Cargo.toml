@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/fin-tipos", "crates/fin-core", "crates/fin-importa", "crates/fin-ffi"]
 
 [workspace.package]
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 edition = "2021"
 rust-version = "1.89"
 license = "MPL-2.0"

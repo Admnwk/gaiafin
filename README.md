@@ -32,9 +32,11 @@ pessoa real.
 * contas fixas que aparecem como previstas e só viram lançamento quando confirmadas; agenda do mês;
 * teto do mês e por categoria, "posso gastar hoje" e metas com prazo;
 * importação de extrato (OFX ou CSV) para uma caixa de confirmação, sem duplicar;
-* backup cifrado, automático numa pasta escolhida, e levar os dados de um aparelho para o outro.
+* backup cifrado, automático numa pasta escolhida, e levar os dados de um aparelho para o outro;
+* no Android, as notificações do aplicativo do banco viram sugestões na caixa de confirmação;
+* QR Code do Pix e da nota fiscal pela câmera (Android) ou por uma imagem, preenchendo o lançamento.
 
-Ainda não há leitura do aviso de compra do banco, câmera para o Pix nem sincronização entre aparelhos.
+Ainda não há sincronização entre aparelhos.
 
 Para instalar: [docs/INSTALACAO.md](docs/INSTALACAO.md). Para começar: [docs/PRIMEIROS_PASSOS.md](docs/PRIMEIROS_PASSOS.md).
 

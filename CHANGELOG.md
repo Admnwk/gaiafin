@@ -2,6 +2,30 @@
 
 O formato segue a ideia de um registro por versão, do mais novo para o mais antigo.
 
+## 0.1.0-alpha.2
+
+Captura no aparelho: notificações do banco (Android) e QR Code do Pix e da nota fiscal.
+
+### Novo
+
+- Leitores no núcleo (`fin-importa`): QR Code do Pix (BR Code com a conferência CRC16; a chave Pix de quem recebe
+  não sai do leitor) e da nota fiscal (endereço só de Secretaria da Fazenda, dígito da chave, estado da chave igual
+  ao do endereço, nota de teste recusada); QR Code numa imagem; aviso de compra do aplicativo do banco (valor,
+  sentido, loja e final do cartão).
+- Avisos do banco no Android: em **Ajustes > Ler notificações do banco**, os aplicativos escolhidos, cada um numa
+  conta; os avisos esperam numa fila cifrada com o aplicativo trancado e viram sugestões na caixa **A confirmar**,
+  com uma faixa que conta o que entrou e o que ficou de fora. O extrato que chega depois toma o lugar do aviso
+  pendente, sem duplicar.
+- QR Code na tela de lançar: câmera no Android, imagem no Android e no Windows. O Pix preenche quem recebe e o valor;
+  a nota preenche a loja e o mês, e o dia e o valor quando o QR traz. Sem o dia, a tela só salva depois de
+  escolhido. A mesma nota lida de novo avisa; a loja lembra o nome e a categoria do último lançamento dela.
+- Banco na versão 9 do desenho das tabelas (a atualização é automática ao abrir).
+
+### Permissões
+
+- Android: câmera (pedida só ao ler o QR) e acesso às notificações (ligado por quem usa, no ajuste do sistema). O
+  aplicativo continua sem a permissão de internet e sem microfone.
+
 ## 0.1.0-alpha.1
 
 Primeira versão para experimentar (alpha), no Android e no Windows.
