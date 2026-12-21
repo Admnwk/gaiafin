@@ -367,6 +367,7 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
         _categoria = null;
         _categoriaEscolhida = false;
       }
+      // CALADO-OK: a nota sem valor deixa o teclado em zero e a tela pede "digite o valor do cupom" (aviso do preenchido).
       _centavos = preenchido.centavos ?? 0;
       _data = preenchido.data;
       _diaSuposto = preenchido.diaSuposto;
