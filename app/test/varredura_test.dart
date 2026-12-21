@@ -112,6 +112,7 @@ const escritasDaSessao = {
   'restaurarPorCima',
   'definirSenhaDoBackup',
   'buscarAvisos',
+  'repetirLigados',
 };
 
 /// `bloquear` fecha e pode repetir; `recarregar` e `depoisDeGravar` so' leem; `conta`/`categoria` procuram na lista;

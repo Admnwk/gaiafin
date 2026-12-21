@@ -2,6 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import 'dart:async';
+
 import 'package:gaiafin/avisos.dart';
 import 'package:gaiafin/nucleo.dart';
 
@@ -52,8 +54,18 @@ class AvisosDeMentira implements AvisosDoAparelho {
     return true;
   }
 
+  /// Preenchido, o proximo [ligar] espera ele completar antes de gravar a lista (a gravacao atrasada no aparelho).
+  Completer<void>? segurarLigar;
+
   @override
-  Future<void> ligar(List<String> pacotes) async => ligados = [...pacotes];
+  Future<void> ligar(List<String> pacotes) async {
+    final segurar = segurarLigar;
+    if (segurar != null) {
+      segurarLigar = null;
+      await segurar.future;
+    }
+    ligados = [...pacotes];
+  }
 
   @override
   Future<List<AplicativoVisto>> vistos() async => [...vistosNoAparelho];

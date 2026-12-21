@@ -6,6 +6,8 @@
 /// aparelho depois de o banco aceitar, a faixa conta o resumo inteiro e a tela liga os aplicativos.
 library;
 
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gaiafin/nucleo.dart';
 import 'package:gaiafin/sessao.dart';
@@ -203,13 +205,16 @@ void main() {
       } finally {
         FlutterError.onError = antes;
       }
-      // a recusa fica no registro, e a fila no aparelho
+      // a recusa fica no registro, a fila no aparelho, e a faixa diz a quem usa
       expect(relatados, hasLength(1));
       expect(banca.avisos.fila, hasLength(1));
+      expect(
+        textoDe(tester, 'faixa_dos_avisos'),
+        contains('não entraram agora'),
+      );
       expect(await _caixa(banca), isEmpty);
-      expect(find.byKey(const Key('faixa_dos_avisos')), findsNothing);
 
-      // a volta a' tela tenta de novo
+      // a volta a' tela tenta de novo; a faixa troca a falha pelo resumo
       await sairEVoltar(tester, banca, const Duration(seconds: 5));
       expect(banca.avisos.fila, isEmpty);
       expect(await _caixa(banca), hasLength(1));
@@ -385,6 +390,37 @@ void main() {
       expect(banca.sessao.fase, Fase.aberta);
       expect(relatados, hasLength(1));
       expect(banca.avisos.fila, hasLength(1));
+    },
+  );
+
+  testWidgets(
+    'a lista lida pela entrega nao apaga no aparelho o aplicativo que a tela acabou de ligar',
+    (tester) async {
+      final banca = await _aberta(tester);
+      final conta = await _conta(banca, 'Corrente');
+      await _ligarOBanco(banca, conta);
+      await tester.pumpAndSettle();
+      // a entrega le [banco] e fica com a gravacao no aparelho atrasada
+      final segurar = Completer<void>();
+      banca.avisos.segurarLigar = segurar;
+      final entrega = banca.sessao.buscarAvisos();
+      await tester.pump();
+      // a tela liga outro aplicativo no meio e repete a lista
+      await banca.nucleo.guardarFonte(
+        'br.outro.banco',
+        conta,
+        'Outro',
+        ligada: true,
+      );
+      final repetir = banca.sessao.repetirLigados();
+      // tempo de sobra para a repeticao da tela chegar ao aparelho, se ela nao esperasse a entrega
+      for (var i = 0; i < 20; i++) {
+        await tester.pump();
+      }
+      segurar.complete();
+      await entrega;
+      await repetir;
+      expect(banca.avisos.ligados, unorderedEquals([_banco, 'br.outro.banco']));
     },
   );
 }

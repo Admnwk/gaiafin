@@ -47,9 +47,13 @@ class FaixaDosAvisos extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final entrega = sessao.entregaDosAvisos;
-    if (entrega == null) return const SizedBox.shrink();
+    final falha = sessao.falhaDosAvisos;
+    if (entrega == null && falha == null) return const SizedBox.shrink();
     final tema = Theme.of(context);
-    final partes = partesDaEntrega(entrega);
+    final texto = entrega != null
+        ? 'Avisos do banco: ${partesDaEntrega(entrega).join('; ')}.'
+        : 'Avisos do banco: não entraram agora (${textoDaFalha(falha!)}). Ficam guardados no aparelho e '
+              'entram na próxima vez que você abrir.';
     return Material(
       color: tema.colorScheme.secondaryContainer,
       child: Padding(
@@ -64,7 +68,7 @@ class FaixaDosAvisos extends StatelessWidget {
             const SizedBox(width: 12),
             Expanded(
               child: Text(
-                'Avisos do banco: ${partes.join('; ')}.',
+                texto,
                 key: const Key('faixa_dos_avisos'),
                 style: tema.textTheme.bodyMedium?.copyWith(
                   color: tema.colorScheme.onSecondaryContainer,
@@ -169,14 +173,10 @@ class _EstadoDosAvisos extends State<TelaDosAvisos>
         app.rotulo,
         ligada: ligada,
       );
-      final fontes = await _sessao.nucleo.fontesDeCaptura();
       // o leitor do aparelho passa a guardar (ou deixa de guardar) os avisos deste aplicativo ja'
-      await _avisos.ligar([
-        for (final f in fontes)
-          if (f.ligada) f.pacote,
-      ]);
-      if (!mounted) return;
-      setState(() => _fontes = fontes);
+      await _sessao.repetirLigados();
+      // a releitura conta como a mais nova: uma leitura que comecou antes da gravacao nao volta por cima
+      await _carregar();
     });
   }
 

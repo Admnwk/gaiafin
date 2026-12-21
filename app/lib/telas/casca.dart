@@ -93,7 +93,8 @@ class _EstadoDaCasca extends State<Casca> {
             ),
           ),
         // o que a entrega da fila de avisos do banco trouxe (ou deixou de fora), ate' quem usa dispensar
-        if (_sessao.entregaDosAvisos != null) FaixaDosAvisos(sessao: _sessao),
+        if (_sessao.entregaDosAvisos != null || _sessao.falhaDosAvisos != null)
+          FaixaDosAvisos(sessao: _sessao),
         if (!_sessao.demonstracao && !_sessao.preferencias.fraseConferida)
           Material(
             color: tema.colorScheme.errorContainer,
