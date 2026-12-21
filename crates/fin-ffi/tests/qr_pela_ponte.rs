@@ -119,6 +119,11 @@ fn imagem_com_pix_e_lida_de_ponta_a_ponta() {
     // nome e cidade sao de terceiro: fora do Debug
     let d = format!("{lido:?}");
     assert!(!d.contains("PADARIA") && !d.contains("CIDADE"), "{d}");
+    // o que nao identifica aparece (mutacao 21/12: o Debug vazio passava)
+    assert!(
+        d.contains("PixLido") && d.contains("valor") && d.contains("dinamico"),
+        "{d}"
+    );
 }
 
 #[test]
@@ -150,6 +155,10 @@ fn nota_online_e_em_contingencia() {
     );
     let d = format!("{lido:?}");
     assert!(!d.contains(&k) && !d.contains("11222333000181"), "{d}");
+    assert!(
+        d.contains("NotaLida") && d.contains("\"SP\"") && d.contains("contingencia"),
+        "{d}"
+    );
 
     let k = chave('9');
     let n = ler_qr(format!("{SP}{k}|3|1|05|47.30|2|52998224725|QQ=="))
