@@ -310,6 +310,14 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
       return;
     }
     final preenchido = preenchidoDoQr(lido, _sessao.hoje);
+    if (preenchido == null) {
+      setState(
+        () => _aviso = textoDaFalha(
+          const Falha(codigo: 'qr.desconhecido', esperaS: 0),
+        ),
+      );
+      return;
+    }
     _pausa?.cancel();
     setState(() {
       _tipo = .despesa;

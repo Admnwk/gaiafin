@@ -92,8 +92,9 @@ class Preenchido {
   final String? aviso;
 }
 
-/// O lancamento que o QR lido sugere. [hoje] e' o dia do aparelho, `AAAA-MM-DD`.
-Preenchido preenchidoDoQr(QrLido lido, String hoje) {
+/// O lancamento que o QR lido sugere. [hoje] e' o dia do aparelho, `AAAA-MM-DD`. `null` se a leitura nao trouxer
+/// Pix nem nota (a ponte sempre traz um; o tipo gerado permite os dois vazios).
+Preenchido? preenchidoDoQr(QrLido lido, String hoje) {
   final pix = lido.pix;
   if (pix != null) {
     final valor = pix.valor?.toInt();
@@ -104,18 +105,29 @@ Preenchido preenchidoDoQr(QrLido lido, String hoje) {
       aviso: valor == null ? 'O Pix não traz o valor: digite o valor.' : null,
     );
   }
-  final nota = lido.nota!;
+  final nota = lido.nota;
+  if (nota == null) return null;
   final valor = nota.valor?.toInt();
-  // a nota online so' traz o mes: no mes de hoje, o dia e' hoje; em outro mes, o 1o dia dele (quem usa ajusta)
-  final data =
-      nota.data ?? (hoje.startsWith(nota.mes) ? hoje : '${nota.mes}-01');
+  final dia = nota.data;
+  // a nota online so' traz o mes: no mes de hoje, o dia e' hoje; em outro mes, o 1o dia dele, e o aviso pede
+  // para conferir o dia
+  final data = dia ?? (hoje.startsWith(nota.mes) ? hoje : '${nota.mes}-01');
+  final falta = [
+    if (valor == null) 'digite o valor do cupom',
+    if (dia == null) 'confira o dia da compra',
+  ];
   return Preenchido(
     descricao: 'Nota fiscal ${cnpj(nota.emitente)}',
     data: data,
     centavos: valor,
-    aviso: valor == null
-        ? 'A nota não traz o valor sem consultar a Secretaria da Fazenda: digite o valor do cupom.'
-        : null,
+    aviso: falta.isEmpty
+        ? null
+        : 'A nota não traz ${valor == null && dia == null
+                  ? 'o valor nem o dia'
+                  : valor == null
+                  ? 'o valor'
+                  : 'o dia'} '
+              'sem consultar a Secretaria da Fazenda: ${falta.join(' e ')}.',
   );
 }
 

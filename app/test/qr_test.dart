@@ -55,7 +55,7 @@ String _linha(WidgetTester tester) =>
 void main() {
   group('preenchidoDoQr', () {
     test('Pix com valor: recebedor sem espaco dobrado, hoje, sem aviso', () {
-      final p = preenchidoDoQr(const QrLido(pix: _pix), '2026-12-14');
+      final p = preenchidoDoQr(const QrLido(pix: _pix), '2026-12-14')!;
       expect(p.descricao, 'PADARIA EXEMPLO');
       expect(p.data, '2026-12-14');
       expect(p.centavos, 4290);
@@ -68,27 +68,47 @@ void main() {
           pix: PixLido(recebedor: 'X', cidade: 'Y', dinamico: true),
         ),
         '2026-12-14',
-      );
+      )!;
       expect(p.centavos, isNull);
       expect(p.aviso, contains('digite o valor'));
     });
 
     test('nota online: mes de hoje = hoje; outro mes = dia 1 dele', () {
-      var p = preenchidoDoQr(QrLido(nota: _nota()), '2026-12-14');
+      var p = preenchidoDoQr(QrLido(nota: _nota()), '2026-12-14')!;
       expect(p.descricao, 'Nota fiscal 11.222.333/0001-81');
       expect((p.data, p.centavos), ('2026-12-14', null));
       expect(p.aviso, contains('valor do cupom'));
-      p = preenchidoDoQr(QrLido(nota: _nota(mes: '2026-11')), '2026-12-14');
+      // o dia foi suposto: o aviso pede para conferir (revisao a8d39c4)
+      expect(p.aviso, contains('confira o dia'));
+      p = preenchidoDoQr(QrLido(nota: _nota(mes: '2026-11')), '2026-12-14')!;
       expect(p.data, '2026-11-01');
+      expect(p.aviso, contains('confira o dia'));
+      // com dia e sem valor (forma que a ponte nao entrega hoje): so' o valor
+      p = preenchidoDoQr(
+        QrLido(nota: _nota(data: '2026-12-05')),
+        '2026-12-14',
+      )!;
+      expect(p.aviso, isNot(contains('dia')));
+      // com valor e sem dia: o aviso nao fica nulo
+      p = preenchidoDoQr(
+        QrLido(nota: _nota(mes: '2026-11', valor: 100)),
+        '2026-12-14',
+      )!;
+      expect(p.aviso, contains('confira o dia'));
+      expect(p.aviso, isNot(contains('valor do cupom')));
     });
 
     test('nota em contingencia traz dia e valor', () {
       final p = preenchidoDoQr(
         QrLido(nota: _nota(data: '2026-12-05', valor: 4730)),
         '2026-12-14',
-      );
+      )!;
       expect((p.data, p.centavos, p.aviso), ('2026-12-05', 4730, null));
     });
+  });
+
+  test('leitura sem Pix e sem nota nao lanca: devolve nulo', () {
+    expect(preenchidoDoQr(const QrLido(), '2026-12-14'), isNull);
   });
 
   test('luminancia de RGBA pre-multiplicado: preto, branco e transparente', () {

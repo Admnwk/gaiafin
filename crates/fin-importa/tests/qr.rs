@@ -109,6 +109,8 @@ fn pix_estatico_com_valor() {
     // O Debug nao mostra quem recebe.
     let d = format!("{p:?}");
     assert!(!d.contains("PADARIA") && !d.contains("CIDADE"), "{d}");
+    // ... mas mostra o que nao identifica (o Debug vazio esconderia o defeito no registro)
+    assert!(d.contains("valor") && d.contains("1290") && d.contains("dinamico"), "{d}");
 }
 
 #[test]
@@ -200,6 +202,7 @@ fn nota_online_v2_e_v3_sem_valor() {
         assert_eq!((n.data, n.valor), (None, None));
         let d = format!("{n:?}");
         assert!(!d.contains("11222333000181") && !d.contains(&k), "{d}");
+        assert!(d.contains("SP") && d.contains("Consumidor") && d.contains("contingencia"), "{d}");
     }
 }
 
@@ -329,6 +332,10 @@ fn cnpj_alfanumerico_na_chave() {
 #[test]
 fn texto_grande_e_recusado_antes_de_ler() {
     assert_eq!(ler_qr(&"0".repeat(QR_MAXIMO + 1)), Err(QrRecusado::Grande));
+    // no limite exato o texto e' lido (e recusado pelo que e', nao pelo tamanho)
+    assert_eq!(ler_qr(&"0".repeat(QR_MAXIMO)), Err(QrRecusado::Desconhecido));
+    // o maior QR Code que existe (versao 40, 2953 bytes) cabe no limite
+    assert_eq!(ler_qr(&"0".repeat(2953)), Err(QrRecusado::Desconhecido));
 }
 
 #[test]
