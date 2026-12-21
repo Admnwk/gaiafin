@@ -21,6 +21,21 @@ android {
         // A versao vem do pubspec.yaml.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        // So' as ABIs pedidas no `flutter build --target-platform`: o plugin do Flutter poe as 3 dele, e os plugins
+        // com biblioteca nativa (camera, jni) entram com armeabi-v7a e x86_64 num APK que so' tem o Flutter de
+        // arm64. Um aparelho 32 bits instalaria e fecharia ao abrir. Sem a propriedade, fica o padrao do Flutter.
+        val pedidas = (project.findProperty("target-platform") as String?)
+            ?.split(',')
+            ?.mapNotNull {
+                mapOf("android-arm" to "armeabi-v7a", "android-arm64" to "arm64-v8a", "android-x64" to "x86_64")[it.trim()]
+            }
+            .orEmpty()
+        if (pedidas.isNotEmpty()) {
+            ndk {
+                abiFilters.clear()
+                abiFilters.addAll(pedidas)
+            }
+        }
     }
 
     // A chave do projeto vem do ambiente (o fluxo de release a monta a partir dos segredos do repositorio). Sem ela,
