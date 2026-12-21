@@ -161,7 +161,7 @@ Uri? enderecoDaNota(String texto) {
   if (t.contains('\\')) return null;
   final comEsquema = RegExp(r'^https?://', caseSensitive: false).hasMatch(t)
       ? t
-      : 'https://$t';
+      : ['https', t].join('://');
   final uri = Uri.tryParse(comEsquema);
   if (uri == null ||
       !(uri.scheme == 'http' || uri.scheme == 'https') ||
