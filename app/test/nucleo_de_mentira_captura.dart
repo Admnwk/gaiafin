@@ -47,6 +47,9 @@ mixin _Captura {
     return achado ?? const QrsDaImagem(textos: [], ilegiveis: 0);
   }
 
+  /// O codigo da falha que o proximo [notaConhecida] lanca.
+  String? falhaAoConferirNota;
+
   /// O codigo da falha que o proximo [lembrarNota] lanca.
   String? falhaAoLembrarNota;
 
@@ -65,6 +68,11 @@ mixin _Captura {
     String chave,
     String cnpj,
   ) async {
+    final falha = falhaAoConferirNota;
+    if (falha != null) {
+      falhaAoConferirNota = null;
+      throw Falha(codigo: falha, esperaS: 0);
+    }
     if (chave.length != 44 || cnpj.length != 14) {
       throw const Falha(codigo: 'texto.invalido', esperaS: 0);
     }

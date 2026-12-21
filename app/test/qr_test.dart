@@ -451,6 +451,19 @@ void _notaELoja() {
     expect(banca.nucleo.notasLidas['3' * 44]!.$3, novo.id);
   });
 
+  testWidgets('sem conferir a nota, a tela diz (revisao 3dc1584)', (
+    tester,
+  ) async {
+    final banca = await _naTelaDeLancar(tester);
+    banca.nucleo
+      ..proximosQrs = const QrsDaImagem(textos: ['nota-1'], ilegiveis: 0)
+      ..qrs['nota-1'] = QrLido(nota: _nota(data: '2026-12-05', valor: 4730))
+      ..falhaAoConferirNota = 'banco.falha';
+    await _lerImagem(tester, banca);
+    expect(_linha(tester), 'Nota fiscal 11.222.333/0001-81');
+    expect(find.textContaining('Não deu para conferir'), findsOneWidget);
+  });
+
   testWidgets('falha ao lembrar a nota nao impede o lancamento salvo', (
     tester,
   ) async {

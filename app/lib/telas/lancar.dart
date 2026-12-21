@@ -324,6 +324,7 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
     }
     final nota = lido.nota;
     NotaConhecida? conhecida;
+    var naoConferiu = false;
     if (nota != null) {
       try {
         conhecida = await _sessao.nucleo.notaConhecida(
@@ -332,8 +333,8 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
           nota.emitente,
         );
       } on Falha {
-        // CALADO-OK: quem usa ve a tela preenchida pelo QR, so' sem o nome aprendido da loja e sem o aviso de nota
-        // ja' lancada (o QR lido e' o que vale)
+        // a tela abre preenchida pelo QR e diz que nao conferiu (a nota pode ja' estar lancada)
+        naoConferiu = true;
       }
     }
     if (!mounted) return;
@@ -343,6 +344,7 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
     final aviso = [
       if (lancadaEm != null)
         'Essa nota já foi lançada (${diaCurto(lancadaEm, _sessao.dia)}): salvar lança de novo.',
+      if (naoConferiu) 'Não deu para conferir se essa nota já foi lançada: confira na lista antes de salvar.',
       ?preenchido.aviso,
     ].join(' ');
     _pausa?.cancel();
