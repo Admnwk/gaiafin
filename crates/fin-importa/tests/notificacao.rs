@@ -400,3 +400,15 @@ fn fim_do_nome_da_loja() {
     let lido = le("Compra", "Compra de R$ 10,00 em realizada.").expect("leu");
     assert_eq!(lido.1, "realizada");
 }
+
+/// Tracos e pontos em volta do nome da loja saem (mutacao E6a 21/12).
+#[test]
+fn tracos_e_pontos_em_volta_da_loja() {
+    saida(
+        "Compra",
+        "Compra de R$ 10,00 em -- LOJA X --",
+        1000,
+        "LOJA X",
+    );
+    saida("Compra", "Compra de R$ 10,00 em ..LOJA X..", 1000, "LOJA X");
+}
