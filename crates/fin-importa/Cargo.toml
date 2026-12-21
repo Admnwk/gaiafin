@@ -1,6 +1,6 @@
 [package]
 name = "fin-importa"
-description = "Leitores de extrato do gaiafin (OFX e CSV): bytes do arquivo -> linhas, sem banco e sem gravar nada."
+description = "Leitores do gaiafin (extrato OFX e CSV, QR Code de Pix e de nota, aviso do banco): texto -> dados, sem banco e sem gravar nada."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -14,8 +14,10 @@ workspace = true
 
 [dependencies]
 fin-tipos.workspace = true
+rqrr.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+qrcode.workspace = true
 serde_json.workspace = true

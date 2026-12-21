@@ -23,6 +23,11 @@ getrandom = "0.4.3"
 # O SQLite e' o SQLCipher: o arquivo do banco inteiro fica cifrado. O OpenSSL vem embutido (sem ele o build pede um
 # OpenSSL instalado); para apontar um ja' compilado, defina OPENSSL_NO_VENDOR=1 e as variaveis OPENSSL_* do alvo.
 rusqlite = { version = "0.44.0", default-features = false, features = ["bundled-sqlcipher-vendored-openssl", "functions"] }
+# Achar e ler o QR Code numa imagem (foto da camera, print), em Rust puro, sem o leitor de imagem embutido: a
+# imagem chega como luminancia.
+rqrr = { version = "0.11.0", default-features = false }
+# So' nos testes: montar o QR Code de teste.
+qrcode = { version = "0.15.0", default-features = false }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 thiserror = "2.0.21"
