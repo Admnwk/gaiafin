@@ -206,6 +206,16 @@ void main() {
     );
     await digitar(tester, '1290');
     expect(find.byKey(const Key('dia_suposto')), findsOneWidget);
+    // nenhum dia aparece escolhido enquanto o dia e' suposto (jornada no emulador 21/12)
+    bool marcado(String rotulo) => tester
+        .widget<ChoiceChip>(
+          find.ancestor(
+            of: find.text(rotulo),
+            matching: find.byType(ChoiceChip),
+          ),
+        )
+        .selected;
+    expect(marcado('Hoje'), isFalse);
     await tocar(tester, find.byKey(const Key('salvar')));
     expect(
       find.text('Escolha o dia da compra: a nota não traz o dia.'),
@@ -218,6 +228,7 @@ void main() {
     expect(depois.length, antes.length);
     await tocar(tester, find.text('Ontem'));
     expect(find.byKey(const Key('dia_suposto')), findsNothing);
+    expect(marcado('Ontem'), isTrue);
     await tocar(tester, find.byKey(const Key('salvar')));
     depois = await banca.nucleo.movimentos(
       banca.sessao.espaco,

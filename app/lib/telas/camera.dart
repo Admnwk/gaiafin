@@ -201,15 +201,16 @@ class _EstadoDaCamera extends State<TelaCamera> with WidgetsBindingObserver {
                     : CameraPreview(camera),
               ),
             ),
-            Padding(
-              padding: const .fromLTRB(20, 12, 20, 4),
-              child: Text(
-                _aviso ?? 'Aponte para o QR Code do Pix ou da nota fiscal. Nada é lançado sem você conferir.',
-                key: const Key('camera_aviso'),
-                textAlign: TextAlign.center,
-                style: _aviso == null ? null : TextStyle(color: cores.error),
+            if (falha == null)
+              Padding(
+                padding: const .fromLTRB(20, 12, 20, 4),
+                child: Text(
+                  _aviso ?? 'Aponte para o QR Code do Pix ou da nota fiscal. Nada é lançado sem você conferir.',
+                  key: const Key('camera_aviso'),
+                  textAlign: TextAlign.center,
+                  style: _aviso == null ? null : TextStyle(color: cores.error),
+                ),
               ),
-            ),
             Padding(
               padding: const .fromLTRB(20, 8, 20, 16),
               child: OutlinedButton.icon(

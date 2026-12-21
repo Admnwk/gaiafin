@@ -706,7 +706,8 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
                       ChoiceChip(
                         showCheckmark: false,
                         label: const Text('Hoje'),
-                        selected: _data == _sessao.hoje,
+                        // o dia suposto pela nota nao aparece escolhido
+                        selected: !_diaSuposto && _data == _sessao.hoje,
                         onSelected: (_) => setState(() {
                           _data = _sessao.hoje;
                           _diaSuposto = false;
@@ -715,7 +716,7 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
                       ChoiceChip(
                         showCheckmark: false,
                         label: const Text('Ontem'),
-                        selected: _data == ontem,
+                        selected: !_diaSuposto && _data == ontem,
                         onSelected: (_) => setState(() {
                           _data = ontem;
                           _diaSuposto = false;
@@ -730,7 +731,10 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
                               ? 'Outro dia'
                               : diaCurto(_data, _sessao.dia),
                         ),
-                        selected: _data != _sessao.hoje && _data != ontem,
+                        selected:
+                            !_diaSuposto &&
+                            _data != _sessao.hoje &&
+                            _data != ontem,
                         onSelected: (_) => _escolherData(),
                       ),
                     ]),
