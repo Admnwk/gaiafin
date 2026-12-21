@@ -53,6 +53,8 @@ String _linha(WidgetTester tester) =>
     tester.widget<TextField>(find.byKey(const Key('linha'))).controller!.text;
 
 void main() {
+  _leitorDeQuadros();
+
   group('preenchidoDoQr', () {
     test('Pix com valor: recebedor sem espaco dobrado, hoje, sem aviso', () {
       final p = preenchidoDoQr(const QrLido(pix: _pix), '2026-12-14')!;
@@ -299,5 +301,83 @@ void main() {
     await tocar(tester, find.text('PADARIA EXEMPLO').first);
     expect(find.text('Alterar'), findsOneWidget);
     expect(find.byKey(const Key('lerQr')), findsNothing);
+  });
+}
+
+void _leitorDeQuadros() {
+  group('LeitorDeQuadros', () {
+    late NucleoDeMentira nucleo;
+    late DateTime agora;
+    late LeitorDeQuadros leitor;
+    final y = Uint8List(12);
+
+    setUp(() {
+      nucleo = NucleoDeMentira();
+      agora = DateTime(2026, 12, 14, 10);
+      leitor = LeitorDeQuadros(nucleo, agora: () => agora);
+    });
+
+    test('quadro sem QR: nulo e nada a dizer', () async {
+      expect(await leitor.quadro(y, 4, 3, 4), isNull);
+      expect(nucleo.imagensLidas, [(4, 3, 4, 12)]);
+    });
+
+    test('QR lido volta; o recusado volta o motivo', () async {
+      nucleo
+        ..proximosQrs = const QrsDaImagem(textos: ['site'], ilegiveis: 0)
+        ..qrs['pix-1'] = const QrLido(pix: _pix);
+      final recusa = await leitor.quadro(y, 4, 3, 4);
+      expect(
+        recusa?.aviso,
+        'Esse QR Code não é de um Pix nem de uma nota fiscal.',
+      );
+      agora = agora.add(const Duration(seconds: 1));
+      nucleo.proximosQrs = const QrsDaImagem(textos: ['pix-1'], ilegiveis: 0);
+      final lido = await leitor.quadro(y, 4, 3, 4);
+      expect(lido?.lido, const QrLido(pix: _pix));
+    });
+
+    test(
+      'quadro antes do intervalo e quadro com outro em leitura sao pulados',
+      () async {
+        await leitor.quadro(y, 4, 3, 4);
+        agora = agora.add(const Duration(milliseconds: 100));
+        expect(await leitor.quadro(y, 4, 3, 4), isNull);
+        expect(nucleo.imagensLidas, hasLength(1), reason: 'antes do intervalo');
+        agora = agora.add(const Duration(milliseconds: 200));
+        await leitor.quadro(y, 4, 3, 4);
+        expect(nucleo.imagensLidas, hasLength(2), reason: 'passou o intervalo');
+        // sem intervalo, so' a leitura em curso barra
+        final livre = LeitorDeQuadros(nucleo, intervalo: Duration.zero);
+        final primeiro = livre.quadro(y, 4, 3, 4);
+        final segundo = livre.quadro(y, 4, 3, 4);
+        expect(await segundo, isNull);
+        await primeiro;
+        expect(
+          nucleo.imagensLidas,
+          hasLength(3),
+          reason: 'o 2o chegou ocupado',
+        );
+        await livre.quadro(y, 4, 3, 4);
+        expect(nucleo.imagensLidas, hasLength(4), reason: 'livre de novo');
+      },
+    );
+
+    test(
+      'o passo do quadro (bytes de sobra na linha) chega ao nucleo',
+      () async {
+        await leitor.quadro(Uint8List(5 * 2 + 4), 4, 3, 5);
+        expect(nucleo.imagensLidas.single, (4, 3, 5, 14));
+      },
+    );
+
+    test('falha do nucleo sobe e solta o leitor', () async {
+      await expectLater(
+        leitor.quadro(Uint8List(2), 4, 3, 4),
+        throwsA(isA<Falha>()),
+      );
+      agora = agora.add(const Duration(seconds: 1));
+      expect(await leitor.quadro(y, 4, 3, 4), isNull);
+    });
   });
 }

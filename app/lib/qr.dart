@@ -7,6 +7,7 @@ import 'dart:ui' as ui;
 
 import 'formatos.dart';
 import 'nucleo.dart';
+import 'textos.dart';
 
 /// O maior lado da foto entregue ao leitor: a foto de 12 megapixels do celular cai para uns 3, o QR de um cupom
 /// continua com varios pixels por modulo e a leitura nao leva segundos.
@@ -139,3 +140,80 @@ Preenchido? preenchidoDoQr(QrLido lido, String hoje) {
 
 String _semEspacosDobrados(String texto) =>
     texto.trim().replaceAll(RegExp(r'\s+'), ' ');
+
+/// O resultado de procurar o QR: o que foi lido, ou o que dizer a quem usa.
+class LeituraDoQr {
+  const LeituraDoQr.lido(QrLido this.lido) : aviso = null;
+  const LeituraDoQr.aviso(String this.aviso) : lido = null;
+
+  final QrLido? lido;
+  final String? aviso;
+}
+
+/// Sem QR achado na imagem.
+const semQr = 'Nenhum QR Code nessa imagem.';
+
+/// QR achado e nao lido.
+const qrIlegivel =
+    'O QR Code da imagem não deu para ler: tente uma foto mais nítida e mais perto.';
+
+/// O primeiro dos QR achados que for Pix ou nota; se nenhum servir, o motivo da recusa do primeiro.
+Future<LeituraDoQr> lerOsQrs(Nucleo nucleo, QrsDaImagem achado) async {
+  if (achado.textos.isEmpty) {
+    return LeituraDoQr.aviso(achado.ilegiveis > 0 ? qrIlegivel : semQr);
+  }
+  Falha? recusa;
+  for (final texto in achado.textos) {
+    try {
+      return LeituraDoQr.lido(await nucleo.lerQr(texto));
+    } on Falha catch (f) {
+      recusa ??= f;
+    }
+  }
+  return LeituraDoQr.aviso(textoDaFalha(recusa!));
+}
+
+/// Le os quadros da camera, um de cada vez e no maximo um a cada [intervalo]: o quadro que chega com outro em
+/// leitura e' descartado (a camera manda ~30 por segundo).
+class LeitorDeQuadros {
+  LeitorDeQuadros(
+    this.nucleo, {
+    this.intervalo = const Duration(milliseconds: 250),
+    DateTime Function()? agora,
+  }) : _agora = agora ?? DateTime.now;
+
+  final Nucleo nucleo;
+  final Duration intervalo;
+  final DateTime Function() _agora;
+  bool _ocupado = false;
+  DateTime? _ultimo;
+
+  /// O plano de luminancia de um quadro (`passo` bytes por linha). `null` se o quadro foi pulado ou nao tem QR;
+  /// senao o QR lido ou o motivo da recusa (o QR ilegivel nao avisa: o proximo quadro tenta de novo).
+  Future<LeituraDoQr?> quadro(
+    Uint8List luminancia,
+    int largura,
+    int altura,
+    int passo,
+  ) async {
+    final agora = _agora();
+    final ultimo = _ultimo;
+    if (_ocupado || (ultimo != null && agora.difference(ultimo) < intervalo)) {
+      return null;
+    }
+    _ocupado = true;
+    _ultimo = agora;
+    try {
+      final achado = await nucleo.qrNaImagem(
+        luminancia,
+        largura,
+        altura,
+        passo,
+      );
+      if (achado.textos.isEmpty) return null;
+      return await lerOsQrs(nucleo, achado);
+    } finally {
+      _ocupado = false;
+    }
+  }
+}

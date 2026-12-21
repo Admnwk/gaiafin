@@ -15,6 +15,7 @@ import '../sessao.dart';
 import '../tema.dart';
 import '../textos.dart';
 import '../uma_vez.dart';
+import 'camera.dart';
 import 'escolhas.dart';
 
 /// O que a tela de lancar fez com o movimento.
@@ -269,6 +270,16 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
 
   /// Le o QR Code (Pix ou nota fiscal) de uma imagem e preenche a tela; nada e' salvo sozinho.
   Future<void> _lerQr() => umaVez(() async {
+    if (_sessao.comCamera) {
+      final saida = await abrirCamera(context, _sessao);
+      if (saida == null || !mounted) return;
+      final lido = saida.lido;
+      if (lido != null) {
+        _aplicarQr(LeituraDoQr.lido(lido));
+        return;
+      }
+      // pediu para escolher uma imagem: segue
+    }
     final foto = await _sessao.arquivos.imagem();
     if (foto == null || !mounted) return;
     final Luminancia imagem;
@@ -286,30 +297,16 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
       imagem.altura,
       imagem.largura,
     );
-    if (achado.textos.isEmpty) {
-      if (mounted) {
-        setState(
-          () => _aviso = achado.ilegiveis > 0
-              ? 'O QR Code da imagem não deu para ler: tente uma foto mais nítida e mais perto.'
-              : 'Nenhum QR Code nessa imagem.',
-        );
-      }
-      return;
-    }
-    // o 1o QR que for Pix ou nota; a recusa do primeiro diz o motivo se nenhum servir
-    Falha? recusa;
-    QrLido? lido;
-    for (final texto in achado.textos) {
-      try {
-        lido = await _sessao.nucleo.lerQr(texto);
-        break;
-      } on Falha catch (f) {
-        recusa ??= f;
-      }
-    }
+    final leitura = await lerOsQrs(_sessao.nucleo, achado);
     if (!mounted) return;
+    _aplicarQr(leitura);
+  }, aoFalhar: (erro) => setState(() => _aviso = textoDaFalha(erro)));
+
+  /// Preenche a tela com o QR lido, ou mostra o motivo.
+  void _aplicarQr(LeituraDoQr leitura) {
+    final lido = leitura.lido;
     if (lido == null) {
-      setState(() => _aviso = textoDaFalha(recusa!));
+      setState(() => _aviso = leitura.aviso);
       return;
     }
     final preenchido = preenchidoDoQr(lido, _sessao.hoje);
@@ -338,7 +335,7 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
       _descricao = preenchido.descricao;
       _aviso = preenchido.aviso;
     });
-  }, aoFalhar: (erro) => setState(() => _aviso = textoDaFalha(erro)));
+  }
 
   Future<void> _escolherData() async {
     final hoje = _sessao.dia;
@@ -522,7 +519,7 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
           if (!_alterando)
             IconButton(
               key: const Key('lerQr'),
-              tooltip: 'Ler QR Code de uma imagem',
+              tooltip: 'Ler QR Code',
               icon: const Icon(Icons.qr_code_scanner),
               onPressed: ocupado ? null : _lerQr,
             ),

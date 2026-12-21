@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart';
 
@@ -58,10 +59,12 @@ class Sessao extends ChangeNotifier {
     required this.preferencias,
     this.arquivos = const SeletorDoSistema(),
     this.abrirFoto = luminanciaDaFoto,
+    bool? comCamera,
     DestinoDoBackup? destino,
     AvisosDoAparelho? avisos,
     DateTime Function()? agora,
-  }) : agora = agora ?? DateTime.now,
+  }) : comCamera = comCamera ?? Platform.isAndroid,
+       agora = agora ?? DateTime.now,
        destino = destino ?? _destinoDoSistema,
        avisos = avisos ?? _avisosDoSistema;
 
@@ -79,6 +82,9 @@ class Sessao extends ChangeNotifier {
 
   /// Abre a foto com o QR Code e devolve a luminancia (o teste troca para nao depender do decodificador).
   final Future<Luminancia> Function(Uint8List foto) abrirFoto;
+
+  /// O QR Code se le pela camera (Android); sem ela (Windows), so' pela imagem.
+  final bool comCamera;
 
   /// Onde os backups sao gravados e de onde vem o backup a restaurar.
   final DestinoDoBackup destino;
