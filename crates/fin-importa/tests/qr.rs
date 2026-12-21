@@ -110,7 +110,10 @@ fn pix_estatico_com_valor() {
     let d = format!("{p:?}");
     assert!(!d.contains("PADARIA") && !d.contains("CIDADE"), "{d}");
     // ... mas mostra o que nao identifica (o Debug vazio esconderia o defeito no registro)
-    assert!(d.contains("valor") && d.contains("1290") && d.contains("dinamico"), "{d}");
+    assert!(
+        d.contains("valor") && d.contains("1290") && d.contains("dinamico"),
+        "{d}"
+    );
 }
 
 #[test]
@@ -129,6 +132,63 @@ fn pix_sem_valor_e_dinamico() {
         panic!()
     };
     assert_eq!(p.valor.map(|v| v.centavos()), Some(500));
+}
+
+/// O que diz se a cobranca e' da internet: o `01` = `12`, ou so' o endereco sem chave (mutacao E6a 21/12).
+#[test]
+fn pix_dinamico_pela_iniciacao_ou_pelo_endereco_sem_chave() {
+    let url = || campo("00", "br.gov.bcb.pix") + &campo("25", "cobranca.exemplo.invalido/qr/1");
+    let chave_e_url = || {
+        campo("00", "br.gov.bcb.pix")
+            + &campo("01", CHAVE_ALEATORIA)
+            + &campo("25", "cobranca.exemplo.invalido/qr/1")
+    };
+    let dinamico = |texto: String| match ler_qr(&texto) {
+        Ok(Qr::Pix(p)) => p.dinamico,
+        outro => panic!("{outro:?}"),
+    };
+    // `12` com chave: dinamico pela iniciacao
+    assert!(dinamico(pix(None, "12", conta_com_chave())));
+    // `11` so' com o endereco: dinamico pelo endereco
+    assert!(dinamico(pix(None, "11", url())));
+    // `11` com chave e endereco: estatico
+    assert!(!dinamico(pix(None, "11", chave_e_url())));
+    // `11` com chave: estatico
+    assert!(!dinamico(pix(None, "11", conta_com_chave())));
+}
+
+/// Dois modelos de conta com o arranjo do Pix: vale o primeiro (o segundo nao troca a chave pelo endereco).
+#[test]
+fn pix_vale_o_primeiro_arranjo() {
+    let segundo = campo("00", "br.gov.bcb.pix") + &campo("25", "cobranca.exemplo.invalido/qr/2");
+    let mut c = vec![
+        ("00", "01".to_string()),
+        ("01", "11".to_string()),
+        ("26", conta_com_chave()),
+        ("27", segundo),
+    ];
+    c.push(("52", "0000".to_string()));
+    c.push(("53", "986".to_string()));
+    c.push(("58", "BR".to_string()));
+    c.push(("59", "PADARIA EXEMPLO".to_string()));
+    c.push(("60", "CIDADE".to_string()));
+    let Qr::Pix(p) = ler_qr(&br_code(&c)).unwrap() else {
+        panic!()
+    };
+    assert!(!p.dinamico);
+}
+
+/// Valor do `54` com letra na parte inteira ou na decimal (mutacao E6a 21/12).
+#[test]
+fn pix_valor_com_letra_recusado() {
+    // o sinal passaria pelo parse do inteiro: so' a conferencia dos digitos barra
+    for v in ["1a.30", "12.3a", "12.a", "a", "+1.30", "1.+5"] {
+        assert_eq!(
+            ler_qr(&pix(Some(v), "11", conta_com_chave())),
+            Err(QrRecusado::PixValor),
+            "{v}"
+        );
+    }
 }
 
 #[test]
@@ -202,7 +262,10 @@ fn nota_online_v2_e_v3_sem_valor() {
         assert_eq!((n.data, n.valor), (None, None));
         let d = format!("{n:?}");
         assert!(!d.contains("11222333000181") && !d.contains(&k), "{d}");
-        assert!(d.contains("SP") && d.contains("Consumidor") && d.contains("contingencia"), "{d}");
+        assert!(
+            d.contains("SP") && d.contains("Consumidor") && d.contains("contingencia"),
+            "{d}"
+        );
     }
 }
 
@@ -333,7 +396,10 @@ fn cnpj_alfanumerico_na_chave() {
 fn texto_grande_e_recusado_antes_de_ler() {
     assert_eq!(ler_qr(&"0".repeat(QR_MAXIMO + 1)), Err(QrRecusado::Grande));
     // no limite exato o texto e' lido (e recusado pelo que e', nao pelo tamanho)
-    assert_eq!(ler_qr(&"0".repeat(QR_MAXIMO)), Err(QrRecusado::Desconhecido));
+    assert_eq!(
+        ler_qr(&"0".repeat(QR_MAXIMO)),
+        Err(QrRecusado::Desconhecido)
+    );
     // o maior QR Code que existe (versao 40, 2953 bytes) cabe no limite
     assert_eq!(ler_qr(&"0".repeat(2953)), Err(QrRecusado::Desconhecido));
 }
