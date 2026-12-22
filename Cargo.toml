@@ -43,6 +43,11 @@ opt-level = 3
 [profile.dev.package.blake2]
 opt-level = 3
 
+# Conta de dinheiro que estoura para com erro, tambem na versao de entrega, em vez de seguir com um valor errado (o
+# padrao do release e' dar a volta calado).
+[profile.release]
+overflow-checks = true
+
 [workspace.lints.rust]
 unsafe_code = "forbid"
 unreachable_pub = "warn"

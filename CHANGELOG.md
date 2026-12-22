@@ -2,6 +2,13 @@
 
 O formato segue a ideia de um registro por versão, do mais novo para o mais antigo.
 
+## Ainda sem versão
+
+### Mudou
+
+- Uma conta que passe do limite do número para com erro também na versão de entrega, em vez de seguir com um valor
+  errado.
+
 ## 0.1.0-alpha.2
 
 Captura no aparelho: notificações do banco (Android) e QR Code do Pix e da nota fiscal.
