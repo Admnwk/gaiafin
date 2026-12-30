@@ -302,21 +302,32 @@ class Sessao extends ChangeNotifier {
   Future<void> abrir(String segredo) async {
     try {
       await nucleo.abrirComSegredo(segredo);
-    } on Falha {
-      await _relerGuardaRecusada();
+    } on Falha catch (falha) {
+      final antes = _guarda;
+      await _relerGuardaRecusada(
+        antes == null
+            ? null
+            : SituacaoDaGuarda(
+                tipo: antes.tipo,
+                erros: antes.erros,
+                esperaS: falha.esperaS,
+                digitos: antes.digitos,
+              ),
+      );
       rethrow;
     }
     await _abrirListas(demonstracao: false);
   }
 
   /// Depois de o nucleo recusar uma abertura: a tela mostra a espera e o tipo do segredo de agora. A noticia e' a
-  /// recusa, que quem chamou repassa.
-  Future<void> _relerGuardaRecusada() async {
+  /// recusa, que quem chamou repassa; se a guarda nao se deixar ler, vale [oQueSeSabe] pela propria recusa.
+  Future<void> _relerGuardaRecusada(SituacaoDaGuarda? oQueSeSabe) async {
     try {
       await _lerGuarda();
     } on Object catch (erro, pilha) {
-      // CALADO-OK: a recusa da abertura sobe e a tela a mostra; a espera vem no proprio erro
+      // CALADO-OK: a recusa da abertura sobe e a tela a mostra, com a espera e o tipo que ela mesma diz
       _relatar(erro, pilha, 'ao reler a guarda depois da recusa');
+      _guarda = oQueSeSabe;
     }
     notifyListeners();
   }
@@ -373,7 +384,14 @@ class Sessao extends ChangeNotifier {
       if (falha.codigo == 'banco.sumiu') {
         // a frase conferiu e o segredo novo ja' vale: so' falta o arquivo dos dados
         await preferencias.marcarFrase(conferida: true);
-        await _relerGuardaRecusada();
+        await _relerGuardaRecusada(
+          SituacaoDaGuarda(
+            tipo: tipo,
+            erros: 0,
+            esperaS: 0,
+            digitos: tipo == TipoDeSegredo.pin ? segredo.length : 0,
+          ),
+        );
       }
       rethrow;
     }
@@ -394,16 +412,18 @@ class Sessao extends ChangeNotifier {
     await _abrirListas(demonstracao: true);
   }
 
-  /// A restauracao que falhou e deixou o banco fechado: o bloqueio diz por que apareceu. Sai na proxima abertura.
+  /// A restauracao que falhou com o aplicativo indo ao bloqueio: ele diz o que houve. Sai na proxima abertura.
   Object? get falhaQueFechou => _falhaQueFechou;
 
-  /// O nucleo esta' sem banco aberto (a restauracao falhou e o de antes nao reabriu).
-  Future<bool> _bancoFechado() async {
+  /// O nucleo tem banco aberto e ele responde (a restauracao que falhou pode nao ter reaberto o de antes).
+  Future<bool> _bancoResponde() async {
     try {
       await nucleo.marca();
+      return true;
+    } on Object catch (erro, pilha) {
+      // CALADO-OK: sem resposta a tela vai ao bloqueio, que diz o motivo; o PIN ou a senha abrem de novo
+      if (erro is! Falha) _relatar(erro, pilha, 'ao conferir o banco');
       return false;
-    } on Falha catch (falha) {
-      return falha.codigo == 'sessao.fechada';
     }
   }
 
@@ -1008,7 +1028,11 @@ class Sessao extends ChangeNotifier {
       if (!pelaFrase && conferidaAntes && _recusadoAoConferir(erro)) {
         await preferencias.marcarFrase(conferida: true);
       }
-      if (_fase == Fase.aberta && await _bancoFechado()) {
+      if (_fase != Fase.aberta) {
+        // bloqueou no meio (o seletor do backup de antes ficou aberto): a tela que pediu ja' saiu
+        _falhaQueFechou = erro;
+        notifyListeners();
+      } else if (!await _bancoResponde()) {
         _falhaQueFechou = erro;
         await bloquear();
       }

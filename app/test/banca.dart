@@ -5,6 +5,7 @@
 /// O que os testes de tela dividem: o aplicativo sobre o nucleo de mentira e os gestos.
 library;
 
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -70,6 +71,9 @@ class DestinoDeMentira implements DestinoDoBackup {
 
   /// Quem usa desiste do seletor do exportar.
   bool desistirDeExportar = false;
+
+  /// O seletor do exportar fica aberto ate' completar.
+  Completer<void>? seguraExportar;
   final exportados = <(String, Uint8List)>[];
 
   Map<String, (Uint8List, int)> _da(String pasta) =>
@@ -140,6 +144,7 @@ class DestinoDeMentira implements DestinoDoBackup {
 
   @override
   Future<bool> exportar(String nomeSugerido, Uint8List bytes) async {
+    await seguraExportar?.future;
     if (desistirDeExportar) return false;
     exportados.add((nomeSugerido, bytes));
     return true;

@@ -46,7 +46,6 @@ class _EstadoDoBloqueio extends State<TelaBloqueio> with UmaDeCadaVez {
   @override
   void initState() {
     super.initState();
-    _erro = _porQueFechou;
     _esperar(_sessao.guarda?.esperaS ?? 0);
     _oferecerBiometria();
   }
@@ -58,12 +57,15 @@ class _EstadoDoBloqueio extends State<TelaBloqueio> with UmaDeCadaVez {
     super.dispose();
   }
 
-  /// O motivo de o aplicativo ter vindo parar aqui sozinho, se houve um.
+  /// A restauracao que nao terminou, se houve uma: fica na tela ate' abrir, por baixo dos erros da abertura.
   String? get _porQueFechou {
     final falha = _sessao.falhaQueFechou;
-    return falha == null
-        ? null
-        : 'A restauração não terminou. ${textoDaFalha(falha)}';
+    return switch (falha) {
+      null => null,
+      Falha(codigo: 'sessao.fechada') =>
+        'A restauração não terminou: o aplicativo bloqueou antes. Nada mudou.',
+      _ => 'A restauração não terminou. ${textoDaFalha(falha)}',
+    };
   }
 
   /// Conta a espera segundo a segundo; no fim, a tentativa volta a valer.
@@ -93,7 +95,8 @@ class _EstadoDoBloqueio extends State<TelaBloqueio> with UmaDeCadaVez {
     }
     if (!mounted || !pode) return;
     setState(() => _comBiometria = true);
-    await _abrirComBiometria();
+    // com um motivo na tela, quem usa le e toca: aberta sozinha, a biometria o levaria embora
+    if (_sessao.falhaQueFechou == null) await _abrirComBiometria();
   }
 
   Future<void> _abrirComBiometria() => umaVez(
@@ -102,7 +105,7 @@ class _EstadoDoBloqueio extends State<TelaBloqueio> with UmaDeCadaVez {
       // quem cancelou sabe que cancelou: so' as outras falhas viram aviso
       final codigo = erro is Falha ? erro.codigo : null;
       _erro = switch (codigo) {
-        'cofre.cancelado' => _porQueFechou,
+        'cofre.cancelado' => null,
         // comecar vazio pede o segredo
         'banco.sumiu' =>
           '${textoDaFalha(erro)} Entre com o PIN ou a senha para continuar.',
@@ -291,7 +294,7 @@ class _EstadoDoBloqueio extends State<TelaBloqueio> with UmaDeCadaVez {
       return 'Muitas tentativas. Tente de novo em ${textoDaEspera(_espera)}.';
     }
     final erro = _erro;
-    if (erro == null) return '';
+    if (erro == null) return _porQueFechou ?? '';
     // os primeiros erros nao esperam; avisa quando a espera esta' perto
     final faltam = 5 - (_sessao.guarda?.erros ?? 0);
     return faltam > 0 && faltam <= 2

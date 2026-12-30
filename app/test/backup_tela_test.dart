@@ -5,6 +5,7 @@
 /// As telas do backup: a pasta, o aviso do Inicio, a senha do backup e restaurar na primeira vez e por cima.
 library;
 
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -360,6 +361,66 @@ void main() {
       await banca.sessao.bloquear();
       await tester.pumpAndSettle();
       expect(textoDe(tester, 'aviso_do_bloqueio'), isEmpty);
+    },
+  );
+
+  testWidgets(
+    'com a biometria ligada, o motivo do bloqueio se le antes de abrir',
+    (tester) async {
+      final banca = await montar(tester, comBanco: true, biometria: true);
+      await digitar(tester, pin);
+      await banca.sessao.ligarBiometria();
+      banca.destino.pastas[_pasta] = {};
+      await banca.preferencias.usarPastaDoBackup(_pasta);
+      banca.nucleo
+        ..excecaoDepoisDaTroca = const Falha(
+          codigo: 'arquivo.falha',
+          esperaS: 0,
+        )
+        ..fechaAoFalhar = true;
+      await expectLater(
+        banca.sessao.restaurarPorCima(
+          banca.nucleo.backupDeOutroAparelho(),
+          AberturaDoBackup.frase,
+          fraseDeMentira,
+          pin,
+        ),
+        throwsA(isA<Falha>()),
+      );
+      await tester.pumpAndSettle();
+      expect(banca.sessao.fase, Fase.bloqueada);
+      expect(
+        textoDe(tester, 'aviso_do_bloqueio'),
+        startsWith('A restauração não terminou.'),
+      );
+      expect(find.byKey(const Key('biometria')), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'o aplicativo bloqueou com o seletor aberto: o bloqueio diz que nada foi restaurado',
+    (tester) async {
+      final banca = await _aberto(tester);
+      final seletor = banca.destino.seguraExportar = Completer<void>();
+      final restaurando = expectLater(
+        banca.sessao.restaurarPorCima(
+          banca.nucleo.backupDeOutroAparelho(),
+          AberturaDoBackup.frase,
+          fraseDeMentira,
+          pin,
+        ),
+        throwsA(isA<Falha>()),
+      );
+      await tester.pumpAndSettle();
+      await banca.sessao.bloquear();
+      await tester.pumpAndSettle();
+      seletor.complete();
+      await restaurando;
+      await tester.pumpAndSettle();
+      expect(
+        textoDe(tester, 'aviso_do_bloqueio'),
+        'A restauração não terminou: o aplicativo bloqueou antes. Nada mudou.',
+      );
     },
   );
 

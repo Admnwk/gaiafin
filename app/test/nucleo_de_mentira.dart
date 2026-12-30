@@ -1329,6 +1329,7 @@ class NucleoDeMentira with _Importacao, _Captura implements Nucleo {
 
   @override
   Future<int> marca() async {
+    _lancar(() => excecaoNaMarca, () => excecaoNaMarca = null);
     if (!aberto) throw _fechada;
     return _marca;
   }
@@ -1417,12 +1418,20 @@ class NucleoDeMentira with _Importacao, _Captura implements Nucleo {
     if (depois != null) {
       excecaoDepoisDaTroca = null;
       if (fechaAoFalhar) aberto = false;
+      excecaoNaMarca = excecaoNaMarcaDepoisDaTroca;
+      excecaoNaMarcaDepoisDaTroca = null;
       throw depois;
     }
   }
 
   /// Lancado (uma vez) pela proxima restauracao por cima DEPOIS de trocar o banco (a pasta que nao sincronizou).
   Object? excecaoDepoisDaTroca;
+
+  /// Lancado (uma vez) pela proxima leitura da marca.
+  Object? excecaoNaMarca;
+
+  /// Vira a [excecaoNaMarca] quando a [excecaoDepoisDaTroca] sai.
+  Object? excecaoNaMarcaDepoisDaTroca;
 
   /// Com [excecaoDepoisDaTroca], o banco nao reabre (como na ponte quando a troca ficou pela metade).
   bool fechaAoFalhar = false;

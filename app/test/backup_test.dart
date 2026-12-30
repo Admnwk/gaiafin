@@ -857,5 +857,62 @@ void main() {
         expect(avisos, 2);
       },
     );
+
+    test(
+      'a guarda que nao releu nao deixa a espera nem o tipo antigos',
+      () async {
+        final banca = await _aberta();
+        await banca.sessao.bloquear();
+        banca.nucleo
+          ..esperaS = 30
+          ..excecaoNaSituacao = StateError('ponte');
+        expect(await _codigo(() => banca.sessao.abrir(pin)), 'guarda.aguarde');
+        expect(banca.sessao.guarda!.esperaS, 30);
+        banca.nucleo
+          ..sumiu = true
+          ..excecaoNaSituacao = StateError('ponte');
+        expect(
+          await _codigo(
+            () => banca.sessao.recuperar(
+              fraseDeMentira,
+              'uma senha nova e longa',
+              TipoDeSegredo.senha,
+            ),
+          ),
+          'banco.sumiu',
+        );
+        expect(banca.sessao.guarda!.tipo, TipoDeSegredo.senha);
+        expect(banca.sessao.guarda!.esperaS, 0);
+      },
+    );
+
+    test('restauracao que falhou e banco sem resposta: bloqueia', () async {
+      final banca = await _aberta();
+      await _comPasta(banca);
+      final bytes = banca.nucleo.backupDeOutroAparelho();
+      // a marca so' e' lida depois da troca (o backup de antes ja' leu a dele)
+      banca.nucleo
+        ..excecaoDepoisDaTroca = const Falha(
+          codigo: 'arquivo.falha',
+          esperaS: 0,
+        )
+        ..excecaoNaMarcaDepoisDaTroca = const Falha(
+          codigo: 'banco.falha',
+          esperaS: 0,
+        );
+      expect(
+        await _codigo(
+          () => banca.sessao.restaurarPorCima(
+            bytes,
+            AberturaDoBackup.frase,
+            fraseDeMentira,
+            pin,
+          ),
+        ),
+        'arquivo.falha',
+      );
+      expect(banca.sessao.fase, Fase.bloqueada);
+      expect(banca.sessao.falhaQueFechou, isNotNull);
+    });
   });
 }
