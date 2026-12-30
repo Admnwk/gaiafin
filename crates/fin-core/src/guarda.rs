@@ -29,7 +29,7 @@ use aes_gcm::aead::{Aead, KeyInit, Payload};
 use aes_gcm::{Aes256Gcm, Key, Nonce};
 use argon2::{Algorithm, Argon2, Block, Params, Version};
 use bip39::{Language, Mnemonic};
-use fin_tipos::texto::dobrar;
+use fin_tipos::texto::para_busca;
 use serde::{Deserialize, Serialize};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -700,7 +700,7 @@ fn evitada(palavra: &str) -> bool {
 /// da lista, ate' o limite pedido, fora as evitadas. Serve para completar a palavra enquanto quem usa digita a frase.
 #[must_use]
 pub fn completar(inicio: &str, limite: usize) -> Vec<&'static str> {
-    let inicio = dobrar(inicio.trim());
+    let inicio = para_busca(inicio.trim());
     if inicio.is_empty() {
         return Vec::new();
     }
@@ -739,7 +739,7 @@ fn sortear_frase() -> Result<(Frase, Zeroizing<[u8; 32]>), Erro> {
 /// Os 32 bytes que a frase digitada escreve; `None` se nao forem [`PALAVRAS`] palavras da lista com a soma de
 /// verificacao certa.
 pub(crate) fn semente_da_frase(frase: &str) -> Option<Zeroizing<[u8; 32]>> {
-    let dobrada = Zeroizing::new(dobrar(frase));
+    let dobrada = Zeroizing::new(para_busca(frase));
     let limpa = Zeroizing::new(dobrada.split_whitespace().collect::<Vec<_>>().join(" "));
     let palavras = Mnemonic::parse_in_normalized(Language::Portuguese, &limpa).ok()?;
     if palavras.word_count() != PALAVRAS {

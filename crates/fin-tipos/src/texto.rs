@@ -105,19 +105,22 @@ pub fn simbolo(texto: &str) -> Result<String, Invalido> {
 /// como nova. Para comparar na hora, sem gravar, use [`para_busca`].
 #[must_use]
 pub fn dobrar(texto: &str) -> String {
-    texto
-        .chars()
+    dobrar_letras(texto.chars())
+}
+
+fn dobrar_letras(letras: impl Iterator<Item = char>) -> String {
+    letras
         .flat_map(char::to_lowercase)
         .filter(|letra| !marca_de_acento(*letra))
         .map(sem_acento)
         .collect()
 }
 
-/// O texto dobrado para comparar na hora (a busca, a regra de categoria): como [`dobrar`], sem os caracteres
-/// invisiveis, que o texto gravado antes ou lido de um extrato pode trazer. Nao serve para gravar.
+/// O texto dobrado para comparar na hora (a busca, a regra de categoria, a frase digitada): como [`dobrar`], sem os
+/// caracteres invisiveis, que o texto colado, gravado antes ou lido de um extrato pode trazer. Nao serve para gravar.
 #[must_use]
 pub fn para_busca(texto: &str) -> String {
-    dobrar(&sem_invisivel(texto))
+    dobrar_letras(texto.chars().filter(|letra| !invisivel(*letra)))
 }
 
 /// A marca de acento que se junta a letra anterior (bloco Unicode das marcas diacriticas combinantes).

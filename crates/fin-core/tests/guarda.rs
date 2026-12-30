@@ -575,6 +575,17 @@ fn a_frase_abre_grava_o_segredo_novo_e_zera_os_erros() {
         b.guarda().abrir(SENHA, AGORA).map(|c| *c.expor()),
         Ok(*chave.expor())
     );
+    // colada de uma pagina ou de um documento, ela pode trazer caractere que ninguem ve
+    let colada = format!(
+        "\u{FEFF}{}\u{200B}",
+        frase.texto().replace(' ', "\u{200B} ")
+    );
+    assert_eq!(
+        b.guarda()
+            .recuperar(&colada, SENHA, Tipo::Senha)
+            .map(|c| *c.expor()),
+        Ok(*chave.expor())
+    );
     // a frase continua valendo para a proxima vez
     assert_eq!(
         b.guarda()
