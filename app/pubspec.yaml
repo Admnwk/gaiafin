@@ -22,6 +22,8 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
+  # so' o teste da tela da camera: a camera de mentira entra por aqui
+  camera_platform_interface: ^2.15.1
 
 flutter:
   uses-material-design: true

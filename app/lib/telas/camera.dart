@@ -55,6 +55,9 @@ class _EstadoDaCamera extends State<TelaCamera> with WidgetsBindingObserver {
   /// Abrindo: o pedido de permissao deixa o aplicativo inativo e de volta, e a volta nao abre uma 2a camera.
   bool _abrindo = false;
 
+  /// O aplicativo esta' fora da tela: a camera que terminar de abrir agora e' desligada.
+  bool _fora = false;
+
   @override
   void initState() {
     super.initState();
@@ -66,7 +69,9 @@ class _EstadoDaCamera extends State<TelaCamera> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _saiu = true;
-    unawaited(_fechar());
+    final camera = _camera;
+    _camera = null;
+    unawaited(_desligar(camera));
     super.dispose();
   }
 
@@ -74,31 +79,38 @@ class _EstadoDaCamera extends State<TelaCamera> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState estado) {
     // fora da tela a camera fica com o sistema; na volta, abre de novo
     if (estado == AppLifecycleState.inactive) {
-      unawaited(_fechar());
-    } else if (estado == AppLifecycleState.resumed &&
-        _camera == null &&
-        !_abrindo &&
-        _falha == null) {
-      unawaited(_abrir());
+      _fora = true;
+      final camera = _camera;
+      if (camera == null) return;
+      setState(() => _camera = null);
+      unawaited(_desligar(camera));
+    } else if (estado == AppLifecycleState.resumed) {
+      _fora = false;
+      if (_camera == null && _falha == null) unawaited(_abrir());
     }
   }
 
-  Future<void> _fechar() async {
-    final camera = _camera;
-    _camera = null;
-    if (mounted) setState(() {});
+  /// Para os quadros e devolve a camera ao sistema. Nao lanca e nao mexe na tela, que pode ja' ter saido.
+  Future<void> _desligar(CameraController? camera) async {
     if (camera == null) return;
     try {
       if (camera.value.isStreamingImages) await camera.stopImageStream();
     } on CameraException {
       // CALADO-OK: a camera ja' estava parando; quem usa nao ve nada (a tela esta' saindo ou indo para o fundo)
     }
-    await camera.dispose();
+    try {
+      await camera.dispose();
+    } on Object catch (erro, pilha) {
+      // CALADO-OK: nao ha' o que quem usa faca; a proxima abertura diz se a camera ficou presa
+      relatarSeNaoFalha(erro, pilha);
+    }
   }
 
   Future<void> _abrir() async {
     if (_abrindo) return;
     _abrindo = true;
+    CameraController? aberta;
+    var abriuFora = false;
     try {
       final cameras = await availableCameras();
       if (cameras.isEmpty) {
@@ -109,18 +121,21 @@ class _EstadoDaCamera extends State<TelaCamera> with WidgetsBindingObserver {
         (c) => c.lensDirection == CameraLensDirection.back,
         orElse: () => cameras.first,
       );
-      final camera = CameraController(
+      final camera = aberta = CameraController(
         tras,
         ResolutionPreset.high,
         enableAudio: false,
         imageFormatGroup: ImageFormatGroup.yuv420,
       );
       await camera.initialize();
-      if (_saiu || !mounted) {
-        await camera.dispose();
+      if (!_saiu && mounted && !_fora) await camera.startImageStream(_quadro);
+      // de novo depois da espera: quem saiu, ou foi para o fundo, enquanto ela abria nao a deixa ligada
+      if (_saiu || !mounted) return;
+      if (_fora) {
+        abriuFora = true;
         return;
       }
-      await camera.startImageStream(_quadro);
+      aberta = null;
       setState(() {
         _camera = camera;
         _falha = null;
@@ -133,7 +148,10 @@ class _EstadoDaCamera extends State<TelaCamera> with WidgetsBindingObserver {
         _ => 'A câmera não abriu. Escolha uma imagem com o QR Code.',
       });
     } finally {
+      await _desligar(aberta);
       _abrindo = false;
+      // voltou enquanto a camera aberta no fundo desligava: a volta achou `_abrindo` e nao abriu outra
+      if (abriuFora && !_fora && !_saiu && mounted) unawaited(_abrir());
     }
   }
 

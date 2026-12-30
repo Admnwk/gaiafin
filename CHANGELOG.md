@@ -29,6 +29,8 @@ O formato segue a ideia de um registro por versão, do mais novo para o mais ant
   de memória) não se perde mais: ao voltar, o leitor busca os que ainda estão na barra de notificações.
 - O backup salvo em outro lugar agora aparece como o último backup e adia o lembrete do Início; antes, a tela seguia
   dizendo que nenhum tinha sido feito. Ao começar vazio, o último backup dos dados que sumiram deixa de contar.
+- A câmera do QR Code é desligada sempre que a tela sai ou o aplicativo vai para o fundo, também se isso acontecer
+  enquanto ela ainda abre.
 
 ## 0.1.0-alpha.2
 
