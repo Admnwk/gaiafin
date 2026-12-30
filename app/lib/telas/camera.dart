@@ -58,6 +58,12 @@ class _EstadoDaCamera extends State<TelaCamera> with WidgetsBindingObserver {
   /// O aplicativo esta' fora da tela: a camera que terminar de abrir agora e' desligada.
   bool _fora = false;
 
+  /// Foi para o fundo durante esta abertura: a falha dela pode ser so' por isso, e se tenta de novo na volta.
+  bool _foiAoFundo = false;
+
+  /// A camera anterior desligando: a proxima so' abre depois.
+  Future<void> _desligando = Future<void>.value();
+
   @override
   void initState() {
     super.initState();
@@ -80,10 +86,11 @@ class _EstadoDaCamera extends State<TelaCamera> with WidgetsBindingObserver {
     // fora da tela a camera fica com o sistema; na volta, abre de novo
     if (estado == AppLifecycleState.inactive) {
       _fora = true;
+      _foiAoFundo = true;
       final camera = _camera;
       if (camera == null) return;
       setState(() => _camera = null);
-      unawaited(_desligar(camera));
+      _desligando = _desligar(camera);
     } else if (estado == AppLifecycleState.resumed) {
       _fora = false;
       if (_camera == null && _falha == null) unawaited(_abrir());
@@ -110,8 +117,10 @@ class _EstadoDaCamera extends State<TelaCamera> with WidgetsBindingObserver {
     if (_abrindo) return;
     _abrindo = true;
     CameraController? aberta;
-    var abriuFora = false;
+    var deNovo = false;
+    _foiAoFundo = _fora;
     try {
+      await _desligando;
       final cameras = await availableCameras();
       if (cameras.isEmpty) {
         _falhou('Este aparelho não tem câmera.');
@@ -132,7 +141,7 @@ class _EstadoDaCamera extends State<TelaCamera> with WidgetsBindingObserver {
       // de novo depois da espera: quem saiu, ou foi para o fundo, enquanto ela abria nao a deixa ligada
       if (_saiu || !mounted) return;
       if (_fora) {
-        abriuFora = true;
+        deNovo = true;
         return;
       }
       aberta = null;
@@ -141,17 +150,26 @@ class _EstadoDaCamera extends State<TelaCamera> with WidgetsBindingObserver {
         _falha = null;
       });
     } on CameraException catch (e) {
-      _falhou(switch (e.code) {
-        'CameraAccessDenied' ||
-        'CameraAccessDeniedWithoutPrompt' ||
-        'CameraAccessRestricted' => 'Sem acesso à câmera. Para ler com a câmera, permita o acesso nas configurações do aparelho; ou escolha uma imagem.',
-        _ => 'A câmera não abriu. Escolha uma imagem com o QR Code.',
-      });
+      final semAcesso = const {
+        'CameraAccessDenied',
+        'CameraAccessDeniedWithoutPrompt',
+        'CameraAccessRestricted',
+      }.contains(e.code);
+      if (_foiAoFundo && !semAcesso) {
+        // CALADO-OK: a roda segue na tela e a volta abre de novo; se falhar outra vez, o motivo aparece
+        deNovo = true;
+        return;
+      }
+      _falhou(
+        semAcesso
+            ? 'Sem acesso à câmera. Para ler com a câmera, permita o acesso nas configurações do aparelho; ou escolha uma imagem.'
+            : 'A câmera não abriu. Escolha uma imagem com o QR Code.',
+      );
     } finally {
       await _desligar(aberta);
       _abrindo = false;
-      // voltou enquanto a camera aberta no fundo desligava: a volta achou `_abrindo` e nao abriu outra
-      if (abriuFora && !_fora && !_saiu && mounted) unawaited(_abrir());
+      // voltou antes de esta terminar: a volta achou `_abrindo` e nao abriu outra
+      if (deNovo && !_fora && !_saiu && mounted) unawaited(_abrir());
     }
   }
 

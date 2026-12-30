@@ -26,6 +26,9 @@ class _CameraDeMentira extends CameraPlatform {
   /// Segura a proxima abertura (o aparelho lento, o pedido de permissao na tela).
   Completer<void>? seguraAbrir;
 
+  /// Segura o proximo desligamento (o aparelho lento).
+  Completer<void>? seguraDesligar;
+
   /// O codigo do erro da proxima abertura, com a camera ja' criada.
   String? falhaAoAbrir;
 
@@ -108,7 +111,12 @@ class _CameraDeMentira extends CameraPlatform {
   Widget buildPreview(int cameraId) => const SizedBox.expand();
 
   @override
-  Future<void> dispose(int cameraId) async => ligadas.remove(cameraId);
+  Future<void> dispose(int cameraId) async {
+    final segura = seguraDesligar;
+    seguraDesligar = null;
+    if (segura != null) await segura.future;
+    ligadas.remove(cameraId);
+  }
 }
 
 void main() {
@@ -210,6 +218,40 @@ void main() {
     await andar(tester);
     expect(camera.criadas, 1);
     expect(camera.ligadas, {1});
+  });
+
+  testWidgets('volta rapida: a segunda so abre depois de a primeira desligar', (
+    tester,
+  ) async {
+    await abrir(tester);
+    await andar(tester);
+    final desligando = camera.seguraDesligar = Completer<void>();
+    estado(tester, [.inactive, .resumed]);
+    await andar(tester);
+    expect(camera.criadas, 1);
+    desligando.complete();
+    await andar(tester);
+    expect(camera.ligadas, {2});
+  });
+
+  testWidgets('a abertura que falhou por ir ao fundo tenta de novo na volta', (
+    tester,
+  ) async {
+    await abrir(tester);
+    final abrindo = camera.seguraAbrir = Completer<void>();
+    camera.falhaAoAbrir = 'camera_em_uso';
+    await andar(tester);
+    estado(tester, [.inactive]);
+    abrindo.complete();
+    await andar(tester);
+    expect(find.byKey(const Key('camera_falha')), findsNothing);
+    expect(camera.ligadas, isEmpty);
+    // a nova tentativa que falha sem ter ido ao fundo diz o motivo
+    camera.falhaAoAbrir = 'camera_em_uso';
+    estado(tester, [.resumed]);
+    await andar(tester);
+    expect(textoDe(tester, 'camera_falha'), startsWith('A câmera não abriu'));
+    expect(camera.criadas, 2);
   });
 
   testWidgets('a que falhou ao abrir e devolvida, com o motivo na tela', (
