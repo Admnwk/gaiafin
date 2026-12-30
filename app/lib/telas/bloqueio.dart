@@ -180,7 +180,7 @@ class _EstadoDoBloqueio extends State<TelaBloqueio> with UmaDeCadaVez {
             _recuperando = false;
             _erro = null;
             _digitado = '';
-            _esperar(_sessao.guarda?.esperaS ?? 0);
+            _esperar(0);
           });
           unawaited(_oferecerVazio(segredo, segredoNovo: true));
         },
@@ -294,6 +294,7 @@ class _EstadoDoBloqueio extends State<TelaBloqueio> with UmaDeCadaVez {
       return 'Muitas tentativas. Tente de novo em ${textoDaEspera(_espera)}.';
     }
     final erro = _erro;
+    // CALADO-OK: sem erro e sem motivo nao ha' o que avisar, a tela so' pede o PIN ou a senha
     if (erro == null) return _porQueFechou ?? '';
     // os primeiros erros nao esperam; avisa quando a espera esta' perto
     final faltam = 5 - (_sessao.guarda?.erros ?? 0);
