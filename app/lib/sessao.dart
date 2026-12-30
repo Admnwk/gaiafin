@@ -988,17 +988,39 @@ class Sessao extends ChangeNotifier {
     try {
       await _naFilaDoBackup(() async {
         if (await nucleo.marca() == preferencias.marcaDoUltimoBackup) {
-          // o backup da pasta e' igual ao banco de agora: a data esquecida, ou a do relogio adiantado, e' a de agora
-          await preferencias.backupDaPastaAindaVale(
-            agora().millisecondsSinceEpoch,
-          );
-          return;
+          final agoraMs = agora().millisecondsSinceEpoch;
+          final ultimo = preferencias.ultimoBackupMs;
+          if (ultimo != null && ultimo <= agoraMs) return;
+          // a data foi esquecida, ou e' do relogio adiantado: se o da pasta confere, ele e' igual ao banco de agora
+          if (await _oMaisNovoDaPastaConfere()) {
+            await preferencias.backupDaPastaAindaVale(agoraMs);
+            return;
+          }
         }
         await _fazerBackup();
       });
     } on Object catch (erro, pilha) {
       // CALADO-OK: a falha fica em preferencias.falhaDoBackup; o Inicio e os Ajustes mostram o motivo
       if (erro is! Falha) _relatar(erro, pilha, 'no backup automatico');
+    }
+  }
+
+  /// O backup mais novo da pasta do automatico esta' la' e confere ate' o fim.
+  Future<bool> _oMaisNovoDaPastaConfere() async {
+    final pasta = preferencias.pastaDoBackup;
+    if (pasta == null) return false;
+    try {
+      final achados = await destino.listar(pasta);
+      if (achados.isEmpty) return false;
+      final maisNovo = achados.reduce(
+        (a, b) => b.modificadoMs > a.modificadoMs ? b : a,
+      );
+      await nucleo.conferirBackup(await destino.ler(pasta, maisNovo.nome));
+      return true;
+    } on Object catch (erro, pilha) {
+      // CALADO-OK: sem um que confira, o automatico faz outro agora; se a pasta falhar, e' ele quem diz
+      if (erro is! Falha) _relatar(erro, pilha, 'ao conferir o da pasta');
+      return false;
     }
   }
 

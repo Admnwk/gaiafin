@@ -763,6 +763,38 @@ void main() {
     });
 
     test(
+      'a data esquecida so volta se o arquivo da pasta ainda confere',
+      () async {
+        final banca = await _aberta();
+        await _lancar(banca);
+        final certo = banca.agora;
+        banca.agora = certo.add(const Duration(days: 365));
+        await _comPasta(banca);
+        banca.agora = certo;
+        banca.destino.pastas[_pasta]!.clear();
+        final feitos = banca.nucleo.backupsFeitos;
+        await banca.sessao.backupAutomatico();
+        expect(banca.nucleo.backupsFeitos, feitos + 1);
+        expect(_nomes(banca), hasLength(1));
+        expect(banca.preferencias.ultimoBackupMs, certo.millisecondsSinceEpoch);
+      },
+    );
+
+    test(
+      'o relogio que perdeu a data nao troca a do ultimo da pasta',
+      () async {
+        final banca = await _aberta();
+        await _lancar(banca);
+        await _comPasta(banca);
+        final ultimo = banca.preferencias.ultimoBackupMs;
+        banca.agora = DateTime(1970, 1, 2);
+        await banca.sessao.backupAutomatico();
+        expect(banca.preferencias.ultimoBackupMs, ultimo);
+        expect(_nomes(banca), hasLength(1));
+      },
+    );
+
+    test(
       'salvo em outro lugar com o disco recusando a anotacao: foi salvo',
       () async {
         final banca = await _aberta();

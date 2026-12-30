@@ -394,8 +394,9 @@ class Preferencias extends ChangeNotifier {
       _mudarGosto(() => _backupAvulsoMs = ms, 'do backup salvo em outro lugar');
 
   /// O ultimo backup da pasta e' igual ao banco de agora: a data que foi esquecida, ou que esta' no futuro, vira a de
-  /// agora. Nao lanca.
+  /// agora (menos com o relogio zerado, como em [trazerDatasFuturas]). Nao lanca.
   Future<void> backupDaPastaAindaVale(int agoraMs) async {
+    if (agoraMs < _relogioZeradoAntesDe.millisecondsSinceEpoch) return;
     final ultimo = _ultimoBackupMs;
     if (ultimo != null && ultimo <= agoraMs) return;
     await _mudarGosto(() => _ultimoBackupMs = agoraMs, 'do ultimo backup');
