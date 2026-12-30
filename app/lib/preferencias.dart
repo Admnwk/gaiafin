@@ -53,6 +53,17 @@ class ArquivoDePreferencias implements ArmazemDePreferencias {
   }
 }
 
+/// O que o aparelho sabia do backup do banco que saiu ([Preferencias.largarBackup]).
+typedef BackupDeAntes = ({
+  String? pasta,
+  int? ultimoMs,
+  int? marca,
+  String? falha,
+  int? falhaMs,
+  int? semDesdeMs,
+  int? avulsoMs,
+});
+
 /// O gosto de quem usa: tema, valores a' mostra e biometria.
 class Preferencias extends ChangeNotifier {
   Preferencias(this._armazem);
@@ -309,6 +320,48 @@ class Preferencias extends ChangeNotifier {
         _falhaDoBackupMs = antes.$5;
       },
     );
+  }
+
+  /// Antes de um banco vazio nascer no lugar do que sumiu: a pasta do automatico e tudo o que se sabia dos backups
+  /// saem numa gravacao so', porque eram dos dados de antes. O disco que recusa volta a quem pediu, com a memoria
+  /// como estava. Devolve o que saiu, para [devolverBackup].
+  Future<BackupDeAntes> largarBackup() async {
+    final antes = (
+      pasta: _pastaDoBackup,
+      ultimoMs: _ultimoBackupMs,
+      marca: _marcaDoUltimoBackup,
+      falha: _falhaDoBackup,
+      falhaMs: _falhaDoBackupMs,
+      semDesdeMs: _semBackupDesdeMs,
+      avulsoMs: _backupAvulsoMs,
+    );
+    await _mudarOuVoltar(
+      () => _porBackup((
+        pasta: null,
+        ultimoMs: null,
+        marca: null,
+        falha: null,
+        falhaMs: null,
+        semDesdeMs: null,
+        avulsoMs: null,
+      )),
+      ({required outraDepois}) => _porBackup(antes),
+    );
+    return antes;
+  }
+
+  /// Nenhum banco novo nasceu: o que [largarBackup] tirou volta a valer.
+  Future<void> devolverBackup(BackupDeAntes antes) =>
+      _mudar(() => _porBackup(antes));
+
+  void _porBackup(BackupDeAntes backup) {
+    _pastaDoBackup = backup.pasta;
+    _ultimoBackupMs = backup.ultimoMs;
+    _marcaDoUltimoBackup = backup.marca;
+    _falhaDoBackup = backup.falha;
+    _falhaDoBackupMs = backup.falhaMs;
+    _semBackupDesdeMs = backup.semDesdeMs;
+    _backupAvulsoMs = backup.avulsoMs;
   }
 
   /// Um backup foi gravado e conferido.
