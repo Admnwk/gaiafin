@@ -22,9 +22,13 @@ String situacaoDoBackup(Sessao sessao) {
   final preferencias = sessao.preferencias;
   final falha = preferencias.falhaDoBackup;
   if (falha != null) return 'O último backup falhou: ${textoDoErro(falha)}';
-  final ultimo = preferencias.ultimoBackupMs;
-  if (ultimo == null) return 'Nenhum backup feito neste aparelho.';
-  return 'Último backup: ${dataEHora(DateTime.fromMillisecondsSinceEpoch(ultimo))}.';
+  final ultimo = sessao.ultimoBackupDeTodosMs;
+  // depois de restaurar por cima, os backups de antes sao dos dados que sairam
+  if (ultimo == null) return 'Nenhum backup destes dados neste aparelho.';
+  final quando = dataEHora(DateTime.fromMillisecondsSinceEpoch(ultimo));
+  return ultimo == preferencias.ultimoBackupMs
+      ? 'Último backup: $quando.'
+      : 'Último backup: $quando, salvo em outro lugar.';
 }
 
 Future<void> abrirTelaDoBackup(BuildContext context, Sessao sessao) =>
@@ -765,7 +769,7 @@ class CartaoDoBackup extends StatelessWidget {
         final falhou = preferencias.falhaDoBackup != null;
         final texto = falhou
             ? situacaoDoBackup(sessao)
-            : preferencias.ultimoBackupMs == null
+            : sessao.ultimoBackupDeTodosMs == null
             ? 'Os seus dados ainda não têm backup. Se o aparelho se perder, eles se perdem junto.'
             : 'O último backup tem mais de 7 dias.';
         return Padding(

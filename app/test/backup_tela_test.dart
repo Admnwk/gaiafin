@@ -52,13 +52,21 @@ void main() {
       await _irAoBackup(tester);
       expect(
         textoDe(tester, 'situacao_do_backup'),
-        'Nenhum backup feito neste aparelho.',
+        'Nenhum backup destes dados neste aparelho.',
       );
       final fazer = tester.widget<ListTile>(
         find.byKey(const Key('fazer_backup')),
       );
       expect(fazer.enabled, isFalse, reason: 'sem pasta');
 
+      await tocar(tester, find.byKey(const Key('exportar_backup')));
+      expect(find.text('Backup salvo.'), findsOneWidget);
+      expect(
+        textoDe(tester, 'situacao_do_backup'),
+        'Último backup: 14/12/2026 às 10:00, salvo em outro lugar.',
+      );
+
+      banca.agora = banca.agora.add(const Duration(minutes: 1));
       banca.destino.proximaPasta = _pasta;
       await tocar(tester, find.byKey(const Key('pasta_do_backup')));
       expect(
@@ -66,14 +74,14 @@ void main() {
         findsOneWidget,
       );
       expect(banca.destino.pastas[_pasta]!.keys, [
-        'gaiafin-2026-12-14-1000.gfbak',
+        'gaiafin-2026-12-14-1001.gfbak',
       ]);
       expect(
         textoDe(tester, 'situacao_do_backup'),
-        'Último backup: 14/12/2026 às 10:00.',
+        'Último backup: 14/12/2026 às 10:01.',
       );
 
-      banca.agora = banca.agora.add(const Duration(minutes: 3));
+      banca.agora = banca.agora.add(const Duration(minutes: 2));
       await tocar(tester, find.byKey(const Key('fazer_backup')));
       expect(find.text('Backup gravado e conferido.'), findsOneWidget);
       expect(

@@ -53,6 +53,17 @@ class ArquivoDePreferencias implements ArmazemDePreferencias {
   }
 }
 
+/// O que o aparelho sabia do backup do banco que saiu ([Preferencias.largarBackup]).
+typedef BackupDeAntes = ({
+  String? pasta,
+  int? ultimoMs,
+  int? marca,
+  String? falha,
+  int? falhaMs,
+  int? semDesdeMs,
+  int? avulsoMs,
+});
+
 /// O gosto de quem usa: tema, valores a' mostra e biometria.
 class Preferencias extends ChangeNotifier {
   Preferencias(this._armazem);
@@ -67,9 +78,11 @@ class Preferencias extends ChangeNotifier {
   String? _pastaDoBackup;
   int? _ultimoBackupMs;
   int? _marcaDoUltimoBackup;
+  String? _nomeDoUltimoBackup;
   String? _falhaDoBackup;
   int? _falhaDoBackupMs;
   int? _semBackupDesdeMs;
+  int? _backupAvulsoMs;
 
   /// As gravacoes, uma de cada vez e na ordem: duas juntas podiam terminar ao contrario e deixar a velha valendo.
   Future<void> _gravacao = Future<void>.value();
@@ -97,12 +110,19 @@ class Preferencias extends ChangeNotifier {
   /// A marca do banco no ultimo backup: o automatico so' grava de novo se ela mudou.
   int? get marcaDoUltimoBackup => _marcaDoUltimoBackup;
 
+  /// O arquivo do backup dessa marca, na pasta do automatico. So' vale com ela: quem esquece a marca nao o apaga.
+  String? get nomeDoUltimoBackup => _nomeDoUltimoBackup;
+
   /// O codigo da falha do ultimo backup tentado (`null` se o ultimo deu certo) e quando foi.
   String? get falhaDoBackup => _falhaDoBackup;
   int? get falhaDoBackupMs => _falhaDoBackupMs;
 
   /// Desde quando o banco tem lancamento e nenhum backup feito por este aparelho (o aviso do Inicio conta daqui).
   int? get semBackupDesdeMs => _semBackupDesdeMs;
+
+  /// Quando quem usa salvou um backup destes dados em outro lugar. Nao conta para o automatico: o aplicativo nao
+  /// alcanca aquele arquivo de novo, e a pasta do automatico continua precisando do dela.
+  int? get backupAvulsoMs => _backupAvulsoMs;
 
   Future<void> carregar() async {
     final v = await _armazem.ler();
@@ -124,10 +144,13 @@ class Preferencias extends ChangeNotifier {
     _pastaDoBackup = pasta is String && pasta.isNotEmpty ? pasta : null;
     _ultimoBackupMs = _inteiro(v['ultimo_backup_ms']);
     _marcaDoUltimoBackup = _inteiro(v['marca_do_ultimo_backup']);
+    final nome = v['nome_do_ultimo_backup'];
+    _nomeDoUltimoBackup = nome is String && nome.isNotEmpty ? nome : null;
     final falha = v['falha_do_backup'];
     _falhaDoBackup = falha is String && falha.isNotEmpty ? falha : null;
     _falhaDoBackupMs = _inteiro(v['falha_do_backup_ms']);
     _semBackupDesdeMs = _inteiro(v['sem_backup_desde_ms']);
+    _backupAvulsoMs = _inteiro(v['backup_avulso_ms']);
     notifyListeners();
   }
 
@@ -184,9 +207,11 @@ class Preferencias extends ChangeNotifier {
       'pasta_do_backup': _pastaDoBackup,
       'ultimo_backup_ms': _ultimoBackupMs,
       'marca_do_ultimo_backup': _marcaDoUltimoBackup,
+      'nome_do_ultimo_backup': _nomeDoUltimoBackup,
       'falha_do_backup': _falhaDoBackup,
       'falha_do_backup_ms': _falhaDoBackupMs,
       'sem_backup_desde_ms': _semBackupDesdeMs,
+      'backup_avulso_ms': _backupAvulsoMs,
     };
     final feita = _gravacao.then((_) => _armazem.gravar(valores));
     // a gravacao leva o mapa inteiro: a ultima que deu certo deixa o disco igual a' memoria
@@ -304,10 +329,57 @@ class Preferencias extends ChangeNotifier {
     );
   }
 
-  /// Um backup foi gravado e conferido.
-  Future<void> backupFeito({required int ms, required int marca}) => _mudar(() {
+  /// Antes de um banco vazio nascer no lugar do que sumiu: a pasta do automatico e tudo o que se sabia dos backups
+  /// saem numa gravacao so', porque eram dos dados de antes. O disco que recusa volta a quem pediu, com a memoria
+  /// como estava. Devolve o que saiu, para [devolverBackup].
+  Future<BackupDeAntes> largarBackup() async {
+    final antes = (
+      pasta: _pastaDoBackup,
+      ultimoMs: _ultimoBackupMs,
+      marca: _marcaDoUltimoBackup,
+      falha: _falhaDoBackup,
+      falhaMs: _falhaDoBackupMs,
+      semDesdeMs: _semBackupDesdeMs,
+      avulsoMs: _backupAvulsoMs,
+    );
+    await _mudarOuVoltar(
+      () => _porBackup((
+        pasta: null,
+        ultimoMs: null,
+        marca: null,
+        falha: null,
+        falhaMs: null,
+        semDesdeMs: null,
+        avulsoMs: null,
+      )),
+      ({required outraDepois}) => _porBackup(antes),
+    );
+    return antes;
+  }
+
+  /// Nenhum banco novo nasceu: o que [largarBackup] tirou volta a valer.
+  Future<void> devolverBackup(BackupDeAntes antes) =>
+      _mudar(() => _porBackup(antes));
+
+  void _porBackup(BackupDeAntes backup) {
+    _pastaDoBackup = backup.pasta;
+    _ultimoBackupMs = backup.ultimoMs;
+    _marcaDoUltimoBackup = backup.marca;
+    _falhaDoBackup = backup.falha;
+    _falhaDoBackupMs = backup.falhaMs;
+    _semBackupDesdeMs = backup.semDesdeMs;
+    _backupAvulsoMs = backup.avulsoMs;
+  }
+
+  /// Um backup foi gravado e conferido, com este nome na pasta.
+  Future<void> backupFeito({
+    required int ms,
+    required int marca,
+    required String nome,
+  }) => _mudar(() {
     _ultimoBackupMs = ms;
     _marcaDoUltimoBackup = marca;
+    _nomeDoUltimoBackup = nome;
     _falhaDoBackup = null;
     _falhaDoBackupMs = null;
   });
@@ -319,12 +391,49 @@ class Preferencias extends ChangeNotifier {
         _falhaDoBackupMs = ms;
       });
 
-  /// O banco foi trocado por um restaurado: o "ultimo backup" era do banco que saiu.
-  Future<void> esquecerUltimoBackup() => _mudar(() {
+  /// O banco foi trocado por um restaurado: o "ultimo backup" era do banco que saiu. Com [manterAMarca] (nao se
+  /// sabe se ele trocou mesmo), a marca fica para o automatico comparar.
+  Future<void> esquecerUltimoBackup({bool manterAMarca = false}) => _mudar(() {
+    _backupAvulsoMs = null;
     _ultimoBackupMs = null;
-    _marcaDoUltimoBackup = null;
+    if (!manterAMarca) _marcaDoUltimoBackup = null;
     _semBackupDesdeMs = null;
   });
+
+  /// Um backup foi salvo em outro lugar. Nao lanca: o arquivo ja' esta' salvo; sem a anotacao no disco, a proxima
+  /// abertura so' volta a lembrar do backup antes da hora.
+  Future<void> backupAvulso(int ms) =>
+      _mudarGosto(() => _backupAvulsoMs = ms, 'do backup salvo em outro lugar');
+
+  /// O ultimo backup da pasta e' igual ao banco de agora: a data que foi esquecida, ou que esta' no futuro, vira a de
+  /// agora (menos com o relogio zerado, como em [trazerDatasFuturas]). Nao lanca.
+  Future<void> backupDaPastaAindaVale(int agoraMs) async {
+    if (agoraMs < _relogioZeradoAntesDe.millisecondsSinceEpoch) return;
+    final ultimo = _ultimoBackupMs;
+    if (ultimo != null && ultimo <= agoraMs) return;
+    await _mudarGosto(() => _ultimoBackupMs = agoraMs, 'do ultimo backup');
+  }
+
+  /// O aplicativo com esta anotacao nao existia antes disto: hora menor e' relogio que perdeu a data.
+  static final _relogioZeradoAntesDe = DateTime.utc(2026, 12);
+
+  /// A data anotada com o relogio adiantado vira a de agora: o que ja' aconteceu foi, no mais tardar, agora. Deixada no
+  /// futuro, ela calaria o aviso do Inicio ate' 7 dias depois de o relogio chegar la'. Com a pasta do automatico, o
+  /// ultimo backup fica como esta': por ele o automatico ja' grava outro, sem esperar as 20 h. Relogio
+  /// antes de [_relogioZeradoAntesDe] e' que esta' errado: as datas ficam. Nao lanca.
+  Future<void> trazerDatasFuturas(int agoraMs) async {
+    if (agoraMs < _relogioZeradoAntesDe.millisecondsSinceEpoch) return;
+    bool futura(int? ms) => ms != null && ms > agoraMs;
+    final ultimo = _pastaDoBackup == null && futura(_ultimoBackupMs);
+    final avulso = futura(_backupAvulsoMs);
+    final semDesde = futura(_semBackupDesdeMs);
+    if (!ultimo && !avulso && !semDesde) return;
+    await _mudarGosto(() {
+      if (ultimo) _ultimoBackupMs = agoraMs;
+      if (avulso) _backupAvulsoMs = agoraMs;
+      if (semDesde) _semBackupDesdeMs = agoraMs;
+    }, 'da data que estava no futuro');
+  }
 
   /// Anota a primeira vez que o banco foi visto com lancamento e sem backup.
   Future<void> semBackupDesde(int ms) => _mudar(() => _semBackupDesdeMs = ms);
