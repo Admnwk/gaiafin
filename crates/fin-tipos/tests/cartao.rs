@@ -104,8 +104,9 @@ fn toda_compra_cai_dentro_do_periodo_da_sua_fatura() {
     for fechamento in 1..=31 {
         for vencimento in (1..=31).filter(|v| *v != fechamento) {
             let c = ciclo(fechamento, vencimento);
-            let mut dia = d("2025-01-01");
-            while dia <= d("2027-12-31") {
+            // 2028 e' bissexto
+            let mut dia = d("2026-01-01");
+            while dia <= d("2028-12-31") {
                 let fatura = c.fatura_da_compra(dia).expect("fatura");
                 let abre = c
                     .fechamento(fatura.somar(-1).expect("anterior"))

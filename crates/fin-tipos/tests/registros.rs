@@ -6,7 +6,7 @@
 //! operacao fica gravada.
 
 use fin_tipos::texto::{
-    descricao, dobrar, nome, simbolo, DESCRICAO_MAXIMA, NOME_MAXIMO, SIMBOLO_MAXIMO,
+    descricao, dobrar, nome, para_busca, simbolo, DESCRICAO_MAXIMA, NOME_MAXIMO, SIMBOLO_MAXIMO,
 };
 use fin_tipos::{
     Campos, CamposCategoria, CamposConta, CamposEspaco, CamposLancamento, CamposMoldePlanilha,
@@ -970,6 +970,25 @@ fn simbolo_so_tem_minuscula_sem_acento_digito_e_sublinhado() {
     for ruim in ["", "Verde", "azul claro", "aço", "a-b", " a", "a\n", "a.b"] {
         assert_eq!(simbolo(ruim), Err(Invalido::Texto), "{ruim:?}");
     }
+}
+
+#[test]
+fn o_caractere_invisivel_colado_nao_e_gravado_nem_atrapalha_a_busca() {
+    let colado = "\u{FEFF}Pa\u{200B}da\u{AD}ria\u{202E} \u{2066}Sol\u{2069}\u{200F}";
+    assert_eq!(nome(colado), Ok("Padaria Sol".into()));
+    assert_eq!(descricao(colado), Ok("Padaria Sol".into()));
+    assert_eq!(para_busca(colado), "padaria sol");
+    // o dobrado e' gravado (chave da linha, molde): a regra dele nao muda
+    assert_eq!(dobrar("Pag\u{200B}to"), "pag\u{200B}to");
+    // so' invisivel e' vazio, e o espaco que estava protegido por ele tambem sai da ponta
+    assert_eq!(nome("\u{200B}\u{2060}"), Err(Invalido::Texto));
+    assert_eq!(descricao("\u{200B} Sol \u{200B}"), Ok("Sol".into()));
+    // o limite conta o que fica
+    let cheio = format!("{}\u{200B}", "x".repeat(NOME_MAXIMO));
+    assert_eq!(nome(&cheio), Ok("x".repeat(NOME_MAXIMO)));
+    // o que junta as partes de um emoji fica
+    let familia = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}";
+    assert_eq!(nome(familia), Ok(familia.into()));
 }
 
 #[test]

@@ -20,7 +20,27 @@ import java.util.Locale
  * mostrar quem ja' avisou e quem usa escolher; o conteudo nunca sai daqui.
  */
 class Leitor : NotificationListenerService() {
-    override fun onNotificationPosted(aviso: StatusBarNotification) {
+    /**
+     * O sistema se ligou ao leitor: depois de reiniciar o aparelho, ou de derrubar o aplicativo por falta de memoria.
+     * O que avisou enquanto ele estava fora nao e' entregue de novo, entao os avisos que ainda estao na barra passam
+     * por aqui; o que a fila ja' guardou ela reconhece. O aviso dispensado antes disso nao tem como voltar.
+     */
+    override fun onListenerConnected() {
+        Fila.TRABALHO.execute {
+            val naBarra = try {
+                activeNotifications.orEmpty()
+            } catch (e: Exception) {
+                // CALADO-OK: o sistema se desligou de novo antes da resposta; a proxima ligacao le a barra outra vez
+                Log.w(ETIQUETA, "barra nao lida: ${e.javaClass.simpleName}")
+                return@execute
+            }
+            naBarra.sortedBy { it.postTime }.forEach(::receber)
+        }
+    }
+
+    override fun onNotificationPosted(aviso: StatusBarNotification) = receber(aviso)
+
+    private fun receber(aviso: StatusBarNotification) {
         val pacote = aviso.packageName ?: return
         if (pacote == packageName) return
         val notificacao = aviso.notification ?: return
@@ -29,8 +49,9 @@ class Leitor : NotificationListenerService() {
         if (notificacao.flags and Notification.FLAG_GROUP_SUMMARY != 0 || aviso.isOngoing) return
         val avisos = Avisos.de(this)
         val fila = Fila.de(this)
-        // aqui, na thread da tela, so' se tira do aviso o que a fila guarda; disco e cifra vao para a fila de trabalho
-        val guardar: (() -> Unit)? = try {
+        // o aviso novo chega na thread da tela: aqui so' se tira dele o que a fila guarda; disco e cifra vao para a fila
+        // de trabalho
+        val guardar: (() -> Boolean)? = try {
             if (!avisos.ligado(pacote)) {
                 null
             } else {
@@ -50,31 +71,39 @@ class Leitor : NotificationListenerService() {
             }
         } catch (e: Exception) {
             // o aviso de outro aplicativo que nao se deixa ler (extras estragados) nao derruba o aplicativo
-            perdido(avisos, e)
+            perdido(avisos, aviso, e.javaClass.simpleName)
             null
         }
         Fila.TRABALHO.execute {
             try {
                 avisos.anotarVisto(pacote)
-                guardar?.invoke()
+                when (guardar?.invoke()) {
+                    true -> avisos.chegou(marca(aviso))
+                    false -> perdido(avisos, aviso, "fila cheia")
+                    null -> Unit
+                }
             } catch (e: Exception) {
                 // cofre de chaves, disco cheio, falha interna do sistema: conta, nunca derruba o aplicativo
-                perdido(avisos, e)
+                perdido(avisos, aviso, e.javaClass.simpleName)
             }
         }
     }
 
-    /** O aviso nao foi guardado (cofre de chaves, disco cheio): conta como perdido, e a tela avisa quantos. */
-    private fun perdido(avisos: Avisos, falha: Exception) {
+    /** O aviso nao foi guardado (fila cheia, cofre de chaves, disco cheio): conta como perdido, e a tela avisa quantos. */
+    private fun perdido(avisos: Avisos, aviso: StatusBarNotification, motivo: String) {
         // so' o nome da falha vai ao registro, nunca o texto do aviso
-        Log.w(ETIQUETA, "aviso nao guardado: ${falha.javaClass.simpleName}")
+        Log.w(ETIQUETA, "aviso nao guardado: $motivo")
         try {
-            avisos.contarPerdido()
+            avisos.contarPerdido(marca(aviso))
         } catch (e: Exception) {
             // CALADO-OK: nem a contagem grava (disco cheio); o registro do sistema e' o ultimo lugar que sabe
             Log.w(ETIQUETA, "perdido nao contado: ${e.javaClass.simpleName}")
         }
     }
+
+    /** Diz qual e' o aviso sem levar nada do conteudo dele. */
+    private fun marca(aviso: StatusBarNotification): String =
+        Fila.identidade(aviso.packageName, aviso.key, aviso.postTime.toString())
 
     private companion object {
         const val ETIQUETA = "gaiafin.leitor"

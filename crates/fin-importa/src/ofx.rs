@@ -265,6 +265,7 @@ fn transacao(doc: &Doc<'_>, de: usize, ate: usize) -> Result<(Linha, bool), Moti
 fn juntar(nome: Option<String>, memo: Option<String>, tipo: Option<String>) -> String {
     match (nome, memo) {
         (Some(nome), Some(memo)) => {
+            // a descricao entra na chave gravada da linha: a comparacao daqui nao muda (nao e' a `para_busca`)
             let (n, m) = (dobrar(&nome), dobrar(&memo));
             if m.contains(&n) {
                 memo

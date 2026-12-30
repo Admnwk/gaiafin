@@ -8,6 +8,7 @@ import 'package:gaiafin/nucleo.dart';
 import 'package:gaiafin/pecas.dart';
 import 'package:gaiafin/telas/agenda.dart';
 import 'package:gaiafin/telas/contas.dart';
+import 'package:gaiafin/telas/fixas.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'banca.dart';
@@ -318,6 +319,69 @@ void main() {
       expect(find.byKey(janeiro), findsOneWidget);
     },
   );
+
+  testWidgets('conta de cartao: fechar e vencer no mesmo dia nao grava', (
+    tester,
+  ) async {
+    final banca = await montar(tester, comBanco: true);
+    await digitar(tester, pin);
+    await tocar(tester, find.text('Contas'));
+    await tocar(tester, find.byKey(const Key('nova_conta')));
+    await tester.enterText(find.byKey(const Key('nome')), 'Visa');
+    await tocar(tester, find.text('Cartão de crédito'));
+    for (final campo in ['dia_fechamento', 'dia_vencimento']) {
+      await tocar(tester, find.byKey(Key(campo)));
+      await tester.scrollUntilVisible(
+        find.text('Dia 31 (ou o último)'),
+        200,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tocar(tester, find.text('Dia 31 (ou o último)').last);
+    }
+    await tocar(tester, find.byKey(const Key('salvar')));
+
+    expect(
+      textoDe(tester, 'erro'),
+      'O fechamento e o vencimento precisam ser dias diferentes.',
+    );
+    expect(banca.sessao.contas.where((c) => c.dados.nome == 'Visa'), isEmpty);
+  });
+
+  testWidgets('conta fixa: o fim antes do comeco nao grava e a tela diz', (
+    tester,
+  ) async {
+    final (banca, visa) = await comCartao(tester);
+    tester
+        .state<NavigatorState>(find.byType(Navigator).first)
+        .push(
+          MaterialPageRoute<void>(
+            builder: (_) => TelaFixa(
+              sessao: banca.sessao,
+              rascunho: DadosDaContaFixa(
+                conta: visa.id,
+                valor: -9990,
+                descricao: 'Internet',
+                frequencia: .mensal,
+                intervalo: 1,
+                inicio: '2027-02-10',
+                fim: '2027-02-09',
+              ),
+            ),
+          ),
+        );
+    await tester.pumpAndSettle();
+    await tocar(tester, find.byKey(const Key('salvar')));
+
+    expect(
+      textoDe(tester, 'erro'),
+      'O fim precisa ser no dia do começo ou depois dele.',
+    );
+    expect(await banca.nucleo.contasFixas(banca.sessao.espaco), isEmpty);
+    expect(
+      tester.widget<TextField>(find.byKey(const Key('descricao'))).maxLength,
+      200,
+    );
+  });
 
   testWidgets(
     'agenda: a fatura do cartao aparece no vencimento e abre o cartao',

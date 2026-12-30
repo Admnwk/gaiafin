@@ -253,8 +253,20 @@ fn arquivos() -> Option<Vec<Arquivo>> {
     Some(saida)
 }
 
+/// Sem o git nao ha' o que varrer. Quem baixou so' os arquivos segue com um aviso; no CI e no portao de quem publica
+/// o teste reprova, em vez de passar sem ter olhado nada.
+fn exigir_o_git(o_que: &str) {
+    for variavel in ["CI", "GAIAFIN_HIGIENE_PRIVADA"] {
+        assert!(
+            std::env::var_os(variavel).is_none(),
+            "git indisponivel com {variavel} definida: {o_que} nao foi varrido"
+        );
+    }
+}
+
 fn arquivos_ou_aviso() -> Vec<Arquivo> {
     arquivos().unwrap_or_else(|| {
+        exigir_o_git("o repositorio");
         eprintln!("git indisponivel: varredura de arquivos ignorada");
         Vec::new()
     })
@@ -345,6 +357,7 @@ fn historico_sem_termo_proibido() {
         "--all",
         "--format=%H%x1f%B%x1e",
     ]) else {
+        exigir_o_git("o historico");
         eprintln!("historico indisponivel: varredura de commits ignorada");
         return;
     };

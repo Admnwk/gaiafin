@@ -72,6 +72,38 @@ fn outra_chave_nao_abre() {
 }
 
 #[test]
+fn abrir_o_que_ja_existe_nao_cria_banco_no_lugar_do_que_sumiu() {
+    let pasta = pasta();
+    let caminho = pasta.path().join("banco.db");
+    let chave = Chave::de_bytes([3u8; 32]);
+    let recusa = |caminho: &std::path::Path| {
+        Banco::abrir_existente(caminho, &chave).expect_err("tem de recusar")
+    };
+    assert_eq!(recusa(&caminho), Erro::BancoSumiu);
+    assert!(!caminho.exists());
+    // o arquivo vazio e' o banco que perdeu tudo: continua vazio, nao vira um novo
+    std::fs::write(&caminho, []).expect("arquivo vazio");
+    assert_eq!(recusa(&caminho), Erro::BancoSumiu);
+    assert_eq!(std::fs::metadata(&caminho).expect("arquivo").len(), 0);
+    std::fs::remove_file(&caminho).expect("tirar o vazio");
+    // a falha que nao e' de arquivo ausente se diz como ela e'
+    assert_eq!(
+        recusa(std::path::Path::new("banco\0.db")),
+        Erro::Arquivo(std::io::ErrorKind::InvalidInput)
+    );
+
+    Banco::abrir(&caminho, &chave)
+        .expect("criar")
+        .gravar_meta("saudacao", "bom dia")
+        .expect("gravar");
+    let banco = Banco::abrir_existente(&caminho, &chave).expect("abrir o que existe");
+    assert_eq!(
+        banco.ler_meta("saudacao").expect("ler"),
+        Some("bom dia".to_string())
+    );
+}
+
+#[test]
 fn banco_em_claro_e_recusado_e_fica_intacto() {
     let pasta = pasta();
     let caminho = pasta.path().join("claro.db");

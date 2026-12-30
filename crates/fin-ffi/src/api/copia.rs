@@ -203,16 +203,21 @@ fn restaurar_por_cima(
         },
     ) {
         Ok(chave) => {
-            *atual = Some(Sessao::do_banco(Banco::abrir(&caminho, &chave)?, chave));
+            *atual = Some(Sessao::do_banco(
+                Banco::abrir_existente(&caminho, &chave)?,
+                chave,
+            ));
             Ok(())
         }
         Err(e) => {
             // a troca que ficou no meio termina antes de reabrir; reabre o banco que havia e, se ele nao abrir
             // mais (a troca chegou a acontecer), a sessao fica fechada e o PIN abre de novo. O erro e' o da causa.
+            // se nem isso der, a sessao fica fechada: o banco pode estar sem o registro auxiliar dele.
             // CALADO-OK: quem usa ve o erro da restauracao e, sem sessao, a tela de desbloqueio
-            let _ = copia::terminar_restauracao(&guarda);
-            if let Ok(banco) = Banco::abrir(&caminho, &anterior) {
-                *atual = Some(Sessao::do_banco(banco, anterior));
+            if copia::terminar_restauracao(&guarda).is_ok() {
+                if let Ok(banco) = Banco::abrir_existente(&caminho, &anterior) {
+                    *atual = Some(Sessao::do_banco(banco, anterior));
+                }
             }
             Err(e.into())
         }

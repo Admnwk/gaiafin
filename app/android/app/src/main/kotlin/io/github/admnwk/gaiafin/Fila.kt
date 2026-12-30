@@ -7,12 +7,15 @@ package io.github.admnwk.gaiafin
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
+import java.nio.ByteBuffer
 import java.security.KeyStore
+import java.security.MessageDigest
 import java.security.SecureRandom
 import java.security.UnrecoverableKeyException
 import java.util.concurrent.ExecutorService
@@ -31,8 +34,8 @@ import javax.crypto.spec.GCMParameterSpec
  * aplicativo trancado): protege o arquivo fora do aplicativo, nao e' a protecao do PIN. Por isso a fila guarda so'
  * o que o leitor do nucleo precisa e se apaga quando o aplicativo entrega os avisos ao banco.
  *
- * O arquivo fica na pasta que o sistema nunca leva para backup. Cheia, a fila nao aceita mais e conta os que se
- * perderam: quem usa e' avisado, nada some calado.
+ * O arquivo fica na pasta que o sistema nunca leva para backup. Cheia, a fila nao aceita mais, e o leitor conta os que
+ * se perderam: quem usa e' avisado, nada some calado.
  */
 class Fila private constructor(private val arquivo: File) {
     /** Um aviso guardado. */
@@ -48,7 +51,9 @@ class Fila private constructor(private val arquivo: File) {
 
     /**
      * O conteudo da fila. [recomecada]: o arquivo anterior nao abriu (chave do cofre perdida, arquivo estragado) e foi
-     * posto de lado. [epoca] muda a cada recomeco: o recibo lido antes nao apaga o que chegou depois dele.
+     * posto de lado. [perdidos]: os que uma versao anterior contou aqui (hoje quem conta e' [Avisos.contarPerdido]). [epoca] muda a cada recomeco: o recibo lido antes nao apaga o que chegou depois dele.
+     * [conhecidos]: a identidade dos ultimos avisos que passaram por aqui, entregues ou nao, para o que ainda esta' na
+     * barra do sistema nao entrar de novo a cada vez que o leitor se liga.
      */
     data class Estado(
         val epoca: Long,
@@ -56,28 +61,43 @@ class Fila private constructor(private val arquivo: File) {
         val perdidos: Int,
         val recomecada: Boolean,
         val avisos: List<Aviso>,
+        val conhecidos: List<String>,
     )
 
-    /** Guarda um aviso. Cheia, so' conta o perdido. */
-    fun guardar(pacote: String, chave: String, quandoMs: Long, data: String, titulo: String, texto: String) =
-        synchronized(TRAVA) {
-            val atual = ler()
-            val novo = if (atual.avisos.size >= TETO) {
-                atual.copy(perdidos = atual.perdidos.saturatingInc())
-            } else {
-                val aviso = Aviso(
-                    atual.proximo,
-                    pacote,
-                    chave,
-                    quandoMs,
-                    data,
-                    titulo.take(TEXTO_MAXIMO),
-                    texto.take(TEXTO_MAXIMO),
-                )
-                atual.copy(proximo = atual.proximo + 1, avisos = atual.avisos + aviso)
-            }
-            gravar(novo)
-        }
+    /**
+     * Guarda um aviso; o que ja' passou por aqui (a mesma chave, o mesmo momento e o mesmo texto) fica de fora. `false` se
+     * a fila esta' cheia: o aviso nao fica conhecido, e entra se ainda estiver na barra quando ela esvaziar.
+     */
+    fun guardar(
+        pacote: String,
+        chave: String,
+        quandoMs: Long,
+        data: String,
+        titulo: String,
+        texto: String,
+    ): Boolean = synchronized(TRAVA) {
+        val atual = ler()
+        val identidade = identidade(pacote, chave, quandoMs.toString(), titulo, texto)
+        if (identidade in atual.conhecidos) return@synchronized true
+        if (atual.avisos.size >= TETO) return@synchronized false
+        val aviso = Aviso(
+            atual.proximo,
+            pacote,
+            chave,
+            quandoMs,
+            data,
+            titulo.take(TEXTO_MAXIMO),
+            texto.take(TEXTO_MAXIMO),
+        )
+        gravar(
+            atual.copy(
+                proximo = atual.proximo + 1,
+                avisos = atual.avisos + aviso,
+                conhecidos = (atual.conhecidos + identidade).takeLast(TETO),
+            ),
+        )
+        true
+    }
 
     /** O que esta' na fila agora. */
     fun estado(): Estado = synchronized(TRAVA) { ler() }
@@ -154,7 +174,7 @@ class Fila private constructor(private val arquivo: File) {
     companion object {
         private val TRAVA = Any()
 
-        /** Quantos avisos a fila guarda antes de comecar a so' contar os perdidos. */
+        /** Quantos avisos a fila guarda antes de recusar os seguintes. */
         const val TETO = 500
         private const val TEXTO_MAXIMO = 8192
         private const val VETOR = 12
@@ -164,12 +184,21 @@ class Fila private constructor(private val arquivo: File) {
         private val SORTE = SecureRandom()
 
         /** Uma fila vazia, de epoca nova. */
-        private fun nova(recomecada: Boolean) = Estado(SORTE.nextLong(), 1, 0, recomecada, emptyList())
+        private fun nova(recomecada: Boolean) = Estado(SORTE.nextLong(), 1, 0, recomecada, emptyList(), emptyList())
 
         /** Toda leitura e gravacao da fila, uma de cada vez e fora da thread da tela (o leitor e o canal rodam nela). */
         val TRABALHO: ExecutorService = Executors.newSingleThreadExecutor()
 
-        private fun Int.saturatingInc(): Int = if (this == Int.MAX_VALUE) this else this + 1
+        /** SHA-256 de cada parte com o tamanho dela na frente: partes diferentes nunca dao a mesma soma. */
+        fun identidade(vararg partes: String): String {
+            val soma = MessageDigest.getInstance("SHA-256")
+            for (parte in partes) {
+                val bytes = parte.toByteArray(Charsets.UTF_8)
+                soma.update(ByteBuffer.allocate(Int.SIZE_BYTES).putInt(bytes.size).array())
+                soma.update(bytes)
+            }
+            return Base64.encodeToString(soma.digest(), Base64.NO_WRAP)
+        }
 
         /** A chave da fila: criada na primeira vez, sem pedir autenticacao. */
         private fun chave(): SecretKey {
@@ -193,6 +222,7 @@ class Fila private constructor(private val arquivo: File) {
             .put("proximo", estado.proximo)
             .put("perdidos", estado.perdidos)
             .put("recomecada", estado.recomecada)
+            .put("conhecidos", JSONArray(estado.conhecidos))
             .put(
                 "avisos",
                 JSONArray().apply {
@@ -225,7 +255,16 @@ class Fila private constructor(private val arquivo: File) {
                     a.getString("texto"),
                 )
             }
-            return Estado(json.getLong("epoca"), json.getLong("proximo"), json.getInt("perdidos"), json.getBoolean("recomecada"), avisos)
+            // a fila gravada por uma versao anterior nao tem os conhecidos
+            val conhecidos = json.optJSONArray("conhecidos") ?: JSONArray()
+            return Estado(
+                json.getLong("epoca"),
+                json.getLong("proximo"),
+                json.getInt("perdidos"),
+                json.getBoolean("recomecada"),
+                avisos,
+                (0 until conhecidos.length()).map { conhecidos.getString(it) },
+            )
         }
 
         @Volatile

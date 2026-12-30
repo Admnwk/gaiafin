@@ -29,7 +29,7 @@ use aes_gcm::aead::{Aead, KeyInit, Payload};
 use aes_gcm::{Aes256Gcm, Key, Nonce};
 use argon2::{Algorithm, Argon2, Block, Params, Version};
 use bip39::{Language, Mnemonic};
-use fin_tipos::texto::dobrar;
+use fin_tipos::texto::para_busca;
 use serde::{Deserialize, Serialize};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -556,17 +556,29 @@ impl Guarda {
         self.travar()
     }
 
-    /// Grava num arquivo ao lado e troca pelo definitivo de uma vez. Chamada so' com a trava presa: o arquivo ao
-    /// lado tem nome fixo.
+    /// Grava a guarda num arquivo ao lado e troca pela definitiva de uma vez. Chamada so' com a trava presa: o
+    /// arquivo ao lado tem nome fixo. Falha depois de a troca de nome ter valido (so' a pasta nao sincronizou) nao e'
+    /// falha: o segredo e a frase gravados ja' sao os que abrem, e quem usa precisa saber disso (a frase nova que
+    /// se perdesse aqui nao voltaria).
     fn gravar(&self, arquivo: &Arquivo) -> Result<(), Erro> {
-        gravar_em(arquivo, &self.arquivo, &self.ao_lado(".novo"))
+        let texto = em_texto(arquivo)?;
+        gravar_inteiro(&texto, &self.arquivo, &self.ao_lado(".novo")).or_else(|erro| {
+            match std::fs::read(&self.arquivo) {
+                Ok(gravado) if gravado == texto => Ok(()),
+                _ => Err(erro),
+            }
+        })
     }
 }
 
 /// Grava o arquivo da guarda em `novo` e troca pelo `destino` de uma vez.
 fn gravar_em(arquivo: &Arquivo, destino: &Path, novo: &Path) -> Result<(), Erro> {
-    let texto = serde_json::to_vec_pretty(arquivo).map_err(|_| Erro::GuardaIlegivel)?;
-    gravar_inteiro(&texto, destino, novo)
+    gravar_inteiro(&em_texto(arquivo)?, destino, novo)
+}
+
+/// O arquivo da guarda como ele e' gravado.
+fn em_texto(arquivo: &Arquivo) -> Result<Vec<u8>, Erro> {
+    serde_json::to_vec_pretty(arquivo).map_err(|_| Erro::GuardaIlegivel)
 }
 
 /// Grava os bytes em `novo`, sincroniza e troca pelo `destino` de uma vez: uma queda no meio deixa o `destino`
@@ -687,7 +699,7 @@ fn evitada(palavra: &str) -> bool {
 /// da lista, ate' o limite pedido, fora as evitadas. Serve para completar a palavra enquanto quem usa digita a frase.
 #[must_use]
 pub fn completar(inicio: &str, limite: usize) -> Vec<&'static str> {
-    let inicio = dobrar(inicio.trim());
+    let inicio = para_busca(inicio.trim());
     if inicio.is_empty() {
         return Vec::new();
     }
@@ -726,7 +738,7 @@ fn sortear_frase() -> Result<(Frase, Zeroizing<[u8; 32]>), Erro> {
 /// Os 32 bytes que a frase digitada escreve; `None` se nao forem [`PALAVRAS`] palavras da lista com a soma de
 /// verificacao certa.
 pub(crate) fn semente_da_frase(frase: &str) -> Option<Zeroizing<[u8; 32]>> {
-    let dobrada = Zeroizing::new(dobrar(frase));
+    let dobrada = Zeroizing::new(para_busca(frase));
     let limpa = Zeroizing::new(dobrada.split_whitespace().collect::<Vec<_>>().join(" "));
     let palavras = Mnemonic::parse_in_normalized(Language::Portuguese, &limpa).ok()?;
     if palavras.word_count() != PALAVRAS {
@@ -818,7 +830,8 @@ pub(crate) fn de_hex<const N: usize>(texto: &str) -> Option<[u8; N]> {
 
 #[cfg(test)]
 mod testes {
-    use super::pasta_de;
+    use super::{pasta_de, Custo, Guarda, Tipo};
+    use crate::Erro;
     use std::path::Path;
 
     #[test]
@@ -828,5 +841,24 @@ mod testes {
             pasta_de(Path::new("dados/fin.db.guarda")),
             Path::new("dados")
         );
+    }
+
+    /// O que decide e' o que ficou no arquivo: se a guarda nova nao chegou la', quem usa ouve a falha; se ja' estava
+    /// la', o segredo e a frase valem.
+    #[test]
+    fn a_guarda_que_nao_gravou_diz_e_a_que_ja_esta_no_lugar_vale() {
+        let pasta = tempfile::tempdir().expect("pasta");
+        let piso = Custo::novo(Custo::MEMORIA_MINIMA_KIB, Custo::VOLTAS_MINIMAS).expect("piso");
+        let guarda = Guarda::do_banco(&pasta.path().join("fin.db")).com_custo(piso);
+        guarda.criar("28041793", Tipo::Pin).expect("criar");
+        let mut arquivo = guarda.ler().expect("ler");
+        let antes = std::fs::read(&guarda.arquivo).expect("antes");
+        // uma pasta com o nome do arquivo ao lado: toda gravacao falha
+        std::fs::create_dir(guarda.ao_lado(".novo")).expect("atrapalhar");
+
+        assert_eq!(guarda.gravar(&arquivo), Ok(()));
+        arquivo.erros = 3;
+        assert!(matches!(guarda.gravar(&arquivo), Err(Erro::Arquivo(_))));
+        assert_eq!(std::fs::read(&guarda.arquivo).expect("depois"), antes);
     }
 }

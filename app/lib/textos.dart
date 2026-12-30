@@ -19,6 +19,8 @@ const Map<String, String> _erros = {
   'banco.sem_cifra': 'Este programa foi montado sem a cifra do banco.',
   'banco.versao_mais_nova':
       'O banco foi gravado por uma versão mais nova do programa.',
+  'banco.sumiu':
+      'O arquivo com os seus dados não está mais no lugar dele neste aparelho.',
   'banco.falha': 'O banco recusou a operação.',
   'arquivo.falha': 'Não foi possível ler ou gravar o arquivo.',
   'sistema.sem_sorteio': 'O aparelho não entregou números aleatórios.',

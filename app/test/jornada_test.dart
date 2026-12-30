@@ -269,6 +269,31 @@ void main() {
     expect(saldos, {'Carteira': 10000, 'Banco': 40000});
   });
 
+  testWidgets(
+    'o arquivo dos dados sumiu: nada nasce sem a escolha de quem usa',
+    (tester) async {
+      final banca = await montar(tester, comBanco: true);
+      await banca.preferencias.usarPastaDoBackup('pasta');
+      banca.nucleo.sumiu = true;
+      await digitar(tester, pin);
+      expect(find.text('Os seus dados não estão aqui'), findsOneWidget);
+      await tocar(tester, find.byKey(const Key('agora_nao')));
+      expect(banca.sessao.fase, Fase.bloqueada);
+      expect(banca.nucleo.sumiu, isTrue);
+      expect(banca.preferencias.pastaDoBackup, 'pasta');
+      expect(
+        textoDe(tester, 'aviso_do_bloqueio'),
+        'O arquivo com os seus dados não está mais no lugar dele neste aparelho.',
+      );
+
+      await digitar(tester, pin);
+      await tocar(tester, find.byKey(const Key('comecar_vazio')));
+      expect(banca.sessao.fase, Fase.aberta);
+      // os backups bons ficam: o automatico do banco vazio nao grava na pasta deles
+      expect(banca.preferencias.pastaDoBackup, isNull);
+    },
+  );
+
   testWidgets('PIN errado avisa e, depois do quinto, faz esperar', (
     tester,
   ) async {
@@ -368,6 +393,43 @@ void main() {
     expect(banca.sessao.fase, Fase.aberta);
     expect(banca.nucleo.segredo, '24681357');
   });
+
+  testWidgets(
+    'pela frase, com o arquivo dos dados sumido: diz que o PIN novo vale e oferece comecar',
+    (tester) async {
+      final banca = await montar(tester, comBanco: true);
+      await banca.preferencias.marcarFrase(conferida: false);
+      banca.nucleo.sumiu = true;
+      for (var i = 0; i < 5; i++) {
+        await digitar(tester, '99999999');
+      }
+      expect(
+        textoDe(tester, 'aviso_do_bloqueio'),
+        contains('Muitas tentativas'),
+      );
+      Future<void> pelaFrase() async {
+        await tocar(tester, find.text('Esqueci o PIN'));
+        await escrever(tester, const Key('frase'), fraseDeMentira);
+        await tocar(tester, find.text('Continuar'));
+        await digitar(tester, '24681357');
+        await digitar(tester, '24681357');
+      }
+
+      await pelaFrase();
+      expect(find.text('Os seus dados não estão aqui'), findsOneWidget);
+      expect(find.textContaining('já vale'), findsOneWidget);
+      expect(banca.preferencias.fraseConferida, isTrue);
+      await tocar(tester, find.byKey(const Key('agora_nao')));
+      expect(find.text('Digite o seu PIN'), findsOneWidget);
+      expect(banca.nucleo.sumiu, isTrue);
+      // o que o PIN esquecido deixou na tela (o erro, a espera) nao vale para o novo
+      expect(textoDe(tester, 'aviso_do_bloqueio'), isEmpty);
+
+      await pelaFrase();
+      await tocar(tester, find.byKey(const Key('comecar_vazio')));
+      expect(banca.sessao.fase, Fase.aberta);
+    },
+  );
 
   testWidgets('frase incompleta nao segue, e a palavra se completa', (
     tester,

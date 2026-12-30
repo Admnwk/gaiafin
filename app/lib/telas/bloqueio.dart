@@ -57,6 +57,17 @@ class _EstadoDoBloqueio extends State<TelaBloqueio> with UmaDeCadaVez {
     super.dispose();
   }
 
+  /// A restauracao que nao terminou, se houve uma: fica na tela ate' abrir, por baixo dos erros da abertura.
+  String? get _porQueFechou {
+    final falha = _sessao.falhaQueFechou;
+    return switch (falha) {
+      null => null,
+      Falha(codigo: 'sessao.fechada') =>
+        'A restauração não terminou: o aplicativo bloqueou antes. Nada mudou.',
+      _ => 'A restauração não terminou. ${textoDaFalha(falha)}',
+    };
+  }
+
   /// Conta a espera segundo a segundo; no fim, a tentativa volta a valer.
   void _esperar(int segundos) {
     _relogio?.cancel();
@@ -84,7 +95,8 @@ class _EstadoDoBloqueio extends State<TelaBloqueio> with UmaDeCadaVez {
     }
     if (!mounted || !pode) return;
     setState(() => _comBiometria = true);
-    await _abrirComBiometria();
+    // com um motivo na tela, quem usa le e toca: aberta sozinha, a biometria o levaria embora
+    if (_sessao.falhaQueFechou == null) await _abrirComBiometria();
   }
 
   Future<void> _abrirComBiometria() => umaVez(
@@ -92,7 +104,13 @@ class _EstadoDoBloqueio extends State<TelaBloqueio> with UmaDeCadaVez {
     aoFalhar: (erro) => setState(() {
       // quem cancelou sabe que cancelou: so' as outras falhas viram aviso
       final codigo = erro is Falha ? erro.codigo : null;
-      _erro = codigo == 'cofre.cancelado' ? null : textoDaFalha(erro);
+      _erro = switch (codigo) {
+        'cofre.cancelado' => null,
+        // comecar vazio pede o segredo
+        'banco.sumiu' =>
+          '${textoDaFalha(erro)} Entre com o PIN ou a senha para continuar.',
+        _ => textoDaFalha(erro),
+      };
       if (codigo == 'cofre.invalidado' || codigo == 'banco.chave_errada') {
         _comBiometria = false;
       }
@@ -116,8 +134,25 @@ class _EstadoDoBloqueio extends State<TelaBloqueio> with UmaDeCadaVez {
           _erro = textoDaFalha(erro);
         }
       });
+      if (erro is Falha && erro.codigo == 'banco.sumiu') {
+        unawaited(_oferecerVazio(segredo));
+      }
     },
   );
+
+  /// O segredo esta' certo e o arquivo dos dados nao esta' no lugar: quem usa decide se comeca de novo. Nada e'
+  /// criado sem essa escolha.
+  Future<void> _oferecerVazio(
+    String segredo, {
+    bool segredoNovo = false,
+  }) async {
+    final comecar = await _querComecarVazio(context, segredoNovo: segredoNovo);
+    if (!comecar || !mounted) return;
+    await umaVez(
+      () => _sessao.comecarVazio(segredo),
+      aoFalhar: (erro) => setState(() => _erro = textoDaFalha(erro)),
+    );
+  }
 
   void _digito(String digito) {
     if (ocupado || _espera > 0 || _digitado.length >= _digitos) return;
@@ -139,6 +174,16 @@ class _EstadoDoBloqueio extends State<TelaBloqueio> with UmaDeCadaVez {
       return _Recuperar(
         sessao: _sessao,
         aoVoltar: () => setState(() => _recuperando = false),
+        aoSumir: (segredo) {
+          // o erro e a espera eram do segredo esquecido: o novo comeca do zero
+          setState(() {
+            _recuperando = false;
+            _erro = null;
+            _digitado = '';
+            _esperar(0);
+          });
+          unawaited(_oferecerVazio(segredo, segredoNovo: true));
+        },
       );
     }
     final tema = Theme.of(context);
@@ -249,7 +294,8 @@ class _EstadoDoBloqueio extends State<TelaBloqueio> with UmaDeCadaVez {
       return 'Muitas tentativas. Tente de novo em ${textoDaEspera(_espera)}.';
     }
     final erro = _erro;
-    if (erro == null) return '';
+    // CALADO-OK: sem erro e sem motivo nao ha' o que avisar, a tela so' pede o PIN ou a senha
+    if (erro == null) return _porQueFechou ?? '';
     // os primeiros erros nao esperam; avisa quando a espera esta' perto
     final faltam = 5 - (_sessao.guarda?.erros ?? 0);
     return faltam > 0 && faltam <= 2
@@ -258,12 +304,54 @@ class _EstadoDoBloqueio extends State<TelaBloqueio> with UmaDeCadaVez {
   }
 }
 
+/// O arquivo dos dados nao esta' no lugar: pergunta se quem usa quer comecar vazio. [segredoNovo]: acabou de criar
+/// outro PIN ou senha pela frase.
+Future<bool> _querComecarVazio(
+  BuildContext context, {
+  bool segredoNovo = false,
+}) async {
+  final comecar = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      scrollable: true,
+      title: const Text('Os seus dados não estão aqui'),
+      content: Text(
+        '${segredoNovo ? 'O PIN ou a senha que você acabou de criar já vale.\n\n' : ''}'
+        'O arquivo com os seus dados foi apagado ou mudou de lugar. Se você sabe onde ele está, devolva-o e abra de '
+        'novo.\n\nSe você tem um backup, comece com o aplicativo vazio e restaure em Ajustes > Backup. O backup '
+        'automático fica desligado até você escolher a pasta de novo, para não apagar os backups que já existem.',
+      ),
+      actions: [
+        TextButton(
+          key: const Key('comecar_vazio'),
+          onPressed: () => Navigator.pop(context, true),
+          child: const Text('Começar vazio'),
+        ),
+        FilledButton(
+          key: const Key('agora_nao'),
+          onPressed: () => Navigator.pop(context, false),
+          child: const Text('Agora não'),
+        ),
+      ],
+    ),
+  );
+  // CALADO-OK: dialogo fechado sem escolha (toque fora, voltar) = nada e' criado, e a tela segue trancada
+  return comecar ?? false;
+}
+
 /// Abrir pela frase de recuperacao: digitar as palavras e, em seguida, escolher um segredo novo.
 class _Recuperar extends StatefulWidget {
-  const _Recuperar({required this.sessao, required this.aoVoltar});
+  const _Recuperar({
+    required this.sessao,
+    required this.aoVoltar,
+    required this.aoSumir,
+  });
 
   final Sessao sessao;
   final VoidCallback aoVoltar;
+
+  /// A frase abriu, o segredo novo vale e o arquivo dos dados nao esta' no lugar.
+  final ValueChanged<String> aoSumir;
 
   @override
   State<_Recuperar> createState() => _EstadoDeRecuperar();
@@ -286,6 +374,7 @@ class _EstadoDeRecuperar extends State<_Recuperar> {
       // uma vez: EscolherSegredo._entregar
       await widget.sessao.recuperar(_frase.text, segredo, tipo);
     } on Falha catch (falha) {
+      if (falha.codigo == 'banco.sumiu') return widget.aoSumir(segredo);
       if (falha.codigo != 'guarda.frase_errada') rethrow;
       if (!mounted) return;
       // a frase nao abriu: volta para ela, com o que foi digitado, para corrigir

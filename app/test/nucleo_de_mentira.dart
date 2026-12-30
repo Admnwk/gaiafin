@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -258,6 +259,23 @@ class NucleoDeMentira with _Importacao, _Captura implements Nucleo {
   Future<void> abrirComSegredo(String segredo) async {
     _lancar(() => excecaoAoAbrir, () => excecaoAoAbrir = null);
     _conferir(segredo);
+    if (sumiu) throw const Falha(codigo: 'banco.sumiu', esperaS: 0);
+    aberto = true;
+    exemplo = false;
+  }
+
+  /// Lancado (uma vez) pelo proximo [comecarVazio], com o segredo ja' aceito (o disco que falhou ao criar).
+  Object? excecaoAoComecar;
+
+  /// O arquivo do banco nao esta' no lugar; volta a existir (vazio) com [comecarVazio].
+  bool sumiu = false;
+
+  @override
+  Future<void> comecarVazio(String segredo) async {
+    _conferir(segredo);
+    _lancar(() => excecaoAoComecar, () => excecaoAoComecar = null);
+    if (sumiu) _meus = _Dados();
+    sumiu = false;
     aberto = true;
     exemplo = false;
   }
@@ -276,6 +294,8 @@ class NucleoDeMentira with _Importacao, _Captura implements Nucleo {
     this.tipo = tipo;
     erros = 0;
     esperaS = 0;
+    // como na ponte: o segredo novo ja' foi gravado quando a falta do banco aparece
+    if (sumiu) throw const Falha(codigo: 'banco.sumiu', esperaS: 0);
     aberto = true;
     exemplo = false;
   }
@@ -1310,9 +1330,16 @@ class NucleoDeMentira with _Importacao, _Captura implements Nucleo {
 
   @override
   Future<int> marca() async {
+    _lancar(() => excecaoNaMarca, () => excecaoNaMarca = null);
     if (!aberto) throw _fechada;
-    return _marca;
+    // a resposta ja' esta' decidida: o que acontece na espera nao muda o que ela diz
+    final lida = _marca;
+    await seguraMarca?.future;
+    return lida;
   }
+
+  /// A leitura da marca so' responde quando completar.
+  Completer<void>? seguraMarca;
 
   void _soDeQuemUsa() {
     if (!aberto) throw _fechada;
@@ -1397,12 +1424,24 @@ class NucleoDeMentira with _Importacao, _Captura implements Nucleo {
     final depois = excecaoDepoisDaTroca;
     if (depois != null) {
       excecaoDepoisDaTroca = null;
+      if (fechaAoFalhar) aberto = false;
+      excecaoNaMarca = excecaoNaMarcaDepoisDaTroca;
+      excecaoNaMarcaDepoisDaTroca = null;
       throw depois;
     }
   }
 
   /// Lancado (uma vez) pela proxima restauracao por cima DEPOIS de trocar o banco (a pasta que nao sincronizou).
   Object? excecaoDepoisDaTroca;
+
+  /// Lancado (uma vez) pela proxima leitura da marca.
+  Object? excecaoNaMarca;
+
+  /// Vira a [excecaoNaMarca] quando a [excecaoDepoisDaTroca] sai.
+  Object? excecaoNaMarcaDepoisDaTroca;
+
+  /// Com [excecaoDepoisDaTroca], o banco nao reabre (como na ponte quando a troca ficou pela metade).
+  bool fechaAoFalhar = false;
 
   /// Lancado (uma vez) pela proxima pergunta se ha' senha do backup.
   Object? excecaoNaSenhaDoBackup;

@@ -575,6 +575,17 @@ fn a_frase_abre_grava_o_segredo_novo_e_zera_os_erros() {
         b.guarda().abrir(SENHA, AGORA).map(|c| *c.expor()),
         Ok(*chave.expor())
     );
+    // colada de uma pagina ou de um documento, ela pode trazer caractere que ninguem ve
+    let colada = format!(
+        "\u{FEFF}{}\u{200B}",
+        frase.texto().replace(' ', "\u{200B} ")
+    );
+    assert_eq!(
+        b.guarda()
+            .recuperar(&colada, SENHA, Tipo::Senha)
+            .map(|c| *c.expor()),
+        Ok(*chave.expor())
+    );
     // a frase continua valendo para a proxima vez
     assert_eq!(
         b.guarda()
@@ -670,6 +681,35 @@ fn a_frase_nova_aposenta_a_anterior() {
             .map(|c| *c.expor()),
         Ok(*chave.expor())
     );
+}
+
+/// A pasta que nao deixa ser lida recusa a sincronizacao, e o arquivo dentro dela troca de nome do mesmo jeito: a frase
+/// nova ja' e' a que abre, e quem pediu tem de receber.
+#[cfg(unix)]
+#[test]
+fn a_frase_nova_e_entregue_mesmo_com_a_pasta_sem_sincronizar() {
+    use std::os::unix::fs::PermissionsExt;
+    let (b, chave, antiga) = criada();
+    let permitir = |modo: u32| {
+        std::fs::set_permissions(b.pasta.path(), std::fs::Permissions::from_mode(modo))
+            .expect("permissao da pasta");
+    };
+    permitir(0o300);
+    // o administrador le a pasta de qualquer jeito: ali a falha nao acontece e nao ha' o que provar
+    let recusa = std::fs::File::open(b.pasta.path()).is_err();
+    let nova = b.guarda().nova_frase(PIN, AGORA);
+    permitir(0o700);
+    if !recusa {
+        eprintln!("a pasta foi lida sem permissao: o teste nao provou nada");
+        return;
+    }
+    let nova = nova.expect("a frase nova");
+    assert_ne!(nova.texto(), antiga.texto());
+    let aberta = b
+        .guarda()
+        .recuperar(nova.texto(), OUTRO_PIN, Tipo::Pin)
+        .expect("a frase nova abre");
+    assert_eq!(*aberta.expor(), *chave.expor());
 }
 
 #[test]

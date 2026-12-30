@@ -92,6 +92,9 @@ abstract class Nucleo {
   bool segredoAceito(String segredo, TipoDeSegredo tipo);
   Future<String> criarGuarda(String segredo, TipoDeSegredo tipo);
   Future<void> abrirComSegredo(String segredo);
+
+  /// Depois de `banco.sumiu`, por escolha de quem usa: um banco vazio com a mesma guarda.
+  Future<void> comecarVazio(String segredo);
   Future<void> recuperarComFrase(
     String frase,
     String segredo,
@@ -324,6 +327,10 @@ class NucleoDaPonte implements Nucleo {
   @override
   Future<void> abrirComSegredo(String segredo) =>
       ponte.abrirComSegredo(pasta: pasta, segredo: segredo);
+
+  @override
+  Future<void> comecarVazio(String segredo) =>
+      ponte.comecarVazio(pasta: pasta, segredo: segredo);
 
   @override
   Future<void> recuperarComFrase(

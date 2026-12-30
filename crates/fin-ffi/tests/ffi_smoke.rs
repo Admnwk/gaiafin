@@ -8,10 +8,10 @@ use fin_core::banco::{Banco, Chave};
 use fin_core::tipos::{CamposConta, CamposLancamento, Dinheiro, Mudanca};
 use fin_ffi::api::{
     abrir_com_chave, abrir_com_segredo, abrir_demonstracao, autoteste, cartao, categorias,
-    chave_para_o_aparelho, completar_palavra, confirmar, contas, contas_fixas, criar_espaco,
-    criar_guarda, definir_teto, espacos, estado_da_sessao, excluir, excluir_compra, fechar,
-    habitos, interpretar, lancamentos_da_fatura, metas, movimentos, nova_frase, parcelar, plano,
-    posicao, previstas, projecao, pular, recuperar_com_frase, restaurar, restaurar_compra,
+    chave_para_o_aparelho, comecar_vazio, completar_palavra, confirmar, contas, contas_fixas,
+    criar_espaco, criar_guarda, definir_teto, espacos, estado_da_sessao, excluir, excluir_compra,
+    fechar, habitos, interpretar, lancamentos_da_fatura, metas, movimentos, nova_frase, parcelar,
+    plano, posicao, previstas, projecao, pular, recuperar_com_frase, restaurar, restaurar_compra,
     salvar_categoria, salvar_conta, salvar_conta_fixa, salvar_lancamento, salvar_meta,
     salvar_transferencia, segredo_aceito, situacao_da_guarda, sugestoes_de_fixas, tetos, totais,
     trocar_segredo, AjusteDaPrevista, DadosDaCategoria, DadosDaConta, DadosDaContaFixa,
@@ -1421,8 +1421,9 @@ fn fixas_previstas_e_projecao_pela_ponte() {
         .all(|s| s.descricao != "Internet"));
 }
 
-/// Quatro aberturas ao mesmo tempo pela chave do aparelho (o toque duplo, a biometria que responde duas vezes) num
-/// banco que ainda nao tem as tabelas: todas abrem, uma de cada vez, e a sessao que fica usa o banco.
+/// Quatro aberturas ao mesmo tempo (o toque duplo, a biometria que responde duas vezes), primeiro criando o banco que
+/// sumiu, por escolha de quem usa, e depois pela chave do aparelho no banco que existe: todas abrem, uma de cada vez,
+/// e a sessao que fica usa o banco.
 #[test]
 fn aberturas_ao_mesmo_tempo_abrem_todas_e_a_sessao_funciona() {
     let b = bancada();
@@ -1430,29 +1431,35 @@ fn aberturas_ao_mesmo_tempo_abrem_todas_e_a_sessao_funciona() {
     let chave = chave_para_o_aparelho().expect("chave");
     for _ in 0..3 {
         fechar();
-        // o banco sai e a guarda fica: a proxima abertura cria e migra o arquivo de novo
+        // o banco sai e a guarda fica: comecar vazio cria e migra o arquivo de novo
         for sufixo in ["", "-wal", "-shm"] {
             match std::fs::remove_file(b.pasta.path().join(format!("gaiafin.db{sufixo}"))) {
                 Err(e) if e.kind() != std::io::ErrorKind::NotFound => panic!("apagar: {e}"),
                 _ => {}
             }
         }
-        let barreira = std::sync::Arc::new(std::sync::Barrier::new(4));
-        let filhas: Vec<_> = (0..4)
-            .map(|_| {
-                let barreira = std::sync::Arc::clone(&barreira);
-                let pasta = b.pasta();
-                let chave = chave.clone();
-                std::thread::spawn(move || {
-                    barreira.wait();
-                    abrir_com_chave(pasta, chave)
+        for criando in [true, false] {
+            let barreira = std::sync::Arc::new(std::sync::Barrier::new(4));
+            let filhas: Vec<_> = (0..4)
+                .map(|_| {
+                    let barreira = std::sync::Arc::clone(&barreira);
+                    let pasta = b.pasta();
+                    let chave = chave.clone();
+                    std::thread::spawn(move || {
+                        barreira.wait();
+                        if criando {
+                            comecar_vazio(pasta, PIN.to_string())
+                        } else {
+                            abrir_com_chave(pasta, chave)
+                        }
+                    })
                 })
-            })
-            .collect();
-        for filha in filhas {
-            assert_eq!(filha.join().expect("linha de execucao"), Ok(()));
+                .collect();
+            for filha in filhas {
+                assert_eq!(filha.join().expect("linha de execucao"), Ok(()));
+            }
+            assert_eq!(estado_da_sessao(), EstadoDaSessao::Aberta);
         }
-        assert_eq!(estado_da_sessao(), EstadoDaSessao::Aberta);
         criar_espaco("Casa".to_string(), TipoDeEspaco::Pessoal).expect("o banco da sessao grava");
     }
 }

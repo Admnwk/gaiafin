@@ -22,6 +22,9 @@ pub enum Erro {
     /// O arquivo foi gravado por uma versao mais nova do programa.
     #[error("o banco e' de uma versao mais nova do programa")]
     VersaoMaisNova,
+    /// A guarda da chave existe e o arquivo do banco nao (ou esta' vazio): os dados sumiram do lugar deles.
+    #[error("o arquivo do banco nao esta' mais no lugar")]
+    BancoSumiu,
     /// O banco recusou a operacao; o texto e' so' o nome do codigo de erro.
     #[error("falha no banco ({0})")]
     Banco(String),
@@ -128,6 +131,7 @@ impl Erro {
             Self::NaoCifrado => "banco.nao_cifrado",
             Self::SemCifra => "banco.sem_cifra",
             Self::VersaoMaisNova => "banco.versao_mais_nova",
+            Self::BancoSumiu => "banco.sumiu",
             Self::Banco(_) => "banco.falha",
             Self::Arquivo(_) => "arquivo.falha",
             Self::Sorteio => "sistema.sem_sorteio",

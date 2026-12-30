@@ -8,6 +8,25 @@ O formato segue a ideia de um registro por versão, do mais novo para o mais ant
 
 - Uma conta que passe do limite do número para com erro também na versão de entrega, em vez de seguir com um valor
   errado.
+- OpenSSL 4.0.4 na cifra do banco, no lugar do 3.6.3, que saiu do suporte. O banco e o backup de antes abrem do mesmo
+  jeito.
+
+### Corrigido
+
+- O arquivo dos dados que sumiu do lugar não vira mais um banco vazio calado: o aplicativo avisa, e só começa vazio se
+  quem usa escolher. A pasta do backup automático é desligada nessa hora, para os backups bons não saírem dela.
+- Restauração de backup recusada na última etapa deixa o banco que havia inteiro, com a gravação mais recente.
+- Restauração que falha e deixa o banco fechado leva à tela de bloqueio, com o motivo.
+- O aviso do rodapé (com o "Desfazer") não fica mais por cima da tela bloqueada.
+- Com o relógio do aparelho que já esteve adiantado, o backup recém-feito não é mais apagado no lugar dos antigos.
+- A frase de recuperação nova, ou o PIN trocado, valia sem o aplicativo dizer quando o aparelho recusava só o último
+  passo da gravação: agora a troca que valeu é mostrada como feita.
+- Caractere invisível que vem no texto colado sai do nome e da descrição, e não atrapalha mais a busca.
+- Conta fixa com o fim antes do começo, e cartão que fecha e vence no mesmo dia, são recusados na tela antes de salvar,
+  com o motivo.
+- Biometria com o dado guardado estragado é desligada e pede o PIN ou a senha, em vez de falhar toda vez.
+- Aviso do banco que chega com o leitor fora do ar (aparelho que acabou de reiniciar, ou aplicativo derrubado por falta
+  de memória) não se perde mais: ao voltar, o leitor busca os que ainda estão na barra de notificações.
 
 ## 0.1.0-alpha.2
 

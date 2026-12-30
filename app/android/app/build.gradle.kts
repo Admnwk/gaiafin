@@ -75,4 +75,5 @@ flutter {
 dependencies {
     // O pedido de biometria do sistema, para abrir o aplicativo com a digital ou o rosto.
     implementation("androidx.biometric:biometric:1.1.0")
+    testImplementation("junit:junit:4.13.2")
 }

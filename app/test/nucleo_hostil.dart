@@ -47,6 +47,10 @@ class NucleoHostil implements Nucleo {
       _vez(() => _n.abrirComSegredo(segredo));
 
   @override
+  Future<void> comecarVazio(String segredo) =>
+      _vez(() => _n.comecarVazio(segredo));
+
+  @override
   Future<void> recuperarComFrase(
     String frase,
     String segredo,

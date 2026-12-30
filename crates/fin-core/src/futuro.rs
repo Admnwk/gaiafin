@@ -12,7 +12,7 @@
 
 use crate::banco::Banco;
 use crate::Erro;
-use fin_tipos::{Conta, Data, Dinheiro, Id, Mes, TipoConta};
+use fin_tipos::{Conta, Data, Dinheiro, Id, Invalido, Mes, TipoConta};
 use std::collections::{BTreeMap, HashMap};
 
 /// Um dia do futuro.
@@ -54,33 +54,34 @@ impl Banco {
         for conta in contas.values().filter(|c| c.tipo != TipoConta::Cartao) {
             inicial = inicial.somar(self.saldo(conta.id, Some(hoje))?)?;
         }
-        // por dia: (entradas, saidas) em centavos
-        let mut dias: BTreeMap<Data, (i64, i64)> = BTreeMap::new();
-        let mut somar = |dia: Data, valor: i64| {
-            let par = dias.entry(dia.max(hoje)).or_insert((0, 0));
+        // por dia: (entradas, saidas)
+        let mut dias: BTreeMap<Data, (Dinheiro, Dinheiro)> = BTreeMap::new();
+        let mut somar = |dia: Data, valor: Dinheiro| -> Result<(), Invalido> {
+            let par = dias.entry(dia.max(hoje)).or_default();
             // valor zero nunca chega aqui; pelo sinal, `>`/`>=` contra zero seriam o mesmo programa
-            if valor.is_positive() {
-                par.0 += valor;
+            if valor.centavos().is_positive() {
+                par.0 = par.0.somar(valor)?;
             } else {
-                par.1 += valor;
+                par.1 = par.1.somar(valor)?;
             }
+            Ok(())
         };
         let amanha = hoje.somar_dias(1)?;
 
         for l in self.lancamentos(espaco, amanha, ate)? {
             if caixa(&l.conta) {
-                somar(l.data, l.valor.centavos());
+                somar(l.data, l.valor)?;
             }
         }
         for t in self.transferencias(espaco, amanha, ate)? {
             match (caixa(&t.origem), caixa(&t.destino)) {
-                (true, false) => somar(t.data, -t.valor.centavos()),
-                (false, true) => somar(t.data, t.valor.centavos()),
+                (true, false) => somar(t.data, t.valor.oposto()?)?,
+                (false, true) => somar(t.data, t.valor)?,
                 _ => {}
             }
         }
         // o que as contas fixas previstas poem nas faturas, por cartao e fatura (positivo = a pagar)
-        let mut nas_faturas: BTreeMap<(Id, Mes), i64> = BTreeMap::new();
+        let mut nas_faturas: BTreeMap<(Id, Mes), Dinheiro> = BTreeMap::new();
         // todas as atrasadas, nao so' as deste mes: a conta esquecida ha' tres meses ainda vai sair do caixa
         let desde = Data::nova(Data::ANO_MINIMO, 1, 1)?;
         for prevista in self.previstas(espaco, desde, ate, hoje)? {
@@ -92,12 +93,13 @@ impl Banco {
             }
             match contas.get(&fixa.conta) {
                 Some(conta) if conta.tipo != TipoConta::Cartao => {
-                    somar(prevista.data, fixa.valor.centavos());
+                    somar(prevista.data, fixa.valor)?;
                 }
                 Some(conta) => {
                     if let Some(ciclo) = conta.ciclo() {
                         let mes = ciclo.fatura_da_compra(prevista.data)?;
-                        *nas_faturas.entry((conta.id, mes)).or_insert(0) -= fixa.valor.centavos();
+                        let devido = nas_faturas.entry((conta.id, mes)).or_default();
+                        *devido = devido.subtrair(fixa.valor)?;
                     }
                 }
                 None => {}
@@ -106,10 +108,8 @@ impl Banco {
         for conta in contas.values().filter(|c| c.ciclo().is_some()) {
             let cartao = self.cartao(conta.id, hoje)?;
             for fatura in &cartao.faturas {
-                nas_faturas
-                    .entry((conta.id, fatura.mes))
-                    .and_modify(|extra| *extra += fatura.restante.centavos())
-                    .or_insert(fatura.restante.centavos());
+                let devido = nas_faturas.entry((conta.id, fatura.mes)).or_default();
+                *devido = devido.somar(fatura.restante)?;
             }
             for ((id, mes), devido) in nas_faturas.range((conta.id, Mes::novo(1900, 1)?)..) {
                 if *id != conta.id {
@@ -117,23 +117,23 @@ impl Banco {
                 }
                 let vencimento = cartao.ciclo.vencimento(*mes);
                 // fatura com credito (devido negativo) nao vira entrada de caixa: o credito so' abate a fatura
-                if devido.is_positive() && vencimento <= ate {
-                    somar(vencimento, -devido);
+                if devido.centavos().is_positive() && vencimento <= ate {
+                    somar(vencimento, devido.oposto()?)?;
                 }
             }
         }
 
-        let mut saldo = inicial.centavos();
+        let mut saldo = inicial;
         let mut projecao = Vec::with_capacity(usize::try_from(hoje.dias_ate(ate) + 1).unwrap_or(0)); // CALADO-OK: so' a capacidade inicial do vetor; o laco nao depende dela
         let mut dia = hoje;
         while dia <= ate {
-            let (entradas, saidas) = dias.get(&dia).copied().unwrap_or((0, 0));
-            saldo += entradas + saidas;
+            let (entradas, saidas) = dias.get(&dia).copied().unwrap_or_default(); // CALADO-OK: dia sem nada marcado soma zero
+            saldo = saldo.somar(entradas)?.somar(saidas)?;
             projecao.push(DiaProjetado {
                 data: dia,
-                entradas: Dinheiro::de_centavos(entradas),
-                saidas: Dinheiro::de_centavos(saidas),
-                saldo: Dinheiro::de_centavos(saldo),
+                entradas,
+                saidas,
+                saldo,
             });
             dia = dia.somar_dias(1)?;
         }

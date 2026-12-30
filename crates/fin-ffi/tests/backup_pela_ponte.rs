@@ -11,9 +11,9 @@ use fin_ffi::api::copia::{
     senha_do_backup_aceita, tem_senha_do_backup, AberturaDoBackup,
 };
 use fin_ffi::api::{
-    abrir_com_segredo, abrir_demonstracao, criar_espaco, criar_guarda, espacos, estado_da_sessao,
-    fechar, posicao, salvar_conta, situacao_da_guarda, DadosDaConta, EstadoDaSessao, Falha,
-    TipoDeConta, TipoDeEspaco, TipoDeSegredo,
+    abrir_com_segredo, abrir_demonstracao, comecar_vazio, criar_espaco, criar_guarda, espacos,
+    estado_da_sessao, fechar, posicao, salvar_conta, situacao_da_guarda, DadosDaConta,
+    EstadoDaSessao, Falha, TipoDeConta, TipoDeEspaco, TipoDeSegredo,
 };
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -308,4 +308,105 @@ fn a_marca_muda_com_a_escrita_e_volta_igual_ao_reabrir() {
     fechar();
     abrir_com_segredo(texto(&pasta), PIN.to_string()).expect("abrir");
     assert_eq!(marca_do_banco(), Ok(depois));
+}
+
+/// A guarda esta' no lugar e o arquivo dos dados nao: abrir nao cria um banco vazio calado. So' quem escolhe comeca
+/// de novo, e o banco que existe nunca e' trocado por um vazio.
+#[test]
+fn banco_que_sumiu_nao_vira_banco_vazio_calado() {
+    let _vez = vez();
+    let (pasta, frase, _) = com_banco(100, PIN, "Casa");
+    let chave = fin_ffi::api::chave_para_o_aparelho().expect("chave");
+    fechar();
+    let banco = pasta.path().join("gaiafin.db");
+    let abrir = || abrir_com_segredo(texto(&pasta), PIN.to_string());
+
+    // com o banco no lugar, comecar vazio abre o que existe
+    comecar_vazio(texto(&pasta), PIN.to_string()).expect("abre o que existe");
+    assert_eq!(espacos().expect("espacos").len(), 1);
+    fechar();
+
+    std::fs::remove_file(&banco).expect("apagar");
+    assert_eq!(codigo(abrir()), "banco.sumiu");
+    assert_eq!(
+        codigo(fin_ffi::api::abrir_com_chave(texto(&pasta), chave)),
+        "banco.sumiu"
+    );
+    assert_eq!(
+        codigo(fin_ffi::api::recuperar_com_frase(
+            texto(&pasta),
+            frase,
+            PIN.to_string(),
+            TipoDeSegredo::Pin
+        )),
+        "banco.sumiu"
+    );
+    assert!(!banco.exists(), "nenhuma recusa cria o arquivo");
+    std::fs::write(&banco, b"").expect("vazio");
+    assert_eq!(codigo(abrir()), "banco.sumiu", "arquivo sem nada dentro");
+
+    assert_eq!(
+        codigo(comecar_vazio(texto(&pasta), OUTRO_PIN.to_string())),
+        "guarda.segredo_errado"
+    );
+    comecar_vazio(texto(&pasta), PIN.to_string()).expect("comecar vazio");
+    assert!(espacos().expect("espacos").is_empty());
+    fechar();
+    abrir().expect("o banco novo abre como os outros");
+}
+
+/// A primeira abertura que caiu entre a guarda e o banco segue de onde parou: nunca houve dados para sumir. Depois
+/// de o banco existir uma vez, a falta dele volta a ser `banco.sumiu`.
+#[test]
+fn primeira_abertura_interrompida_segue_sem_dizer_que_os_dados_sumiram() {
+    let _vez = vez();
+    let (pasta, _, _) = com_banco(100, PIN, "Casa");
+    fechar();
+    let banco = pasta.path().join("gaiafin.db");
+    let marca = pasta.path().join("gaiafin.db.nova");
+    let abrir = || abrir_com_segredo(texto(&pasta), PIN.to_string());
+    assert!(!marca.exists(), "o banco nasceu: a marca saiu");
+
+    std::fs::remove_file(&banco).expect("apagar");
+    std::fs::write(&marca, b"").expect("como a queda deixa");
+    abrir().expect("segue de onde parou");
+    assert!(espacos().expect("espacos").is_empty());
+    assert!(!marca.exists());
+    fechar();
+
+    std::fs::remove_file(&banco).expect("apagar");
+    assert_eq!(codigo(abrir()), "banco.sumiu");
+}
+
+/// Com a restauracao por desfazer e o registro auxiliar ainda de lado, abrir o banco sem ele perderia o que so' esta'
+/// nele: a abertura desfaz antes e, se nao conseguir, recusa.
+#[cfg(windows)]
+#[test]
+fn abrir_espera_a_restauracao_pendente_se_desfazer() {
+    use std::os::windows::fs::OpenOptionsExt;
+    const SO_LEITURA_COMPARTILHADA: u32 = 1;
+    let _vez = vez();
+    let (pasta, _, _) = com_banco(100, PIN, "Casa");
+    let chave = fin_ffi::api::chave_para_o_aparelho().expect("chave");
+    fechar();
+    let em = |nome: &str| pasta.path().join(nome);
+    std::fs::write(em("gaiafin.db.restaurando"), b"novo").expect("gravar");
+    std::fs::write(em("gaiafin.db-wal.restaurando"), b"").expect("gravar");
+    let preso = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(SO_LEITURA_COMPARTILHADA)
+        .open(em("gaiafin.db-wal.restaurando"))
+        .expect("prender");
+    let abrir = || abrir_com_segredo(texto(&pasta), PIN.to_string());
+    assert_eq!(codigo(abrir()), "arquivo.falha");
+    assert_eq!(
+        codigo(fin_ffi::api::abrir_com_chave(texto(&pasta), chave)),
+        "arquivo.falha"
+    );
+    assert!(em("gaiafin.db-wal.restaurando").exists());
+    drop(preso);
+    abrir().expect("desfeita, abre");
+    assert!(!em("gaiafin.db.restaurando").exists());
+    assert!(!em("gaiafin.db-wal.restaurando").exists());
+    assert_eq!(espacos().expect("espacos").len(), 1);
 }

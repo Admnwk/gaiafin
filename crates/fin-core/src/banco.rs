@@ -9,7 +9,7 @@
 
 use crate::migracoes::migrar;
 use crate::Erro;
-use fin_tipos::texto::dobrar;
+use fin_tipos::texto::para_busca;
 use fin_tipos::{Id, Relogio};
 use rusqlite::functions::FunctionFlags;
 use rusqlite::{Connection, ErrorCode, OptionalExtension};
@@ -168,6 +168,20 @@ pub(crate) fn novo_id(relogio: Relogio) -> Result<Id, Erro> {
 }
 
 impl Banco {
+    /// Abre o banco que ja' foi criado. Se o arquivo nao esta' la' ou esta' vazio, recusa em vez de criar outro: um
+    /// banco novo no lugar pareceria que os dados sempre foram nenhum.
+    ///
+    /// # Errors
+    /// [`Erro::BancoSumiu`]; ou os de [`Banco::abrir`].
+    pub fn abrir_existente(caminho: &Path, chave: &Chave) -> Result<Self, Erro> {
+        match std::fs::metadata(caminho) {
+            Ok(arquivo) if arquivo.len() > 0 => Self::abrir(caminho, chave),
+            Ok(_) => Err(Erro::BancoSumiu),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(Erro::BancoSumiu),
+            Err(e) => Err(e.into()),
+        }
+    }
+
     /// Abre o banco do caminho com a chave, criando o arquivo e as tabelas se ele nao existir.
     ///
     /// # Errors
@@ -211,7 +225,7 @@ impl Banco {
             FunctionFlags::SQLITE_UTF8.union(FunctionFlags::SQLITE_DETERMINISTIC),
             |argumentos| {
                 let texto: Option<String> = argumentos.get(0)?;
-                Ok(texto.map(|t| dobrar(&t)))
+                Ok(texto.map(|t| para_busca(&t)))
             },
         )
         .map_err(|e| no_passo("abrir/funcao_dobra", e))?;

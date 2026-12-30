@@ -23,6 +23,9 @@ pub mod qr;
 
 /// O arquivo do banco de quem usa, dentro da pasta do aplicativo.
 const BANCO: &str = "gaiafin.db";
+/// A marca da primeira abertura: existe da criacao da guarda ate' o banco nascer. Com ela, o banco que falta nunca
+/// existiu; sem ela, sumiu.
+const BANCO_POR_NASCER: &str = "gaiafin.db.nova";
 /// O arquivo do banco do modo de demonstracao; nasce vazio a cada entrada e e' apagado na saida.
 const DEMONSTRACAO: &str = "demonstracao.db";
 
@@ -131,12 +134,42 @@ fn guarda_da(pasta: &str) -> Guarda {
     Guarda::do_banco(&Path::new(pasta).join(BANCO))
 }
 
+/// A guarda da pasta para abrir o banco, com a restauracao que ficou no meio ja' terminada (ou desfeita): antes disso
+/// o banco pode estar sem o registro auxiliar dele, e abrir assim perderia as ultimas gravacoes.
+fn guarda_para_abrir(pasta: &str) -> Result<Guarda, Erro> {
+    let guarda = guarda_da(pasta);
+    fin_core::copia::terminar_restauracao(&guarda)?;
+    Ok(guarda)
+}
+
+/// Marca que a guarda vai nascer antes do banco. Com guarda ou banco no lugar nada muda: a criacao sera' recusada.
+fn marcar_o_banco_por_nascer(pasta: &str, guarda: &Guarda) -> Result<(), Erro> {
+    if guarda.existe() || Path::new(pasta).join(BANCO).exists() {
+        return Ok(());
+    }
+    std::fs::File::create(Path::new(pasta).join(BANCO_POR_NASCER))?.sync_all()?;
+    Ok(())
+}
+
+/// Abre a sessao no banco que ja' existe; o que sumiu do lugar e' recusado (`banco.sumiu`). O que ainda nao tinha
+/// nascido (a primeira abertura caiu no meio) nasce agora.
 fn abrir_sessao(pasta: &str, chave: Chave) -> Result<(), Falha> {
+    if Path::new(pasta).join(BANCO_POR_NASCER).exists() {
+        return criar_sessao(pasta, chave);
+    }
     trocar_sessao(|| {
-        Ok(Sessao::do_banco(
-            Banco::abrir(&Path::new(pasta).join(BANCO), &chave)?,
-            chave,
-        ))
+        let banco = Banco::abrir_existente(&Path::new(pasta).join(BANCO), &chave)?;
+        Ok(Sessao::do_banco(banco, chave))
+    })
+}
+
+/// Abre a sessao e cria o banco se ele nao existir: so' na primeira abertura e quando quem usa escolhe comecar vazio.
+fn criar_sessao(pasta: &str, chave: Chave) -> Result<(), Falha> {
+    trocar_sessao(|| {
+        let banco = Banco::abrir(&Path::new(pasta).join(BANCO), &chave)?;
+        // CALADO-OK: o banco nasceu e esta' aberto; a marca que nao saiu agora sai na proxima abertura
+        let _ = std::fs::remove_file(Path::new(pasta).join(BANCO_POR_NASCER));
+        Ok(Sessao::do_banco(banco, chave))
     })
 }
 
@@ -222,28 +255,43 @@ pub fn segredo_aceito(segredo: String, tipo: TipoDeSegredo) -> bool {
 /// A [`Falha`] com o codigo do erro do nucleo.
 pub fn criar_guarda(pasta: String, segredo: String, tipo: TipoDeSegredo) -> Result<String, Falha> {
     let mut segredo = segredo;
-    let criada = guarda_da(&pasta).criar(&segredo, tipo.into());
+    let guarda = guarda_da(&pasta);
+    let criada = marcar_o_banco_por_nascer(&pasta, &guarda)
+        .and_then(|()| guarda.criar(&segredo, tipo.into()));
     segredo.zeroize();
     let (chave, frase) = criada?;
-    abrir_sessao(&pasta, chave)?;
+    criar_sessao(&pasta, chave)?;
     Ok(frase.texto().to_string())
 }
 
 /// Abre a sessao com o PIN ou a senha.
 ///
 /// # Errors
-/// A [`Falha`] com o codigo do erro do nucleo; em `guarda.aguarde`, com os segundos que faltam.
+/// A [`Falha`] com o codigo do erro do nucleo; em `guarda.aguarde`, com os segundos que faltam. `banco.sumiu` se o
+/// segredo abriu a guarda e o arquivo dos dados nao esta' no lugar (ver [`comecar_vazio`]).
 pub fn abrir_com_segredo(pasta: String, segredo: String) -> Result<(), Falha> {
     let mut segredo = segredo;
-    let aberta = guarda_da(&pasta).abrir(&segredo, agora_ms());
+    let aberta = guarda_para_abrir(&pasta).and_then(|g| g.abrir(&segredo, agora_ms()));
     segredo.zeroize();
     abrir_sessao(&pasta, aberta?)
+}
+
+/// Depois de `banco.sumiu`, a escolha de quem usa: comecar com o banco vazio, com a mesma guarda (o PIN, a senha e a
+/// frase continuam). O banco que existe abre como esta', nunca e' trocado por um vazio.
+///
+/// # Errors
+/// Os de [`abrir_com_segredo`], fora `banco.sumiu`.
+pub fn comecar_vazio(pasta: String, segredo: String) -> Result<(), Falha> {
+    let mut segredo = segredo;
+    let aberta = guarda_para_abrir(&pasta).and_then(|g| g.abrir(&segredo, agora_ms()));
+    segredo.zeroize();
+    criar_sessao(&pasta, aberta?)
 }
 
 /// Abre a sessao pela frase de recuperacao e grava o segredo novo no lugar do esquecido.
 ///
 /// # Errors
-/// A [`Falha`] com o codigo do erro do nucleo.
+/// A [`Falha`] com o codigo do erro do nucleo. Em `banco.sumiu` o segredo novo ja' vale (ver [`comecar_vazio`]).
 pub fn recuperar_com_frase(
     pasta: String,
     frase: String,
@@ -251,7 +299,7 @@ pub fn recuperar_com_frase(
     tipo: TipoDeSegredo,
 ) -> Result<(), Falha> {
     let (mut frase, mut segredo) = (frase, segredo);
-    let aberta = guarda_da(&pasta).recuperar(&frase, &segredo, tipo.into());
+    let aberta = guarda_para_abrir(&pasta).and_then(|g| g.recuperar(&frase, &segredo, tipo.into()));
     frase.zeroize();
     segredo.zeroize();
     abrir_sessao(&pasta, aberta?)
@@ -326,7 +374,7 @@ pub fn abrir_com_chave(pasta: String, chave: Vec<u8>) -> Result<(), Falha> {
     let chave = Chave::de_bytes(bytes);
     bytes.zeroize();
     // sem a guarda nao ha' banco de quem usa: uma chave solta nao cria um
-    if !guarda_da(&pasta).existe() {
+    if !guarda_para_abrir(&pasta)?.existe() {
         return Err(Erro::SemGuarda.into());
     }
     abrir_sessao(&pasta, chave)
@@ -1135,25 +1183,8 @@ pub fn cartao(conta: String, hoje: String) -> Result<Cartao, Falha> {
 /// `cartao.fatura` se a conta nao for cartao com os dias; ou a [`Falha`] com o codigo do erro do nucleo.
 pub fn lancamentos_da_fatura(conta: String, mes: String) -> Result<Vec<Movimento>, Falha> {
     com_banco(|banco| {
-        let conta: tipos::Conta = banco.obter(id_de(&conta)?)?;
-        let ciclo = conta.ciclo().ok_or(Erro::Fatura)?;
-        let mes = tipos::Mes::de_iso(&mes)?;
-        let mut da_fatura = Vec::new();
-        let todos = banco.lancamentos(
-            conta.espaco,
-            Data::nova(Data::ANO_MINIMO, 1, 1)?,
-            Data::nova(Data::ANO_MAXIMO, 12, 31)?,
-        )?;
-        for l in todos.into_iter().filter(|l| l.conta == conta.id) {
-            let fatura = match l.fatura {
-                Some(fatura) => fatura,
-                None => ciclo.fatura_da_compra(l.data)?,
-            };
-            if fatura == mes {
-                da_fatura.push(Movimento::from(l));
-            }
-        }
-        Ok(da_fatura)
+        let da_fatura = banco.lancamentos_da_fatura(id_de(&conta)?, tipos::Mes::de_iso(&mes)?)?;
+        Ok(da_fatura.into_iter().map(Movimento::from).collect())
     })
 }
 

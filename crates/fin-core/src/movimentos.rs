@@ -12,7 +12,7 @@
 use crate::banco::Banco;
 use crate::tabelas::listar;
 use crate::Erro;
-use fin_tipos::texto::dobrar;
+use fin_tipos::texto::para_busca;
 use fin_tipos::{Data, Id, Lancamento, Transferencia};
 use rusqlite::types::Value;
 
@@ -138,7 +138,7 @@ impl Consulta {
 /// As palavras da busca, dobradas; no maximo [`PALAVRAS_DA_BUSCA`].
 fn palavras(texto: Option<&str>) -> Vec<String> {
     texto
-        .map(dobrar)
+        .map(para_busca)
         .unwrap_or_default()
         .split_whitespace()
         .take(PALAVRAS_DA_BUSCA)

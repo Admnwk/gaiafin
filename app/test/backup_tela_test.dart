@@ -5,6 +5,7 @@
 /// As telas do backup: a pasta, o aviso do Inicio, a senha do backup e restaurar na primeira vez e por cima.
 library;
 
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -314,6 +315,141 @@ void main() {
     expect(banca.nucleo.lancados, hasLength(1));
     expect(banca.nucleo.chaveDoBanco, 7);
   });
+
+  testWidgets('o aviso do rodape sai com a tela que bloqueou', (tester) async {
+    final banca = await _aberto(tester);
+    banca.destino.proximaPasta = _pasta;
+    await _irAoBackup(tester);
+    await tocar(tester, find.byKey(const Key('pasta_do_backup')));
+    expect(find.byType(SnackBar), findsOneWidget);
+    await banca.sessao.bloquear();
+    await tester.pumpAndSettle();
+    expect(banca.sessao.fase, Fase.bloqueada);
+    expect(find.byType(SnackBar), findsNothing);
+  });
+
+  testWidgets(
+    'por cima que falha com o banco ja fechado: vai ao bloqueio, com o motivo',
+    (tester) async {
+      final banca = await _aberto(tester);
+      banca.destino.proximaPasta = _pasta;
+      await _irAoBackup(tester);
+      await tocar(tester, find.byKey(const Key('pasta_do_backup')));
+      await tocar(tester, find.byKey(const Key('restaurar_backup')));
+      banca.destino.proximoBackup = banca.nucleo.backupDeOutroAparelho();
+      await tocar(tester, find.byKey(const Key('escolher_backup')));
+      await tester.enterText(find.byKey(const Key('frase')), fraseDeMentira);
+      await tester.pumpAndSettle();
+      await tocar(tester, find.byKey(const Key('continuar_restaurar')));
+      banca.nucleo
+        ..excecaoDepoisDaTroca = const Falha(
+          codigo: 'arquivo.falha',
+          esperaS: 0,
+        )
+        ..fechaAoFalhar = true;
+      await tester.enterText(find.byKey(const Key('segredo_atual')), pin);
+      await tester.pumpAndSettle();
+      await tocar(tester, find.byKey(const Key('confirmar_restaurar')));
+      expect(banca.sessao.fase, Fase.bloqueada);
+      expect(
+        textoDe(tester, 'aviso_do_bloqueio'),
+        startsWith('A restauração não terminou.'),
+      );
+      await digitar(tester, pin);
+      expect(banca.sessao.fase, Fase.aberta);
+      // a noticia ja' foi dada: o proximo bloqueio nao a repete
+      await banca.sessao.bloquear();
+      await tester.pumpAndSettle();
+      expect(textoDe(tester, 'aviso_do_bloqueio'), isEmpty);
+    },
+  );
+
+  testWidgets(
+    'com a biometria ligada, o motivo do bloqueio se le antes de abrir',
+    (tester) async {
+      final banca = await montar(tester, comBanco: true, biometria: true);
+      await digitar(tester, pin);
+      await banca.sessao.ligarBiometria();
+      banca.destino.pastas[_pasta] = {};
+      await banca.preferencias.usarPastaDoBackup(_pasta);
+      banca.nucleo
+        ..excecaoDepoisDaTroca = const Falha(
+          codigo: 'arquivo.falha',
+          esperaS: 0,
+        )
+        ..fechaAoFalhar = true;
+      await expectLater(
+        banca.sessao.restaurarPorCima(
+          banca.nucleo.backupDeOutroAparelho(),
+          AberturaDoBackup.frase,
+          fraseDeMentira,
+          pin,
+        ),
+        throwsA(isA<Falha>()),
+      );
+      await tester.pumpAndSettle();
+      expect(banca.sessao.fase, Fase.bloqueada);
+      expect(
+        textoDe(tester, 'aviso_do_bloqueio'),
+        startsWith('A restauração não terminou.'),
+      );
+      expect(find.byKey(const Key('biometria')), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'o aplicativo bloqueou com o seletor aberto: o bloqueio diz que nada foi restaurado',
+    (tester) async {
+      final banca = await _aberto(tester);
+      final seletor = banca.destino.seguraExportar = Completer<void>();
+      final restaurando = expectLater(
+        banca.sessao.restaurarPorCima(
+          banca.nucleo.backupDeOutroAparelho(),
+          AberturaDoBackup.frase,
+          fraseDeMentira,
+          pin,
+        ),
+        throwsA(isA<Falha>()),
+      );
+      await tester.pumpAndSettle();
+      await banca.sessao.bloquear();
+      await tester.pumpAndSettle();
+      seletor.complete();
+      await restaurando;
+      await tester.pumpAndSettle();
+      expect(
+        textoDe(tester, 'aviso_do_bloqueio'),
+        'A restauração não terminou: o aplicativo bloqueou antes. Nada mudou.',
+      );
+    },
+  );
+
+  testWidgets(
+    'o aplicativo bloqueou e o backup de antes nao gravou: o bloqueio diz',
+    (tester) async {
+      final banca = await _aberto(tester);
+      final seletor = banca.destino.seguraExportar = Completer<void>();
+      final restaurando = expectLater(
+        banca.sessao.restaurarPorCima(
+          banca.nucleo.backupDeOutroAparelho(),
+          AberturaDoBackup.frase,
+          fraseDeMentira,
+          pin,
+        ),
+        throwsA(isA<Falha>()),
+      );
+      await tester.pumpAndSettle();
+      await banca.sessao.bloquear();
+      await tester.pumpAndSettle();
+      seletor.completeError(const Falha(codigo: 'arquivo.falha', esperaS: 0));
+      await restaurando;
+      await tester.pumpAndSettle();
+      expect(
+        textoDe(tester, 'aviso_do_bloqueio'),
+        startsWith('A restauração não terminou.'),
+      );
+    },
+  );
 
   testWidgets('nos dados de exemplo nao ha backup nos ajustes', (tester) async {
     final banca = await _aberto(tester);

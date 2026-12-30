@@ -11,7 +11,7 @@ use crate::molde::{indice, ler_data, ColunaDeValor, Molde};
 use crate::texto::{decodificar, descricao};
 use crate::valor::de_planilha;
 use crate::ARQUIVO_MAXIMO;
-use fin_tipos::texto::dobrar;
+use fin_tipos::texto::para_busca;
 use fin_tipos::Dinheiro;
 
 /// Um registro da planilha.
@@ -209,7 +209,7 @@ fn negativo(valor: Dinheiro) -> Dinheiro {
 
 /// Linha de saldo (`SALDO ANTERIOR`, `Saldo do dia`): a descricao comeca pela palavra saldo.
 fn e_saldo(descricao: &str) -> bool {
-    let dobrada = dobrar(descricao);
+    let dobrada = para_busca(descricao);
     dobrada == "saldo" || dobrada.starts_with("saldo ")
 }
 
@@ -227,6 +227,13 @@ mod testes {
 
     fn v(t: &[&str]) -> Vec<String> {
         t.iter().map(|s| (*s).to_string()).collect()
+    }
+
+    #[test]
+    fn saldo_com_caractere_invisivel_continua_saldo() {
+        assert!(e_saldo("SALDO"));
+        assert!(e_saldo("\u{FEFF}Sal\u{200B}do do dia"));
+        assert!(!e_saldo("Saldos e retalhos"));
     }
 
     #[test]
