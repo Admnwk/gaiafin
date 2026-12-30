@@ -392,6 +392,22 @@ class Preferencias extends ChangeNotifier {
   Future<void> backupAvulso(int ms) =>
       _mudarGosto(() => _backupAvulsoMs = ms, 'do backup salvo em outro lugar');
 
+  /// A data anotada com o relogio adiantado vira a de agora: o que ja' aconteceu foi, no mais tardar, agora. Deixada no
+  /// futuro, ela calaria o aviso do Inicio ate' 7 dias depois de o relogio chegar la'. Com a pasta do automatico, o
+  /// ultimo backup fica como esta': por ele o automatico ja' grava outro, sem esperar as 20 h. Nao lanca.
+  Future<void> trazerDatasFuturas(int agoraMs) async {
+    bool futura(int? ms) => ms != null && ms > agoraMs;
+    final ultimo = _pastaDoBackup == null && futura(_ultimoBackupMs);
+    final avulso = futura(_backupAvulsoMs);
+    final semDesde = futura(_semBackupDesdeMs);
+    if (!ultimo && !avulso && !semDesde) return;
+    await _mudarGosto(() {
+      if (ultimo) _ultimoBackupMs = agoraMs;
+      if (avulso) _backupAvulsoMs = agoraMs;
+      if (semDesde) _semBackupDesdeMs = agoraMs;
+    }, 'da data que estava no futuro');
+  }
+
   /// Anota a primeira vez que o banco foi visto com lancamento e sem backup.
   Future<void> semBackupDesde(int ms) => _mudar(() => _semBackupDesdeMs = ms);
 }

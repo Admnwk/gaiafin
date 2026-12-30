@@ -195,37 +195,19 @@ class Sessao extends ChangeNotifier {
     if (_fase != Fase.aberta || _demonstracao) return false;
     if (preferencias.falhaDoBackup != null) return true;
     if (!_temLancamento) return false;
-    final desde = _ultimoBackupSemFuturoMs ?? preferencias.semBackupDesdeMs;
+    final desde = ultimoBackupDeTodosMs ?? preferencias.semBackupDesdeMs;
     return desde != null &&
         agora().millisecondsSinceEpoch - desde >= semBackupAvisaMs;
   }
 
-  /// Quando foi o backup mais novo destes dados, na pasta do automatico ou salvo em outro lugar. O de data futura
-  /// (feito com o relogio adiantado) so' aparece se nao ha' outro.
-  int? get ultimoBackupDeTodosMs =>
-      _ultimoBackupSemFuturoMs ??
-      preferencias.ultimoBackupMs ??
-      preferencias.backupAvulsoMs;
-
-  /// O mesmo, sem os de data futura: eles calariam o aviso do Inicio ate' o relogio alcancar a data.
-  int? get _ultimoBackupSemFuturoMs {
-    final agoraMs = agora().millisecondsSinceEpoch;
-    int? maisNovo;
-    for (final ms in [
+  /// Quando foi o backup mais novo destes dados, na pasta do automatico ou salvo em outro lugar.
+  int? get ultimoBackupDeTodosMs {
+    final (daPasta, avulso) = (
       preferencias.ultimoBackupMs,
       preferencias.backupAvulsoMs,
-    ]) {
-      if (ms == null || ms > agoraMs) continue;
-      if (maisNovo == null || ms > maisNovo) maisNovo = ms;
-    }
-    return maisNovo;
-  }
-
-  /// Desde quando falta backup ainda nao foi anotado, ou foi com o relogio adiantado.
-  bool get _faltaAnotarSemBackup {
-    if (_ultimoBackupSemFuturoMs != null) return false;
-    final desde = preferencias.semBackupDesdeMs;
-    return desde == null || desde > agora().millisecondsSinceEpoch;
+    );
+    if (daPasta == null || avulso == null) return daPasta ?? avulso;
+    return daPasta > avulso ? daPasta : avulso;
   }
 
   /// O banco de agora: troca com o banco (comecar vazio, restaurar). O backup salvo por um seletor que ficou aberto
@@ -370,8 +352,17 @@ class Sessao extends ChangeNotifier {
   /// fila do backup: dois pedidos juntos passam um de cada vez.
   Future<void> comecarVazio(String segredo) async {
     await _naFilaDoBackup(() async {
-      final antes = (await preferencias.largarBackup(), _bancoDeAgora);
+      // o banco muda de nome antes da espera: o seletor que responder durante a gravacao ja' nao conta
+      final bancoDeAntes = _bancoDeAgora;
       _bancoDeAgora = Object();
+      final BackupDeAntes largado;
+      try {
+        largado = await preferencias.largarBackup();
+      } on Object {
+        _bancoDeAgora = bancoDeAntes;
+        rethrow;
+      }
+      final antes = (largado, bancoDeAntes);
       try {
         await nucleo.comecarVazio(segredo);
       } on Object catch (erro) {
@@ -818,7 +809,16 @@ class Sessao extends ChangeNotifier {
     if (leitura != _leitura) return;
     _dia = hoje;
     _temLancamento = temLancamento;
-    if (viuLancamento && !_demonstracao && _faltaAnotarSemBackup) {
+    if (!_demonstracao) {
+      // muda na memoria na hora e nao lanca: a leitura nao espera o disco
+      unawaited(
+        preferencias.trazerDatasFuturas(agora().millisecondsSinceEpoch),
+      );
+    }
+    if (viuLancamento &&
+        !_demonstracao &&
+        preferencias.ultimoBackupMs == null &&
+        preferencias.semBackupDesdeMs == null) {
       // CALADO-OK: preferencia que nao gravou volta a ser anotada na proxima leitura (a falha vai ao registro)
       unawaited(
         preferencias
@@ -1031,14 +1031,8 @@ class Sessao extends ChangeNotifier {
     final pelaFrase = abertura == AberturaDoBackup.frase;
     if (!pelaFrase) await preferencias.marcarFrase(conferida: false);
     await nucleo.restaurarNaPrimeiraVez(bytes, abertura, texto, segredo, tipo);
-    _bancoDeAgora = Object();
     // o banco ja' e' o do backup: o que vem depois nao pode fazer a tela dizer que a restauracao falhou
-    try {
-      await preferencias.esquecerUltimoBackup();
-    } on Object catch (erro, pilha) {
-      // CALADO-OK: a memoria ja' mudou; no disco, a proxima gravacao das preferencias leva o mapa inteiro
-      _relatar(erro, pilha, 'ao esquecer o ultimo backup depois de restaurar');
-    }
+    await _esquecerBackupDoBancoQueSaiu();
     if (pelaFrase) await preferencias.marcarFrase(conferida: true);
     await _abrirListas(demonstracao: false);
   }
@@ -1088,10 +1082,11 @@ class Sessao extends ChangeNotifier {
       if (!pelaFrase && conferidaAntes && _recusadoAoConferir(erro)) {
         await preferencias.marcarFrase(conferida: true);
       }
+      // sem saber se o banco trocou, o backup de antes nao pode passar por backup do que ficou no lugar
+      if (!_recusadoAoConferir(erro)) await _esquecerBackupDoBancoQueSaiu();
       await _dizerQueNaoRestaurou(erro);
       rethrow;
     }
-    _bancoDeAgora = Object();
     // o banco ja' e' o do backup: o que vem depois nao pode impedir as listas dele de abrir, nem fazer a tela dizer
     // que a restauracao falhou. A biometria vem primeiro e sozinha: a chave velha no cofre nao pode sobrar porque
     // uma preferencia nao gravou.
@@ -1101,17 +1096,22 @@ class Sessao extends ChangeNotifier {
       // CALADO-OK: a biometria aparece desligada nos Ajustes; o PIN ou a senha abrem
       _relatar(erro, pilha, 'ao refazer a biometria depois de restaurar');
     }
-    // muda na memoria antes de gravar (`Preferencias._mudar`): o automatico desta sessao ve o "ultimo backup"
-    // esquecido mesmo com o disco recusando
+    await _esquecerBackupDoBancoQueSaiu();
+    // conferida nao lanca (`Preferencias.marcarFrase`)
+    if (pelaFrase) await preferencias.marcarFrase(conferida: true);
+    await _abrirListas(demonstracao: false);
+  }
+
+  /// O "ultimo backup" era dos dados que sairam, e o seletor que ficou aberto tambem. Nao lanca. Muda na memoria antes
+  /// de gravar (`Preferencias._mudar`): o automatico desta sessao ja' ve o ultimo esquecido.
+  Future<void> _esquecerBackupDoBancoQueSaiu() async {
+    _bancoDeAgora = Object();
     try {
       await preferencias.esquecerUltimoBackup();
     } on Object catch (erro, pilha) {
       // CALADO-OK: a memoria ja' mudou; no disco, a proxima gravacao das preferencias leva o mapa inteiro
       _relatar(erro, pilha, 'ao esquecer o ultimo backup depois de restaurar');
     }
-    // conferida nao lanca (`Preferencias.marcarFrase`)
-    if (pelaFrase) await preferencias.marcarFrase(conferida: true);
-    await _abrirListas(demonstracao: false);
   }
 
   /// A chave do cofre era a do banco que saiu: sai do cofre e, com a biometria ligada, entra a nova (pede o dedo).

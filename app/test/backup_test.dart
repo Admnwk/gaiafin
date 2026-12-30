@@ -504,22 +504,42 @@ void main() {
 
     test('o backup feito com o relogio adiantado nao cala o aviso', () async {
       final banca = await _aberta();
-      await _lancar(banca);
       final certo = banca.agora;
       banca.agora = certo.add(const Duration(days: 365));
       expect(await banca.sessao.exportarBackup(), isTrue);
-      final futuro = banca.agora.millisecondsSinceEpoch;
       banca.agora = certo;
-      expect(banca.sessao.ultimoBackupDeTodosMs, futuro, reason: 'e o unico');
+      await _lancar(banca);
+      // foi feito, no mais tardar, agora: os 7 dias contam daqui
+      expect(banca.sessao.ultimoBackupDeTodosMs, certo.millisecondsSinceEpoch);
       banca.agora = certo.add(const Duration(days: 7));
       expect(banca.sessao.backupPedeAtencao, isTrue);
-
-      await _comPasta(banca);
-      final daPasta = banca.agora.millisecondsSinceEpoch;
-      expect(banca.sessao.ultimoBackupDeTodosMs, daPasta);
-      expect(banca.sessao.backupPedeAtencao, isFalse);
-      banca.agora = banca.agora.add(const Duration(days: 8));
+      // a leitura nao espera o disco: a data acertada chega nele em seguida
+      await pumpEventQueue();
+      await banca.preferencias.carregar();
       expect(banca.sessao.backupPedeAtencao, isTrue);
+      // a data do relogio adiantado chega e nao vale como backup novo
+      banca.agora = certo.add(const Duration(days: 365));
+      expect(banca.sessao.backupPedeAtencao, isTrue);
+    });
+
+    test('o ultimo da pasta com data futura: com a pasta, o automatico grava outro; sem ela, vira agora', () async {
+      final banca = await _aberta();
+      final certo = banca.agora;
+      banca.agora = certo.add(const Duration(days: 365));
+      await _comPasta(banca);
+      final futuro = banca.agora.millisecondsSinceEpoch;
+      banca.agora = certo;
+      await _lancar(banca);
+      expect(banca.preferencias.ultimoBackupMs, futuro);
+      await banca.sessao.backupAutomatico();
+      expect(banca.preferencias.ultimoBackupMs, certo.millisecondsSinceEpoch);
+
+      banca.agora = certo.add(const Duration(days: 365));
+      await banca.sessao.fazerBackup();
+      await banca.sessao.esquecerPastaDoBackup();
+      banca.agora = certo;
+      await _lancar(banca);
+      expect(banca.preferencias.ultimoBackupMs, certo.millisecondsSinceEpoch);
     });
 
     test(
@@ -537,6 +557,52 @@ void main() {
         );
         banca.agora = certo.add(const Duration(days: 7));
         expect(banca.sessao.backupPedeAtencao, isTrue);
+      },
+    );
+
+    test('restauracao que falhou depois de trocar o banco: o salvo antes era do banco que saiu', () async {
+      final banca = await _aberta();
+      await _lancar(banca);
+      banca.nucleo.excecaoDepoisDaTroca = const Falha(
+        codigo: 'arquivo.falha',
+        esperaS: 0,
+      );
+      expect(
+        await _codigo(
+          () => banca.sessao.restaurarPorCima(
+            banca.nucleo.backupDeOutroAparelho(),
+            AberturaDoBackup.frase,
+            fraseDeMentira,
+            pin,
+          ),
+        ),
+        'arquivo.falha',
+      );
+      expect(banca.destino.exportados, hasLength(1));
+      expect(banca.sessao.ultimoBackupDeTodosMs, isNull);
+    });
+
+    test(
+      'o seletor que responde enquanto comecar vazio grava tambem nao conta',
+      () async {
+        final banca = await _aberta();
+        final seletor = banca.destino.seguraExportar = Completer<void>();
+        final exportando = banca.sessao.exportarBackup();
+        await pumpEventQueue();
+        await banca.sessao.bloquear();
+        banca.nucleo.sumiu = true;
+        // a gravacao que larga o backup de antes demora: o seletor responde no meio dela
+        banca.armazem.atrasos = List.filled(
+          50,
+          const Duration(milliseconds: 20),
+        );
+        final comecando = banca.sessao.comecarVazio(pin);
+        await pumpEventQueue();
+        seletor.complete();
+        expect(await exportando, isTrue);
+        await comecando;
+        expect(banca.sessao.ultimoBackupDeTodosMs, isNull);
+        expect(banca.preferencias.backupAvulsoMs, isNull);
       },
     );
 
