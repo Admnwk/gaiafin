@@ -11,7 +11,7 @@ import 'frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `abrir_sessao`, `com_a_sessao`, `com_banco`, `da_ponte`, `data_de`, `data_opcional`, `do_banco`, `encerrar`, `fechar_sessao`, `guarda_da`, `id_de`, `id_opcional`, `mes_de`, `mudou`, `sessao`, `trocar_sessao`
+// These functions are ignored because they are not marked as `pub`: `abrir_sessao`, `com_a_sessao`, `com_banco`, `criar_sessao`, `da_ponte`, `data_de`, `data_opcional`, `do_banco`, `encerrar`, `fechar_sessao`, `guarda_da`, `id_de`, `id_opcional`, `mes_de`, `mudou`, `sessao`, `trocar_sessao`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Sessao`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 
@@ -44,7 +44,8 @@ Future<String> criarGuarda({
 /// Abre a sessao com o PIN ou a senha.
 ///
 /// # Errors
-/// A [`Falha`] com o codigo do erro do nucleo; em `guarda.aguarde`, com os segundos que faltam.
+/// A [`Falha`] com o codigo do erro do nucleo; em `guarda.aguarde`, com os segundos que faltam. `banco.sumiu` se o
+/// segredo abriu a guarda e o arquivo dos dados nao esta' no lugar (ver [`comecar_vazio`]).
 Future<void> abrirComSegredo({
   required String pasta,
   required String segredo,
@@ -52,6 +53,14 @@ Future<void> abrirComSegredo({
   pasta: pasta,
   segredo: segredo,
 );
+
+/// Depois de `banco.sumiu`, a escolha de quem usa: comecar com o banco vazio, com a mesma guarda (o PIN, a senha e a
+/// frase continuam). O banco que existe abre como esta', nunca e' trocado por um vazio.
+///
+/// # Errors
+/// Os de [`abrir_com_segredo`], fora `banco.sumiu`.
+Future<void> comecarVazio({required String pasta, required String segredo}) =>
+    RustLib.instance.api.crateApiComecarVazio(pasta: pasta, segredo: segredo);
 
 /// Abre a sessao pela frase de recuperacao e grava o segredo novo no lugar do esquecido.
 ///

@@ -21,6 +21,7 @@ const escritasDoNucleo = {
   'salvarMeta',
   'criarGuarda',
   'abrirComSegredo',
+  'comecarVazio',
   'recuperarComFrase',
   'trocarSegredo',
   'novaFrase',
@@ -99,6 +100,7 @@ const leiturasDoNucleo = {
 
 const escritasDaSessao = {
   'abrir',
+  'comecarVazio',
   'abrirComBiometria',
   'recuperar',
   'criar',

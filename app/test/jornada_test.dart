@@ -269,6 +269,31 @@ void main() {
     expect(saldos, {'Carteira': 10000, 'Banco': 40000});
   });
 
+  testWidgets(
+    'o arquivo dos dados sumiu: nada nasce sem a escolha de quem usa',
+    (tester) async {
+      final banca = await montar(tester, comBanco: true);
+      await banca.preferencias.usarPastaDoBackup('pasta');
+      banca.nucleo.sumiu = true;
+      await digitar(tester, pin);
+      expect(find.text('Os seus dados não estão aqui'), findsOneWidget);
+      await tocar(tester, find.byKey(const Key('agora_nao')));
+      expect(banca.sessao.fase, Fase.bloqueada);
+      expect(banca.nucleo.sumiu, isTrue);
+      expect(banca.preferencias.pastaDoBackup, 'pasta');
+      expect(
+        textoDe(tester, 'aviso_do_bloqueio'),
+        'O arquivo com os seus dados não está mais no lugar dele neste aparelho.',
+      );
+
+      await digitar(tester, pin);
+      await tocar(tester, find.byKey(const Key('comecar_vazio')));
+      expect(banca.sessao.fase, Fase.aberta);
+      // os backups bons ficam: o automatico do banco vazio nao grava na pasta deles
+      expect(banca.preferencias.pastaDoBackup, isNull);
+    },
+  );
+
   testWidgets('PIN errado avisa e, depois do quinto, faz esperar', (
     tester,
   ) async {

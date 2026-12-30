@@ -258,6 +258,19 @@ class NucleoDeMentira with _Importacao, _Captura implements Nucleo {
   Future<void> abrirComSegredo(String segredo) async {
     _lancar(() => excecaoAoAbrir, () => excecaoAoAbrir = null);
     _conferir(segredo);
+    if (sumiu) throw const Falha(codigo: 'banco.sumiu', esperaS: 0);
+    aberto = true;
+    exemplo = false;
+  }
+
+  /// O arquivo do banco nao esta' no lugar; volta a existir (vazio) com [comecarVazio].
+  bool sumiu = false;
+
+  @override
+  Future<void> comecarVazio(String segredo) async {
+    _conferir(segredo);
+    if (sumiu) _meus = _Dados();
+    sumiu = false;
     aberto = true;
     exemplo = false;
   }

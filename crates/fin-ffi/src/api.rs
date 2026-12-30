@@ -131,12 +131,19 @@ fn guarda_da(pasta: &str) -> Guarda {
     Guarda::do_banco(&Path::new(pasta).join(BANCO))
 }
 
+/// Abre a sessao no banco que ja' existe; o que sumiu do lugar e' recusado (`banco.sumiu`).
 fn abrir_sessao(pasta: &str, chave: Chave) -> Result<(), Falha> {
     trocar_sessao(|| {
-        Ok(Sessao::do_banco(
-            Banco::abrir(&Path::new(pasta).join(BANCO), &chave)?,
-            chave,
-        ))
+        let banco = Banco::abrir_existente(&Path::new(pasta).join(BANCO), &chave)?;
+        Ok(Sessao::do_banco(banco, chave))
+    })
+}
+
+/// Abre a sessao e cria o banco se ele nao existir: so' na primeira abertura e quando quem usa escolhe comecar vazio.
+fn criar_sessao(pasta: &str, chave: Chave) -> Result<(), Falha> {
+    trocar_sessao(|| {
+        let banco = Banco::abrir(&Path::new(pasta).join(BANCO), &chave)?;
+        Ok(Sessao::do_banco(banco, chave))
     })
 }
 
@@ -225,19 +232,32 @@ pub fn criar_guarda(pasta: String, segredo: String, tipo: TipoDeSegredo) -> Resu
     let criada = guarda_da(&pasta).criar(&segredo, tipo.into());
     segredo.zeroize();
     let (chave, frase) = criada?;
-    abrir_sessao(&pasta, chave)?;
+    criar_sessao(&pasta, chave)?;
     Ok(frase.texto().to_string())
 }
 
 /// Abre a sessao com o PIN ou a senha.
 ///
 /// # Errors
-/// A [`Falha`] com o codigo do erro do nucleo; em `guarda.aguarde`, com os segundos que faltam.
+/// A [`Falha`] com o codigo do erro do nucleo; em `guarda.aguarde`, com os segundos que faltam. `banco.sumiu` se o
+/// segredo abriu a guarda e o arquivo dos dados nao esta' no lugar (ver [`comecar_vazio`]).
 pub fn abrir_com_segredo(pasta: String, segredo: String) -> Result<(), Falha> {
     let mut segredo = segredo;
     let aberta = guarda_da(&pasta).abrir(&segredo, agora_ms());
     segredo.zeroize();
     abrir_sessao(&pasta, aberta?)
+}
+
+/// Depois de `banco.sumiu`, a escolha de quem usa: comecar com o banco vazio, com a mesma guarda (o PIN, a senha e a
+/// frase continuam). O banco que existe abre como esta', nunca e' trocado por um vazio.
+///
+/// # Errors
+/// Os de [`abrir_com_segredo`], fora `banco.sumiu`.
+pub fn comecar_vazio(pasta: String, segredo: String) -> Result<(), Falha> {
+    let mut segredo = segredo;
+    let aberta = guarda_da(&pasta).abrir(&segredo, agora_ms());
+    segredo.zeroize();
+    criar_sessao(&pasta, aberta?)
 }
 
 /// Abre a sessao pela frase de recuperacao e grava o segredo novo no lugar do esquecido.

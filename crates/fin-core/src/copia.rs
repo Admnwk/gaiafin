@@ -37,6 +37,9 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use zeroize::Zeroizing;
 
+/// O sufixo do registro auxiliar do banco que sai, enquanto a troca nao vale.
+const DE_LADO: &str = "-wal.restaurando";
+
 /// O comeco de todo backup.
 pub const PREFIXO: &[u8; 15] = b"GAIAFIN-BACKUP\n";
 
@@ -293,18 +296,37 @@ pub fn restaurar(aberto: Aberto, guarda: &Guarda, quem: Quem<'_>) -> Result<Chav
     };
     let banco_novo = com_sufixo(guarda.banco(), ".restaurando");
     let guarda_nova = com_sufixo(guarda.arquivo(), ".restaurando");
-    desfazer(&banco_novo, &guarda_nova)?;
+    desfazer(guarda.banco(), &banco_novo, &guarda_nova)?;
     let preparado = preparar(&aberto, guarda, &banco_novo, &guarda_nova, segredo, tipo);
     if let Err(e) = preparado {
-        desfazer(&banco_novo, &guarda_nova)?;
+        desfazer(guarda.banco(), &banco_novo, &guarda_nova)?;
         return Err(e);
     }
     // daqui em diante o banco novo esta' conferido e a guarda nova gravada: so' trocam os nomes
-    apagar_arquivo(&com_sufixo(guarda.banco(), "-wal"))?;
-    apagar_arquivo(&com_sufixo(guarda.banco(), "-shm"))?;
-    trocar_nome(&banco_novo, guarda.banco())?;
-    trocar_nome(&guarda_nova, guarda.arquivo())?;
+    if let Err(e) = trocar(guarda, &banco_novo, &guarda_nova) {
+        // com o banco novo ainda ao lado a troca nao valeu, e o que havia volta inteiro; sem ele, ela valeu e quem
+        // termina e' a `terminar_restauracao`
+        if banco_novo.exists() {
+            desfazer(guarda.banco(), &banco_novo, &guarda_nova)?;
+        }
+        return Err(e);
+    }
     Ok(aberto.chave)
+}
+
+/// Poe o banco e a guarda novos no lugar. O registro auxiliar do banco que sai pode ter gravacao que so' esta' nele:
+/// espera de lado ate' a troca valer (com o nome antigo, o banco novo o leria como seu).
+fn trocar(guarda: &Guarda, banco_novo: &Path, guarda_nova: &Path) -> Result<(), Erro> {
+    let auxiliar = com_sufixo(guarda.banco(), "-wal");
+    let de_lado = com_sufixo(guarda.banco(), DE_LADO);
+    if auxiliar.exists() {
+        trocar_nome(&auxiliar, &de_lado)?;
+    }
+    apagar_arquivo(&com_sufixo(guarda.banco(), "-shm"))?;
+    trocar_nome(banco_novo, guarda.banco())?;
+    trocar_nome(guarda_nova, guarda.arquivo())?;
+    let _ = apagar_arquivo(&de_lado); // CALADO-OK: a restauracao valeu; a sobra (cifrada) sai na proxima abertura
+    Ok(())
 }
 
 /// Termina ou desfaz a restauracao que ficou no meio (o programa caiu durante a troca de nomes). Com o banco
@@ -316,14 +338,18 @@ pub fn restaurar(aberto: Aberto, guarda: &Guarda, quem: Quem<'_>) -> Result<Chav
 pub fn terminar_restauracao(guarda: &Guarda) -> Result<(), Erro> {
     let banco_novo = com_sufixo(guarda.banco(), ".restaurando");
     let guarda_nova = com_sufixo(guarda.arquivo(), ".restaurando");
-    if !guarda_nova.exists() && !banco_novo.exists() {
+    let de_lado = com_sufixo(guarda.banco(), DE_LADO);
+    if !guarda_nova.exists() && !banco_novo.exists() && !de_lado.exists() {
         return Ok(());
     }
     let _trava = guarda.travar()?;
-    if guarda_nova.exists() && !banco_novo.exists() {
-        return trocar_nome(&guarda_nova, guarda.arquivo());
+    if banco_novo.exists() {
+        return desfazer(guarda.banco(), &banco_novo, &guarda_nova);
     }
-    desfazer(&banco_novo, &guarda_nova)
+    if guarda_nova.exists() {
+        trocar_nome(&guarda_nova, guarda.arquivo())?;
+    }
+    apagar_arquivo(&de_lado)
 }
 
 /// Grava o banco restaurado ao lado, confere, atualiza o desenho das tabelas, sorteia o aparelho novo e grava a
@@ -374,8 +400,14 @@ fn preparar(
 
 /// Apaga o banco e a guarda que estavam sendo preparados ao lado. A guarda sai antes: uma queda no meio deixa so'
 /// o banco ao lado, que [`terminar_restauracao`] le como troca nao comecada. Na ordem inversa sobraria so' a guarda
-/// nova, lida como banco ja' trocado, e ela tomaria o lugar da guarda do banco que ficou.
-fn desfazer(banco_novo: &Path, guarda_nova: &Path) -> Result<(), Erro> {
+/// nova, lida como banco ja' trocado, e ela tomaria o lugar da guarda do banco que ficou. O registro auxiliar posto
+/// de lado volta antes de tudo, enquanto o banco ao lado ainda diz que a troca nao valeu.
+fn desfazer(banco: &Path, banco_novo: &Path, guarda_nova: &Path) -> Result<(), Erro> {
+    let de_lado = com_sufixo(banco, DE_LADO);
+    let auxiliar = com_sufixo(banco, "-wal");
+    if banco_novo.exists() && de_lado.exists() && !auxiliar.exists() {
+        trocar_nome(&de_lado, &auxiliar)?;
+    }
     apagar_arquivo(guarda_nova)?;
     apagar_banco(banco_novo)
 }

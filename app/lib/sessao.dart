@@ -309,6 +309,14 @@ class Sessao extends ChangeNotifier {
     await _abrirListas(demonstracao: false);
   }
 
+  /// O arquivo dos dados sumiu (`banco.sumiu`) e quem usa escolheu comecar com o banco vazio. A pasta do backup
+  /// automatico e' esquecida ANTES (recusado, nada e' criado): os backups do banco vazio iriam tirando dela os bons.
+  Future<void> comecarVazio(String segredo) async {
+    await preferencias.usarPastaDoBackup(null);
+    await nucleo.comecarVazio(segredo);
+    await _abrirListas(demonstracao: false);
+  }
+
   /// Abre com a chave que o cofre do aparelho devolve depois da biometria.
   Future<void> abrirComBiometria() async {
     final chave = await cofre.ler();
@@ -768,11 +776,13 @@ class Sessao extends ChangeNotifier {
     if (pasta == null) {
       throw const Falha(codigo: 'backup.sem_pasta', esperaS: 0);
     }
+    final String feito;
     try {
       // a marca antes dos bytes: uma escrita no meio deixa a marca velha, e o proximo automatico grava de novo
       final marca = await nucleo.marca();
       final bytes = await nucleo.fazerBackup();
       final nome = await destino.gravar(pasta, nomeDoBackup(agora()), bytes);
+      feito = nome;
       try {
         await nucleo.conferirBackup(await destino.ler(pasta, nome));
       } on Object {
@@ -805,15 +815,24 @@ class Sessao extends ChangeNotifier {
       }
       rethrow;
     }
-    await _apagarOsVelhos(pasta);
+    await _apagarOsVelhos(pasta, feito);
   }
 
-  /// Mantem os [backupsGuardados] mais novos da pasta. So' apaga o que tem nome de backup do aplicativo E
+  /// Mantem os [backupsGuardados] mais novos da pasta, e sempre o [feito] agora. O de data futura (o relogio do
+  /// aparelho ja' esteve adiantado) sai primeiro: pela data, ele tomaria o lugar dos novos para sempre. So' apaga o que tem nome de backup do aplicativo E
   /// comeca como um backup: arquivo de outro programa com nome parecido fica.
-  Future<void> _apagarOsVelhos(String pasta) async {
+  Future<void> _apagarOsVelhos(String pasta, String feito) async {
     try {
+      final amanha = agora().millisecondsSinceEpoch + _umDiaMs;
+      int ordem(BackupNaPasta b) => b.nome == feito
+          ? 0
+          : b.modificadoMs <= amanha
+          ? 1
+          : 2;
       final achados = await destino.listar(pasta)
         ..sort((a, b) {
+          final porOrdem = ordem(a).compareTo(ordem(b));
+          if (porOrdem != 0) return porOrdem;
           final porData = b.modificadoMs.compareTo(a.modificadoMs);
           return porData != 0 ? porData : b.nome.compareTo(a.nome);
         });
@@ -992,6 +1011,8 @@ class Sessao extends ChangeNotifier {
 
 /// Sem backup ha' este tempo, com lancamentos, o Inicio avisa.
 const int semBackupAvisaMs = 7 * 24 * 60 * 60 * 1000;
+
+const int _umDiaMs = 24 * 60 * 60 * 1000;
 
 /// O automatico so' grava se o ultimo backup tem pelo menos isto.
 const int intervaloDoAutomaticoMs = 20 * 60 * 60 * 1000;

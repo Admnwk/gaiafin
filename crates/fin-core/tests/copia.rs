@@ -744,3 +744,76 @@ fn a_restauracao_que_caiu_antes_da_guarda_nova_e_desfeita() {
         chave.expor()
     );
 }
+
+/// Fecha o banco como quem cai: a ultima gravacao fica so' no registro auxiliar, ao lado do arquivo.
+fn com_a_ultima_gravacao_no_registro_auxiliar(lugar: &Lugar, chave: &Chave, e: Id) {
+    let wal = lugar.pasta.path().join("fin.db-wal");
+    let guardar = |de: &Path| std::fs::read(de).expect("ler");
+    let mut banco = lugar.abrir(chave);
+    let conta = banco.contas(e).expect("contas")[0].id;
+    lancamento(&mut banco, e, conta, -777, "2026-12-09");
+    let (principal, auxiliar) = (guardar(&lugar.banco()), guardar(&wal));
+    drop(banco);
+    assert!(!auxiliar.is_empty());
+    std::fs::write(lugar.banco(), principal).expect("gravar");
+    std::fs::write(&wal, auxiliar).expect("gravar");
+}
+
+fn tem_a_ultima_gravacao(lugar: &Lugar, chave: &Chave, e: Id) -> bool {
+    lugar
+        .abrir(chave)
+        .lancamentos(e, comum::dia("2026-12-09"), comum::dia("2026-12-09"))
+        .expect("lancamentos")
+        .iter()
+        .any(|l| l.valor.centavos() == -777)
+}
+
+/// O arquivo do banco preso por outro programa recusa a troca de nome: o que havia fica inteiro, com a gravacao que
+/// ainda estava no registro auxiliar.
+#[cfg(windows)]
+#[test]
+fn restauracao_recusada_na_troca_nao_perde_a_ultima_gravacao() {
+    use std::os::windows::fs::OpenOptionsExt;
+    const SO_LEITURA_COMPARTILHADA: u32 = 1;
+    let (lugar, chave, frase, e) = com_dados();
+    let bytes = backup(&lugar, &chave);
+    com_a_ultima_gravacao_no_registro_auxiliar(&lugar, &chave, e);
+    let preso = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(SO_LEITURA_COMPARTILHADA)
+        .open(lugar.banco())
+        .expect("prender");
+    let aberto = abrir(&bytes, Abertura::Frase(frase.texto())).expect("abrir");
+    let quem = Quem::Atual {
+        segredo: PIN,
+        agora_ms: AGORA,
+    };
+    let feito = restaurar(aberto, &lugar.guarda(), quem);
+    drop(preso);
+    assert!(feito.is_err(), "o banco preso nao troca de nome");
+    assert_eq!(
+        lugar.arquivos(),
+        ["fin.db", "fin.db-wal", "fin.db.guarda"],
+        "nada da restauracao fica ao lado"
+    );
+    assert!(tem_a_ultima_gravacao(&lugar, &chave, e));
+}
+
+/// A queda com o registro auxiliar ja' posto de lado: antes da troca do banco ele volta; depois, sai.
+#[test]
+fn o_registro_auxiliar_posto_de_lado_volta_ou_sai_com_a_troca() {
+    let (lugar, chave, _, e) = com_dados();
+    com_a_ultima_gravacao_no_registro_auxiliar(&lugar, &chave, e);
+    let em = |nome: &str| lugar.pasta.path().join(nome);
+    std::fs::rename(em("fin.db-wal"), em("fin.db-wal.restaurando")).expect("de lado");
+    std::fs::write(em("fin.db.restaurando"), b"novo").expect("gravar");
+    std::fs::write(em("fin.db.guarda.restaurando"), b"nova").expect("gravar");
+    terminar_restauracao(&lugar.guarda()).expect("desfaz");
+    assert_eq!(lugar.arquivos(), ["fin.db", "fin.db-wal", "fin.db.guarda"]);
+    assert!(tem_a_ultima_gravacao(&lugar, &chave, e));
+
+    // sem o banco ao lado a troca valeu: o registro do banco que saiu nao pode ser lido pelo que entrou
+    std::fs::write(em("fin.db-wal.restaurando"), b"do banco que saiu").expect("gravar");
+    terminar_restauracao(&lugar.guarda()).expect("termina");
+    assert_eq!(lugar.arquivos(), ["fin.db", "fin.db.guarda"]);
+}

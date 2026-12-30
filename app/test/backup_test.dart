@@ -149,6 +149,24 @@ void main() {
     },
   );
 
+  test('relogio que esteve adiantado: o backup novo fica e os de data futura saem primeiro', () async {
+    final banca = await _aberta();
+    await _comPasta(banca);
+    final hoje = banca.agora;
+    for (var i = 0; i < backupsGuardados; i++) {
+      banca.agora = hoje.add(Duration(days: 400 + i));
+      await banca.sessao.fazerBackup();
+    }
+    // o relogio volta para o dia certo
+    for (var i = 1; i <= backupsGuardados; i++) {
+      banca.agora = hoje.add(Duration(days: i));
+      await banca.sessao.fazerBackup();
+      expect(_nomes(banca), contains(nomeDoBackup(banca.agora)));
+      expect(_nomes(banca), hasLength(backupsGuardados));
+    }
+    expect(_nomes(banca).where((n) => n.startsWith('gaiafin-2028')), isEmpty);
+  });
+
   test('dois backups no mesmo minuto nao se apagam', () async {
     final banca = await _aberta();
     await _comPasta(banca);

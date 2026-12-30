@@ -11,9 +11,9 @@ use fin_ffi::api::copia::{
     senha_do_backup_aceita, tem_senha_do_backup, AberturaDoBackup,
 };
 use fin_ffi::api::{
-    abrir_com_segredo, abrir_demonstracao, criar_espaco, criar_guarda, espacos, estado_da_sessao,
-    fechar, posicao, salvar_conta, situacao_da_guarda, DadosDaConta, EstadoDaSessao, Falha,
-    TipoDeConta, TipoDeEspaco, TipoDeSegredo,
+    abrir_com_segredo, abrir_demonstracao, comecar_vazio, criar_espaco, criar_guarda, espacos,
+    estado_da_sessao, fechar, posicao, salvar_conta, situacao_da_guarda, DadosDaConta,
+    EstadoDaSessao, Falha, TipoDeConta, TipoDeEspaco, TipoDeSegredo,
 };
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -308,4 +308,49 @@ fn a_marca_muda_com_a_escrita_e_volta_igual_ao_reabrir() {
     fechar();
     abrir_com_segredo(texto(&pasta), PIN.to_string()).expect("abrir");
     assert_eq!(marca_do_banco(), Ok(depois));
+}
+
+/// A guarda esta' no lugar e o arquivo dos dados nao: abrir nao cria um banco vazio calado. So' quem escolhe comeca
+/// de novo, e o banco que existe nunca e' trocado por um vazio.
+#[test]
+fn banco_que_sumiu_nao_vira_banco_vazio_calado() {
+    let _vez = vez();
+    let (pasta, frase, _) = com_banco(100, PIN, "Casa");
+    let chave = fin_ffi::api::chave_para_o_aparelho().expect("chave");
+    fechar();
+    let banco = pasta.path().join("gaiafin.db");
+    let abrir = || abrir_com_segredo(texto(&pasta), PIN.to_string());
+
+    // com o banco no lugar, comecar vazio abre o que existe
+    comecar_vazio(texto(&pasta), PIN.to_string()).expect("abre o que existe");
+    assert_eq!(espacos().expect("espacos").len(), 1);
+    fechar();
+
+    std::fs::remove_file(&banco).expect("apagar");
+    assert_eq!(codigo(abrir()), "banco.sumiu");
+    assert_eq!(
+        codigo(fin_ffi::api::abrir_com_chave(texto(&pasta), chave)),
+        "banco.sumiu"
+    );
+    assert_eq!(
+        codigo(fin_ffi::api::recuperar_com_frase(
+            texto(&pasta),
+            frase,
+            PIN.to_string(),
+            TipoDeSegredo::Pin
+        )),
+        "banco.sumiu"
+    );
+    assert!(!banco.exists(), "nenhuma recusa cria o arquivo");
+    std::fs::write(&banco, b"").expect("vazio");
+    assert_eq!(codigo(abrir()), "banco.sumiu", "arquivo sem nada dentro");
+
+    assert_eq!(
+        codigo(comecar_vazio(texto(&pasta), OUTRO_PIN.to_string())),
+        "guarda.segredo_errado"
+    );
+    comecar_vazio(texto(&pasta), PIN.to_string()).expect("comecar vazio");
+    assert!(espacos().expect("espacos").is_empty());
+    fechar();
+    abrir().expect("o banco novo abre como os outros");
 }

@@ -168,6 +168,20 @@ pub(crate) fn novo_id(relogio: Relogio) -> Result<Id, Erro> {
 }
 
 impl Banco {
+    /// Abre o banco que ja' foi criado. Se o arquivo nao esta' la' ou esta' vazio, recusa em vez de criar outro: um
+    /// banco novo no lugar pareceria que os dados sempre foram nenhum.
+    ///
+    /// # Errors
+    /// [`Erro::BancoSumiu`]; ou os de [`Banco::abrir`].
+    pub fn abrir_existente(caminho: &Path, chave: &Chave) -> Result<Self, Erro> {
+        match std::fs::metadata(caminho) {
+            Ok(arquivo) if arquivo.len() > 0 => Self::abrir(caminho, chave),
+            Ok(_) => Err(Erro::BancoSumiu),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(Erro::BancoSumiu),
+            Err(e) => Err(e.into()),
+        }
+    }
+
     /// Abre o banco do caminho com a chave, criando o arquivo e as tabelas se ele nao existir.
     ///
     /// # Errors

@@ -116,8 +116,45 @@ class _EstadoDoBloqueio extends State<TelaBloqueio> with UmaDeCadaVez {
           _erro = textoDaFalha(erro);
         }
       });
+      if (erro is Falha && erro.codigo == 'banco.sumiu') {
+        unawaited(_oferecerVazio(segredo));
+      }
     },
   );
+
+  /// O segredo esta' certo e o arquivo dos dados nao esta' no lugar: quem usa decide se comeca de novo. Nada e'
+  /// criado sem essa escolha.
+  Future<void> _oferecerVazio(String segredo) async {
+    final comecar = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        scrollable: true,
+        title: const Text('Os seus dados não estão aqui'),
+        content: const Text(
+          'O arquivo com os seus dados foi apagado ou mudou de lugar. Se você sabe onde ele está, devolva-o e abra de '
+          'novo.\n\nSe você tem um backup, comece com o aplicativo vazio e restaure em Ajustes > Backup. O backup '
+          'automático fica desligado até você escolher a pasta de novo, para não apagar os backups que já existem.',
+        ),
+        actions: [
+          TextButton(
+            key: const Key('comecar_vazio'),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Começar vazio'),
+          ),
+          FilledButton(
+            key: const Key('agora_nao'),
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Agora não'),
+          ),
+        ],
+      ),
+    );
+    if (comecar != true || !mounted) return;
+    await umaVez(
+      () => _sessao.comecarVazio(segredo),
+      aoFalhar: (erro) => setState(() => _erro = textoDaFalha(erro)),
+    );
+  }
 
   void _digito(String digito) {
     if (ocupado || _espera > 0 || _digitado.length >= _digitos) return;
