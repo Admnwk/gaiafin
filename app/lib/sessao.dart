@@ -987,7 +987,14 @@ class Sessao extends ChangeNotifier {
     }
     try {
       await _naFilaDoBackup(() async {
-        if (await nucleo.marca() == preferencias.marcaDoUltimoBackup) return;
+        if (await nucleo.marca() == preferencias.marcaDoUltimoBackup) {
+          // o backup da pasta e' igual ao banco de agora: a data anotada com o relogio adiantado pode ser a de agora
+          await preferencias.trazerDatasFuturas(
+            agora().millisecondsSinceEpoch,
+            aDaPastaTambem: true,
+          );
+          return;
+        }
         await _fazerBackup();
       });
     } on Object catch (erro, pilha) {
@@ -1088,15 +1095,15 @@ class Sessao extends ChangeNotifier {
       rethrow;
     }
     // o banco ja' e' o do backup: o que vem depois nao pode impedir as listas dele de abrir, nem fazer a tela dizer
-    // que a restauracao falhou. A biometria vem primeiro e sozinha: a chave velha no cofre nao pode sobrar porque
-    // uma preferencia nao gravou.
+    // que a restauracao falhou. O backup do banco que saiu e' esquecido antes da biometria, que espera o dedo; nao
+    // lanca, e a chave velha do cofre sai de qualquer jeito.
+    await _esquecerBackupDoBancoQueSaiu();
     try {
       await _refazerBiometria();
     } on Object catch (erro, pilha) {
       // CALADO-OK: a biometria aparece desligada nos Ajustes; o PIN ou a senha abrem
       _relatar(erro, pilha, 'ao refazer a biometria depois de restaurar');
     }
-    await _esquecerBackupDoBancoQueSaiu();
     // conferida nao lanca (`Preferencias.marcarFrase`)
     if (pelaFrase) await preferencias.marcarFrase(conferida: true);
     await _abrirListas(demonstracao: false);

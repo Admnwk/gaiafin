@@ -392,12 +392,21 @@ class Preferencias extends ChangeNotifier {
   Future<void> backupAvulso(int ms) =>
       _mudarGosto(() => _backupAvulsoMs = ms, 'do backup salvo em outro lugar');
 
+  /// O aplicativo com esta anotacao nao existia antes disto: hora menor e' relogio que perdeu a data.
+  static final _relogioZeradoAntesDe = DateTime.utc(2026, 12);
+
   /// A data anotada com o relogio adiantado vira a de agora: o que ja' aconteceu foi, no mais tardar, agora. Deixada no
   /// futuro, ela calaria o aviso do Inicio ate' 7 dias depois de o relogio chegar la'. Com a pasta do automatico, o
-  /// ultimo backup fica como esta': por ele o automatico ja' grava outro, sem esperar as 20 h. Nao lanca.
-  Future<void> trazerDatasFuturas(int agoraMs) async {
+  /// ultimo backup so' muda com [aDaPastaTambem]: por ele o automatico ja' grava outro, sem esperar as 20 h. Relogio
+  /// antes de [_relogioZeradoAntesDe] e' que esta' errado: as datas ficam. Nao lanca.
+  Future<void> trazerDatasFuturas(
+    int agoraMs, {
+    bool aDaPastaTambem = false,
+  }) async {
+    if (agoraMs < _relogioZeradoAntesDe.millisecondsSinceEpoch) return;
     bool futura(int? ms) => ms != null && ms > agoraMs;
-    final ultimo = _pastaDoBackup == null && futura(_ultimoBackupMs);
+    final ultimo =
+        (aDaPastaTambem || _pastaDoBackup == null) && futura(_ultimoBackupMs);
     final avulso = futura(_backupAvulsoMs);
     final semDesde = futura(_semBackupDesdeMs);
     if (!ultimo && !avulso && !semDesde) return;

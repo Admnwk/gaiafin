@@ -607,6 +607,61 @@ void main() {
     );
 
     test(
+      'a pasta com data futura e o banco sem mudar: a data vira a de agora',
+      () async {
+        final banca = await _aberta();
+        await _lancar(banca);
+        final certo = banca.agora;
+        banca.agora = certo.add(const Duration(days: 365));
+        await _comPasta(banca);
+        final feitos = banca.nucleo.backupsFeitos;
+        banca.agora = certo;
+        await banca.sessao.backupAutomatico();
+        expect(banca.nucleo.backupsFeitos, feitos, reason: 'nada mudou');
+        expect(banca.preferencias.ultimoBackupMs, certo.millisecondsSinceEpoch);
+        banca.agora = certo.add(const Duration(days: 7));
+        expect(banca.sessao.backupPedeAtencao, isTrue);
+      },
+    );
+
+    test('o relogio que perdeu a data nao troca as datas boas', () async {
+      final banca = await _aberta();
+      expect(await banca.sessao.exportarBackup(), isTrue);
+      final certo = banca.agora;
+      banca.agora = DateTime(2000);
+      await _lancar(banca);
+      banca.agora = certo;
+      await _lancar(banca);
+      expect(banca.sessao.ultimoBackupDeTodosMs, certo.millisecondsSinceEpoch);
+    });
+
+    test(
+      'restaurado, o seletor que responde na espera do dedo nao conta',
+      () async {
+        final banca = await _aberta(biometria: true);
+        await banca.sessao.ligarBiometria();
+        await _comPasta(banca);
+        final seletor = banca.destino.seguraExportar = Completer<void>();
+        final exportando = banca.sessao.exportarBackup();
+        await pumpEventQueue();
+        int? noDedo = -1;
+        banca.cofre.aoGuardar = () async {
+          seletor.complete();
+          await exportando;
+          noDedo = banca.sessao.ultimoBackupDeTodosMs;
+        };
+        await banca.sessao.restaurarPorCima(
+          banca.nucleo.backupDeOutroAparelho(),
+          AberturaDoBackup.frase,
+          fraseDeMentira,
+          pin,
+        );
+        expect(noDedo, isNull);
+        expect(banca.sessao.ultimoBackupDeTodosMs, isNull);
+      },
+    );
+
+    test(
       'salvo em outro lugar com o disco recusando a anotacao: foi salvo',
       () async {
         final banca = await _aberta();

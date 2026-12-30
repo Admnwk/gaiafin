@@ -1586,8 +1586,14 @@ class CofreDeMentira implements CofreDoAparelho {
     return chave != null;
   }
 
+  /// Roda (uma vez) durante a proxima espera do dedo ao guardar a chave.
+  Future<void> Function()? aoGuardar;
+
   @override
   Future<void> guardar(Uint8List chave) async {
+    final espera = aoGuardar;
+    aoGuardar = null;
+    if (espera != null) await espera();
     this.chave = Uint8List.fromList(chave);
   }
 
