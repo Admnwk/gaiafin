@@ -817,3 +817,27 @@ fn o_registro_auxiliar_posto_de_lado_volta_ou_sai_com_a_troca() {
     terminar_restauracao(&lugar.guarda()).expect("termina");
     assert_eq!(lugar.arquivos(), ["fin.db", "fin.db.guarda"]);
 }
+
+/// A sobra de uma restauracao que valeu nao volta como registro do banco de agora quando a seguinte e' recusada.
+#[test]
+fn sobra_do_registro_auxiliar_nao_volta_na_restauracao_seguinte() {
+    let (origem, chave, frase, _) = com_dados();
+    let bytes = backup(&origem, &chave);
+    let destino = Lugar::novo();
+    std::fs::write(
+        destino.pasta.path().join("fin.db-wal.restaurando"),
+        b"de outro banco",
+    )
+    .expect("gravar");
+    let aberto = abrir(&bytes, Abertura::Frase(frase.texto())).expect("abrir");
+    let quem = Quem::Novo {
+        segredo: "1234",
+        tipo: Tipo::Pin,
+    };
+    assert!(restaurar(aberto, &destino.guarda(), quem).is_err());
+    assert!(
+        destino.arquivos().is_empty(),
+        "sobrou {:?}",
+        destino.arquivos()
+    );
+}

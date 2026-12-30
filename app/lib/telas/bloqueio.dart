@@ -92,7 +92,13 @@ class _EstadoDoBloqueio extends State<TelaBloqueio> with UmaDeCadaVez {
     aoFalhar: (erro) => setState(() {
       // quem cancelou sabe que cancelou: so' as outras falhas viram aviso
       final codigo = erro is Falha ? erro.codigo : null;
-      _erro = codigo == 'cofre.cancelado' ? null : textoDaFalha(erro);
+      _erro = switch (codigo) {
+        'cofre.cancelado' => null,
+        // comecar vazio pede o segredo
+        'banco.sumiu' =>
+          '${textoDaFalha(erro)} Entre com o PIN ou a senha para continuar.',
+        _ => textoDaFalha(erro),
+      };
       if (codigo == 'cofre.invalidado' || codigo == 'banco.chave_errada') {
         _comBiometria = false;
       }
@@ -124,32 +130,12 @@ class _EstadoDoBloqueio extends State<TelaBloqueio> with UmaDeCadaVez {
 
   /// O segredo esta' certo e o arquivo dos dados nao esta' no lugar: quem usa decide se comeca de novo. Nada e'
   /// criado sem essa escolha.
-  Future<void> _oferecerVazio(String segredo) async {
-    final comecar = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        scrollable: true,
-        title: const Text('Os seus dados não estão aqui'),
-        content: const Text(
-          'O arquivo com os seus dados foi apagado ou mudou de lugar. Se você sabe onde ele está, devolva-o e abra de '
-          'novo.\n\nSe você tem um backup, comece com o aplicativo vazio e restaure em Ajustes > Backup. O backup '
-          'automático fica desligado até você escolher a pasta de novo, para não apagar os backups que já existem.',
-        ),
-        actions: [
-          TextButton(
-            key: const Key('comecar_vazio'),
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Começar vazio'),
-          ),
-          FilledButton(
-            key: const Key('agora_nao'),
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Agora não'),
-          ),
-        ],
-      ),
-    );
-    if (comecar != true || !mounted) return;
+  Future<void> _oferecerVazio(
+    String segredo, {
+    bool segredoNovo = false,
+  }) async {
+    final comecar = await _querComecarVazio(context, segredoNovo: segredoNovo);
+    if (!comecar || !mounted) return;
     await umaVez(
       () => _sessao.comecarVazio(segredo),
       aoFalhar: (erro) => setState(() => _erro = textoDaFalha(erro)),
@@ -176,6 +162,10 @@ class _EstadoDoBloqueio extends State<TelaBloqueio> with UmaDeCadaVez {
       return _Recuperar(
         sessao: _sessao,
         aoVoltar: () => setState(() => _recuperando = false),
+        aoSumir: (segredo) {
+          setState(() => _recuperando = false);
+          unawaited(_oferecerVazio(segredo, segredoNovo: true));
+        },
       );
     }
     final tema = Theme.of(context);
@@ -295,12 +285,54 @@ class _EstadoDoBloqueio extends State<TelaBloqueio> with UmaDeCadaVez {
   }
 }
 
+/// O arquivo dos dados nao esta' no lugar: pergunta se quem usa quer comecar vazio. [segredoNovo]: acabou de criar
+/// outro PIN ou senha pela frase.
+Future<bool> _querComecarVazio(
+  BuildContext context, {
+  bool segredoNovo = false,
+}) async {
+  final comecar = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      scrollable: true,
+      title: const Text('Os seus dados não estão aqui'),
+      content: Text(
+        '${segredoNovo ? 'O PIN ou a senha que você acabou de criar já vale.\n\n' : ''}'
+        'O arquivo com os seus dados foi apagado ou mudou de lugar. Se você sabe onde ele está, devolva-o e abra de '
+        'novo.\n\nSe você tem um backup, comece com o aplicativo vazio e restaure em Ajustes > Backup. O backup '
+        'automático fica desligado até você escolher a pasta de novo, para não apagar os backups que já existem.',
+      ),
+      actions: [
+        TextButton(
+          key: const Key('comecar_vazio'),
+          onPressed: () => Navigator.pop(context, true),
+          child: const Text('Começar vazio'),
+        ),
+        FilledButton(
+          key: const Key('agora_nao'),
+          onPressed: () => Navigator.pop(context, false),
+          child: const Text('Agora não'),
+        ),
+      ],
+    ),
+  );
+  // CALADO-OK: dialogo fechado sem escolha (toque fora, voltar) = nada e' criado, e a tela segue trancada
+  return comecar ?? false;
+}
+
 /// Abrir pela frase de recuperacao: digitar as palavras e, em seguida, escolher um segredo novo.
 class _Recuperar extends StatefulWidget {
-  const _Recuperar({required this.sessao, required this.aoVoltar});
+  const _Recuperar({
+    required this.sessao,
+    required this.aoVoltar,
+    required this.aoSumir,
+  });
 
   final Sessao sessao;
   final VoidCallback aoVoltar;
+
+  /// A frase abriu, o segredo novo vale e o arquivo dos dados nao esta' no lugar.
+  final ValueChanged<String> aoSumir;
 
   @override
   State<_Recuperar> createState() => _EstadoDeRecuperar();
@@ -323,6 +355,7 @@ class _EstadoDeRecuperar extends State<_Recuperar> {
       // uma vez: EscolherSegredo._entregar
       await widget.sessao.recuperar(_frase.text, segredo, tipo);
     } on Falha catch (falha) {
+      if (falha.codigo == 'banco.sumiu') return widget.aoSumir(segredo);
       if (falha.codigo != 'guarda.frase_errada') rethrow;
       if (!mounted) return;
       // a frase nao abriu: volta para ela, com o que foi digitado, para corrigir

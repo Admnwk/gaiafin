@@ -289,6 +289,8 @@ class NucleoDeMentira with _Importacao, _Captura implements Nucleo {
     this.tipo = tipo;
     erros = 0;
     esperaS = 0;
+    // como na ponte: o segredo novo ja' foi gravado quando a falta do banco aparece
+    if (sumiu) throw const Falha(codigo: 'banco.sumiu', esperaS: 0);
     aberto = true;
     exemplo = false;
   }

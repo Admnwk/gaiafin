@@ -149,7 +149,7 @@ void main() {
     },
   );
 
-  test('relogio que esteve adiantado: o backup novo fica e os de data futura saem primeiro', () async {
+  test('relogio que esteve adiantado: o backup novo fica, e o de data futura nao toma o lugar dele', () async {
     final banca = await _aberta();
     await _comPasta(banca);
     final hoje = banca.agora;
@@ -158,13 +158,70 @@ void main() {
       await banca.sessao.fazerBackup();
     }
     // o relogio volta para o dia certo
-    for (var i = 1; i <= backupsGuardados; i++) {
+    for (var i = 1; i <= backupsGuardados + 2; i++) {
       banca.agora = hoje.add(Duration(days: i));
       await banca.sessao.fazerBackup();
       expect(_nomes(banca), contains(nomeDoBackup(banca.agora)));
-      expect(_nomes(banca), hasLength(backupsGuardados));
     }
-    expect(_nomes(banca).where((n) => n.startsWith('gaiafin-2028')), isEmpty);
+    expect(
+      _nomes(banca).where((n) => !n.startsWith('gaiafin-2028')),
+      hasLength(backupsGuardados),
+    );
+  });
+
+  test(
+    'relogio atrasado agora: os backups recentes parecem futuros e ficam',
+    () async {
+      final banca = await _aberta();
+      await _comPasta(banca);
+      final hoje = banca.agora;
+      final recentes = <String>[];
+      // o primeiro de hoje ja' existe (a escolha da pasta grava um): comeca amanha
+      for (var i = 1; i < backupsGuardados; i++) {
+        banca.agora = hoje.add(Duration(days: i));
+        await banca.sessao.fazerBackup();
+        recentes.add(nomeDoBackup(banca.agora));
+      }
+      for (var i = 30; i > 20; i--) {
+        banca.agora = hoje.subtract(Duration(days: i));
+        await banca.sessao.fazerBackup();
+        expect(_nomes(banca), contains(nomeDoBackup(banca.agora)));
+      }
+      expect(_nomes(banca), containsAll(recentes));
+    },
+  );
+
+  group('comecar vazio e a pasta do automatico', () {
+    Future<Banca> trancada() async {
+      final banca = await _aberta();
+      await _comPasta(banca);
+      await banca.sessao.bloquear();
+      return banca;
+    }
+
+    test('o nucleo recusou: a pasta continua escolhida', () async {
+      final banca = await trancada();
+      expect(
+        await _codigo(() => banca.sessao.comecarVazio('90516284')),
+        'guarda.segredo_errado',
+      );
+      expect(banca.preferencias.pastaDoBackup, _pasta);
+    });
+
+    test('o arquivo voltou antes do toque: a pasta continua', () async {
+      final banca = await trancada();
+      await banca.sessao.comecarVazio(pin);
+      expect(banca.sessao.fase, Fase.aberta);
+      expect(banca.sessao.contas, isNotEmpty);
+      expect(banca.preferencias.pastaDoBackup, _pasta);
+    });
+
+    test('comecou vazio: a pasta e\' esquecida', () async {
+      final banca = await trancada();
+      banca.nucleo.sumiu = true;
+      await banca.sessao.comecarVazio(pin);
+      expect(banca.preferencias.pastaDoBackup, isNull);
+    });
   });
 
   test('dois backups no mesmo minuto nao se apagam', () async {

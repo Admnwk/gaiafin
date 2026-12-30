@@ -405,7 +405,10 @@ fn preparar(
 fn desfazer(banco: &Path, banco_novo: &Path, guarda_nova: &Path) -> Result<(), Erro> {
     let de_lado = com_sufixo(banco, DE_LADO);
     let auxiliar = com_sufixo(banco, "-wal");
-    if banco_novo.exists() && de_lado.exists() && !auxiliar.exists() {
+    if !banco_novo.exists() {
+        // a troca de antes valeu: e' a sobra do banco que saiu, e nao pode voltar como registro do que ficou
+        apagar_arquivo(&de_lado)?;
+    } else if de_lado.exists() && !auxiliar.exists() {
         trocar_nome(&de_lado, &auxiliar)?;
     }
     apagar_arquivo(guarda_nova)?;

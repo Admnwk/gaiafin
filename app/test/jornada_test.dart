@@ -394,6 +394,34 @@ void main() {
     expect(banca.nucleo.segredo, '24681357');
   });
 
+  testWidgets(
+    'pela frase, com o arquivo dos dados sumido: diz que o PIN novo vale e oferece comecar',
+    (tester) async {
+      final banca = await montar(tester, comBanco: true);
+      await banca.preferencias.marcarFrase(conferida: false);
+      banca.nucleo.sumiu = true;
+      Future<void> pelaFrase() async {
+        await tocar(tester, find.text('Esqueci o PIN'));
+        await escrever(tester, const Key('frase'), fraseDeMentira);
+        await tocar(tester, find.text('Continuar'));
+        await digitar(tester, '24681357');
+        await digitar(tester, '24681357');
+      }
+
+      await pelaFrase();
+      expect(find.text('Os seus dados não estão aqui'), findsOneWidget);
+      expect(find.textContaining('já vale'), findsOneWidget);
+      expect(banca.preferencias.fraseConferida, isTrue);
+      await tocar(tester, find.byKey(const Key('agora_nao')));
+      expect(find.text('Digite o seu PIN'), findsOneWidget);
+      expect(banca.nucleo.sumiu, isTrue);
+
+      await pelaFrase();
+      await tocar(tester, find.byKey(const Key('comecar_vazio')));
+      expect(banca.sessao.fase, Fase.aberta);
+    },
+  );
+
   testWidgets('frase incompleta nao segue, e a palavra se completa', (
     tester,
   ) async {

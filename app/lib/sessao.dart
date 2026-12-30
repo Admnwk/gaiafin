@@ -311,9 +311,25 @@ class Sessao extends ChangeNotifier {
 
   /// O arquivo dos dados sumiu (`banco.sumiu`) e quem usa escolheu comecar com o banco vazio. A pasta do backup
   /// automatico e' esquecida ANTES (recusado, nada e' criado): os backups do banco vazio iriam tirando dela os bons.
+  /// Se nenhum banco vazio nasceu (o nucleo recusou, ou o arquivo voltou), a pasta volta.
   Future<void> comecarVazio(String segredo) async {
+    final pasta = preferencias.pastaDoBackup;
     await preferencias.usarPastaDoBackup(null);
-    await nucleo.comecarVazio(segredo);
+    var manterPasta = true;
+    try {
+      await nucleo.comecarVazio(segredo);
+      manterPasta = false;
+      manterPasta = (await nucleo.espacos()).isNotEmpty;
+    } finally {
+      if (manterPasta && pasta != null) {
+        try {
+          await preferencias.usarPastaDoBackup(pasta);
+        } on Object catch (erro, pilha) {
+          // CALADO-OK: os Ajustes mostram o backup automatico desligado, e o Inicio avisa que falta backup
+          _relatar(erro, pilha, 'ao devolver a pasta do backup');
+        }
+      }
+    }
     await _abrirListas(demonstracao: false);
   }
 
@@ -334,7 +350,17 @@ class Sessao extends ChangeNotifier {
     String segredo,
     TipoDeSegredo tipo,
   ) async {
-    await nucleo.recuperarComFrase(frase, segredo, tipo);
+    try {
+      await nucleo.recuperarComFrase(frase, segredo, tipo);
+    } on Falha catch (falha) {
+      if (falha.codigo == 'banco.sumiu') {
+        // a frase conferiu e o segredo novo ja' vale: so' falta o arquivo dos dados
+        await preferencias.marcarFrase(conferida: true);
+        await _lerGuarda();
+        notifyListeners();
+      }
+      rethrow;
+    }
     await preferencias.marcarFrase(conferida: true);
     await _abrirListas(demonstracao: false);
   }
@@ -818,25 +844,22 @@ class Sessao extends ChangeNotifier {
     await _apagarOsVelhos(pasta, feito);
   }
 
-  /// Mantem os [backupsGuardados] mais novos da pasta, e sempre o [feito] agora. O de data futura (o relogio do
-  /// aparelho ja' esteve adiantado) sai primeiro: pela data, ele tomaria o lugar dos novos para sempre. So' apaga o que tem nome de backup do aplicativo E
-  /// comeca como um backup: arquivo de outro programa com nome parecido fica.
+  /// Mantem os [backupsGuardados] mais novos da pasta, contando o [feito] agora, que nunca sai. O de data futura nao
+  /// conta nem sai: ou o relogio ja' esteve adiantado, ou esta' atrasado agora e ele e' o mais recente, e daqui nao
+  /// da' para saber qual. So' apaga o que tem nome de backup do aplicativo E comeca como um backup: arquivo de outro
+  /// programa com nome parecido fica.
   Future<void> _apagarOsVelhos(String pasta, String feito) async {
     try {
       final amanha = agora().millisecondsSinceEpoch + _umDiaMs;
-      int ordem(BackupNaPasta b) => b.nome == feito
-          ? 0
-          : b.modificadoMs <= amanha
-          ? 1
-          : 2;
-      final achados = await destino.listar(pasta)
-        ..sort((a, b) {
-          final porOrdem = ordem(a).compareTo(ordem(b));
-          if (porOrdem != 0) return porOrdem;
-          final porData = b.modificadoMs.compareTo(a.modificadoMs);
-          return porData != 0 ? porData : b.nome.compareTo(a.nome);
-        });
-      for (final velho in achados.skip(backupsGuardados)) {
+      final achados = [
+        for (final backup in await destino.listar(pasta))
+          if (backup.nome != feito && backup.modificadoMs <= amanha) backup,
+      ];
+      achados.sort((a, b) {
+        final porData = b.modificadoMs.compareTo(a.modificadoMs);
+        return porData != 0 ? porData : b.nome.compareTo(a.nome);
+      });
+      for (final velho in achados.skip(backupsGuardados - 1)) {
         final bytes = await destino.ler(pasta, velho.nome);
         if (!comecaComoBackup(bytes)) continue;
         await destino.apagar(pasta, velho.nome);
