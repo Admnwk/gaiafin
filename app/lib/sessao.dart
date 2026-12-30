@@ -415,6 +415,18 @@ class Sessao extends ChangeNotifier {
   /// A restauracao que falhou com o aplicativo indo ao bloqueio: ele diz o que houve. Sai na proxima abertura.
   Object? get falhaQueFechou => _falhaQueFechou;
 
+  /// A restauracao falhou: se a tela que pediu ja' saiu (bloqueou com o seletor do backup de antes aberto) ou o banco
+  /// nao reabriu, quem conta e' o bloqueio.
+  Future<void> _dizerQueNaoRestaurou(Object erro) async {
+    if (_fase != Fase.aberta) {
+      _falhaQueFechou = erro;
+      notifyListeners();
+    } else if (!await _bancoResponde()) {
+      _falhaQueFechou = erro;
+      await bloquear();
+    }
+  }
+
   /// O nucleo tem banco aberto e ele responde (a restauracao que falhou pode nao ter reaberto o de antes).
   Future<bool> _bancoResponde() async {
     try {
@@ -999,10 +1011,15 @@ class Sessao extends ChangeNotifier {
     String segredo,
   ) async {
     _exigirDadosDeQuemUsa();
-    if (preferencias.pastaDoBackup != null) {
-      await fazerBackup();
-    } else if (!await exportarBackup()) {
-      throw const Falha(codigo: 'backup.sem_copia_do_atual', esperaS: 0);
+    try {
+      if (preferencias.pastaDoBackup != null) {
+        await fazerBackup();
+      } else if (!await exportarBackup()) {
+        throw const Falha(codigo: 'backup.sem_copia_do_atual', esperaS: 0);
+      }
+    } on Object catch (erro) {
+      await _dizerQueNaoRestaurou(erro);
+      rethrow;
     }
     // pela senha do backup, a frase dele fica por conferir: gravado ANTES de trocar o banco (recusado, nada muda)
     final pelaFrase = abertura == AberturaDoBackup.frase;
@@ -1028,14 +1045,7 @@ class Sessao extends ChangeNotifier {
       if (!pelaFrase && conferidaAntes && _recusadoAoConferir(erro)) {
         await preferencias.marcarFrase(conferida: true);
       }
-      if (_fase != Fase.aberta) {
-        // bloqueou no meio (o seletor do backup de antes ficou aberto): a tela que pediu ja' saiu
-        _falhaQueFechou = erro;
-        notifyListeners();
-      } else if (!await _bancoResponde()) {
-        _falhaQueFechou = erro;
-        await bloquear();
-      }
+      await _dizerQueNaoRestaurou(erro);
       rethrow;
     }
     // o banco ja' e' o do backup: o que vem depois nao pode impedir as listas dele de abrir, nem fazer a tela dizer

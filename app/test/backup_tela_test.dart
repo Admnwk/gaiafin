@@ -424,6 +424,33 @@ void main() {
     },
   );
 
+  testWidgets(
+    'o aplicativo bloqueou e o backup de antes nao gravou: o bloqueio diz',
+    (tester) async {
+      final banca = await _aberto(tester);
+      final seletor = banca.destino.seguraExportar = Completer<void>();
+      final restaurando = expectLater(
+        banca.sessao.restaurarPorCima(
+          banca.nucleo.backupDeOutroAparelho(),
+          AberturaDoBackup.frase,
+          fraseDeMentira,
+          pin,
+        ),
+        throwsA(isA<Falha>()),
+      );
+      await tester.pumpAndSettle();
+      await banca.sessao.bloquear();
+      await tester.pumpAndSettle();
+      seletor.completeError(const Falha(codigo: 'arquivo.falha', esperaS: 0));
+      await restaurando;
+      await tester.pumpAndSettle();
+      expect(
+        textoDe(tester, 'aviso_do_bloqueio'),
+        startsWith('A restauração não terminou.'),
+      );
+    },
+  );
+
   testWidgets('nos dados de exemplo nao ha backup nos ajustes', (tester) async {
     final banca = await _aberto(tester);
     await banca.sessao.bloquear();
