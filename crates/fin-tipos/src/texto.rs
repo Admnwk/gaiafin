@@ -19,7 +19,7 @@ pub const IDENTIDADE_MAXIMA: usize = 300;
 /// Quantos caracteres, no maximo, tem um simbolo (a cor ou o icone de uma conta ou de uma categoria).
 pub const SIMBOLO_MAXIMO: usize = 24;
 
-/// O nome pronto para gravar: sem espacos nas pontas.
+/// O nome pronto para gravar: sem espacos nas pontas nem caractere invisivel.
 ///
 /// # Errors
 /// [`Invalido::Texto`] se ficar vazio, passar de [`NOME_MAXIMO`] caracteres ou tiver caractere de controle.
@@ -31,7 +31,7 @@ pub fn nome(texto: &str) -> Result<String, Invalido> {
     Ok(limpo)
 }
 
-/// A descricao pronta para gravar: sem espacos nas pontas. Pode ser vazia.
+/// A descricao pronta para gravar: sem espacos nas pontas nem caractere invisivel. Pode ser vazia.
 ///
 /// # Errors
 /// [`Invalido::Texto`] se passar de [`DESCRICAO_MAXIMA`] caracteres ou tiver caractere de controle (quebra de
@@ -54,8 +54,25 @@ pub fn identidade(texto: &str) -> Result<String, Invalido> {
     Ok(texto.to_string())
 }
 
+/// O caractere sem desenho que o texto colado traz sem ninguem ver: espaco de largura zero, marca e troca de
+/// direcao, hifen opcional, marca do comeco do arquivo. Os que juntam as partes de um emoji ficam de fora.
+const fn invisivel(letra: char) -> bool {
+    matches!(
+        letra,
+        '\u{AD}'
+            | '\u{200B}'
+            | '\u{200E}'
+            | '\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'..='\u{2064}'
+            | '\u{2066}'..='\u{2069}'
+            | '\u{FEFF}'
+    )
+}
+
 fn limpar(texto: &str, maximo: usize) -> Result<String, Invalido> {
-    let limpo = texto.trim();
+    let visivel: String = texto.chars().filter(|l| !invisivel(*l)).collect();
+    let limpo = visivel.trim();
     if limpo.chars().count() > maximo || limpo.chars().any(char::is_control) {
         return Err(Invalido::Texto);
     }
@@ -78,13 +95,13 @@ pub fn simbolo(texto: &str) -> Result<String, Invalido> {
 
 /// O texto dobrado: em minusculas e sem os acentos do portugues (e os vizinhos do alfabeto latino). Dois textos
 /// que dobram no mesmo sao o mesmo para quem busca: `Açúcar` e `acucar`. O acento escrito separado da letra (a
-/// forma decomposta, que alguns teclados e textos colados usam) tambem sai.
+/// forma decomposta, que alguns teclados e textos colados usam) tambem sai, e o caractere invisivel tambem.
 #[must_use]
 pub fn dobrar(texto: &str) -> String {
     texto
         .chars()
         .flat_map(char::to_lowercase)
-        .filter(|letra| !marca_de_acento(*letra))
+        .filter(|letra| !marca_de_acento(*letra) && !invisivel(*letra))
         .map(sem_acento)
         .collect()
 }

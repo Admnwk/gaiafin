@@ -558,15 +558,28 @@ impl Guarda {
 
     /// Grava num arquivo ao lado e troca pelo definitivo de uma vez. Chamada so' com a trava presa: o arquivo ao
     /// lado tem nome fixo.
+    /// Grava a guarda no lugar dela. Falha depois de a troca de nome ter valido (so' a pasta nao sincronizou) nao e'
+    /// falha: o segredo e a frase gravados ja' sao os que abrem, e quem usa precisa saber disso (a frase nova que
+    /// se perdesse aqui nao voltaria).
     fn gravar(&self, arquivo: &Arquivo) -> Result<(), Erro> {
-        gravar_em(arquivo, &self.arquivo, &self.ao_lado(".novo"))
+        let texto = em_texto(arquivo)?;
+        gravar_inteiro(&texto, &self.arquivo, &self.ao_lado(".novo")).or_else(|erro| {
+            match std::fs::read(&self.arquivo) {
+                Ok(gravado) if gravado == texto => Ok(()),
+                _ => Err(erro),
+            }
+        })
     }
 }
 
 /// Grava o arquivo da guarda em `novo` e troca pelo `destino` de uma vez.
 fn gravar_em(arquivo: &Arquivo, destino: &Path, novo: &Path) -> Result<(), Erro> {
-    let texto = serde_json::to_vec_pretty(arquivo).map_err(|_| Erro::GuardaIlegivel)?;
-    gravar_inteiro(&texto, destino, novo)
+    gravar_inteiro(&em_texto(arquivo)?, destino, novo)
+}
+
+/// O arquivo da guarda como ele e' gravado.
+fn em_texto(arquivo: &Arquivo) -> Result<Vec<u8>, Erro> {
+    serde_json::to_vec_pretty(arquivo).map_err(|_| Erro::GuardaIlegivel)
 }
 
 /// Grava os bytes em `novo`, sincroniza e troca pelo `destino` de uma vez: uma queda no meio deixa o `destino`

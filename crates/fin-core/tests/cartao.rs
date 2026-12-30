@@ -619,6 +619,57 @@ fn divida_de_antes_e_credito_de_estorno_contam_na_ordem() {
 }
 
 #[test]
+fn a_fatura_muda_de_situacao_no_dia_do_fechamento_e_no_dia_seguinte_ao_vencimento() {
+    use SituacaoDaFatura::{Aberta, Fechada, Vencida};
+    let mut b = bancada();
+    let casa = espaco(&mut b.banco, "Casa");
+    let visa = cartao(&mut b.banco, casa.id, 28, 5, None);
+    lancamento(&mut b.banco, casa.id, visa.id, -10_000, "2026-12-10");
+    for (hoje, situacao) in [
+        ("2026-12-27", Aberta),
+        ("2026-12-28", Fechada),
+        ("2027-01-05", Fechada),
+        ("2027-01-06", Vencida),
+    ] {
+        let faturas = resumo(&b.banco, visa.id, hoje);
+        assert_eq!(
+            faturas[0],
+            ("2027-01".into(), 10_000, 0, 10_000, situacao),
+            "{hoje}"
+        );
+    }
+}
+
+#[test]
+fn os_lancamentos_da_fatura_sao_so_os_dela_do_mais_novo_para_o_mais_velho() {
+    let mut b = bancada();
+    let casa = espaco(&mut b.banco, "Casa");
+    let visa = cartao(&mut b.banco, casa.id, 28, 5, None);
+    let outro = cartao(&mut b.banco, casa.id, 28, 5, None);
+    let corrente = conta(&mut b.banco, casa.id, "Corrente");
+    let velho = lancamento(&mut b.banco, casa.id, visa.id, -100, "2026-12-10");
+    let novo = lancamento(&mut b.banco, casa.id, visa.id, -200, "2026-12-27");
+    let depois = lancamento(&mut b.banco, casa.id, visa.id, -300, "2026-12-28");
+    lancamento(&mut b.banco, casa.id, outro.id, -400, "2026-12-10");
+    lancamento(&mut b.banco, casa.id, corrente.id, -500, "2026-12-10");
+    let da = |mes: &str| -> Vec<Id> {
+        b.banco
+            .lancamentos_da_fatura(visa.id, m(mes))
+            .expect("fatura")
+            .iter()
+            .map(|l| l.id)
+            .collect()
+    };
+    assert_eq!(da("2027-01"), [novo.id, velho.id]);
+    assert_eq!(da("2027-02"), [depois.id]);
+    assert!(da("2026-12").is_empty());
+    assert_eq!(
+        b.banco.lancamentos_da_fatura(corrente.id, m("2027-01")),
+        Err(Erro::Fatura)
+    );
+}
+
+#[test]
 fn faturas_sem_lancamento_trazem_so_a_aberta_do_dia() {
     let mut b = bancada();
     let casa = espaco(&mut b.banco, "Casa");

@@ -1135,25 +1135,8 @@ pub fn cartao(conta: String, hoje: String) -> Result<Cartao, Falha> {
 /// `cartao.fatura` se a conta nao for cartao com os dias; ou a [`Falha`] com o codigo do erro do nucleo.
 pub fn lancamentos_da_fatura(conta: String, mes: String) -> Result<Vec<Movimento>, Falha> {
     com_banco(|banco| {
-        let conta: tipos::Conta = banco.obter(id_de(&conta)?)?;
-        let ciclo = conta.ciclo().ok_or(Erro::Fatura)?;
-        let mes = tipos::Mes::de_iso(&mes)?;
-        let mut da_fatura = Vec::new();
-        let todos = banco.lancamentos(
-            conta.espaco,
-            Data::nova(Data::ANO_MINIMO, 1, 1)?,
-            Data::nova(Data::ANO_MAXIMO, 12, 31)?,
-        )?;
-        for l in todos.into_iter().filter(|l| l.conta == conta.id) {
-            let fatura = match l.fatura {
-                Some(fatura) => fatura,
-                None => ciclo.fatura_da_compra(l.data)?,
-            };
-            if fatura == mes {
-                da_fatura.push(Movimento::from(l));
-            }
-        }
-        Ok(da_fatura)
+        let da_fatura = banco.lancamentos_da_fatura(id_de(&conta)?, tipos::Mes::de_iso(&mes)?)?;
+        Ok(da_fatura.into_iter().map(Movimento::from).collect())
     })
 }
 

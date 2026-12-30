@@ -212,20 +212,21 @@ impl Banco {
         let entrou = self.soma_de_transferencias("destino_id", conta.id)?;
         let saiu = self.soma_de_transferencias("origem_id", conta.id)?;
         // o que cobre faturas: os pagamentos e o saldo inicial (negativo e' divida de antes do primeiro lancamento)
-        let mut credito = Dinheiro::soma([entrou, conta.saldo_inicial])?
-            .subtrair(saiu)?
-            .centavos();
+        let mut credito = Dinheiro::soma([entrou, conta.saldo_inicial])?.subtrair(saiu)?;
         let mut faturas = Vec::with_capacity(por_fatura.len());
         for (mes, valor) in por_fatura {
-            let devido = valor.centavos().max(0);
-            let pago = credito.clamp(0, devido);
-            credito = credito - pago - valor.centavos().min(0);
-            let restante = devido - pago;
+            let devido = valor.max(Dinheiro::ZERO);
+            let pago = credito.clamp(Dinheiro::ZERO, devido);
+            // a fatura negativa (estorno maior que a compra) vira credito para as seguintes
+            credito = credito
+                .subtrair(pago)?
+                .subtrair(valor.min(Dinheiro::ZERO))?;
+            let restante = devido.subtrair(pago)?;
             let fechamento = ciclo.fechamento(mes)?;
             let vencimento = ciclo.vencimento(mes);
             let situacao = if hoje < fechamento {
                 SituacaoDaFatura::Aberta
-            } else if restante == 0 {
+            } else if restante == Dinheiro::ZERO {
                 SituacaoDaFatura::Paga
             } else if hoje <= vencimento {
                 SituacaoDaFatura::Fechada
@@ -237,8 +238,8 @@ impl Banco {
                 fechamento,
                 vencimento,
                 valor,
-                pago: Dinheiro::de_centavos(pago),
-                restante: Dinheiro::de_centavos(restante),
+                pago,
+                restante,
                 situacao,
             });
         }
@@ -252,6 +253,28 @@ impl Banco {
             disponivel,
             faturas,
         })
+    }
+
+    /// Os lancamentos vivos de uma fatura do cartao, do dia mais recente para o mais antigo; no mesmo dia, do
+    /// ultimo criado para o primeiro. O sem fatura gravada entra na da data dele, como em [`Banco::cartao`].
+    ///
+    /// # Errors
+    /// [`Erro::NaoEncontrado`] se a conta nao existir; [`Erro::Fatura`] se ela nao for cartao com os dois dias.
+    pub fn lancamentos_da_fatura(&self, conta: Id, mes: Mes) -> Result<Vec<Lancamento>, Erro> {
+        let conta: Conta = self.obter(conta)?;
+        let ciclo = conta.ciclo().ok_or(Erro::Fatura)?;
+        let candidatos: Vec<Lancamento> = listar(
+            &self.con,
+            "conta_id = ?1 AND (fatura = ?2 OR fatura IS NULL) ORDER BY data DESC, id DESC",
+            (conta.id.to_string(), mes.to_string()),
+        )?;
+        let mut da_fatura = Vec::with_capacity(candidatos.len());
+        for l in candidatos {
+            if l.fatura.is_some() || ciclo.fatura_da_compra(l.data)? == mes {
+                da_fatura.push(l);
+            }
+        }
+        Ok(da_fatura)
     }
 
     /// A soma das transferencias vivas em que a conta e' a origem ou o destino.
