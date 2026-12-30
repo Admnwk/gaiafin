@@ -288,7 +288,11 @@ void main() {
           ..excecaoAoGravar = const FileSystemException('disco');
         final preferencias = Preferencias(armazem);
         final pasta = preferencias.usarPastaDoBackup('P');
-        final feito = preferencias.backupFeito(ms: 1, marca: 2);
+        final feito = preferencias.backupFeito(
+          ms: 1,
+          marca: 2,
+          nome: 'a.gfbak',
+        );
         await expectLater(pasta, throwsA(isA<FileSystemException>()));
         await feito;
         // a escolha que falhou nao vale: nem na memoria, nem no disco
@@ -323,7 +327,11 @@ void main() {
         await preferencias.backupFalhou(codigo: 'arquivo.falha', ms: 1);
         armazem.excecaoAoGravar = const FileSystemException('disco');
         final pasta = preferencias.usarPastaDoBackup('P');
-        final feito = preferencias.backupFeito(ms: 2, marca: 3);
+        final feito = preferencias.backupFeito(
+          ms: 2,
+          marca: 3,
+          nome: 'b.gfbak',
+        );
         await expectLater(pasta, throwsA(isA<FileSystemException>()));
         await feito;
         expect(preferencias.falhaDoBackup, isNull);

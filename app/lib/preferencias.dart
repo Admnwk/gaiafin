@@ -78,6 +78,7 @@ class Preferencias extends ChangeNotifier {
   String? _pastaDoBackup;
   int? _ultimoBackupMs;
   int? _marcaDoUltimoBackup;
+  String? _nomeDoUltimoBackup;
   String? _falhaDoBackup;
   int? _falhaDoBackupMs;
   int? _semBackupDesdeMs;
@@ -108,6 +109,9 @@ class Preferencias extends ChangeNotifier {
 
   /// A marca do banco no ultimo backup: o automatico so' grava de novo se ela mudou.
   int? get marcaDoUltimoBackup => _marcaDoUltimoBackup;
+
+  /// O arquivo do backup dessa marca, na pasta do automatico. So' vale com ela: quem esquece a marca nao o apaga.
+  String? get nomeDoUltimoBackup => _nomeDoUltimoBackup;
 
   /// O codigo da falha do ultimo backup tentado (`null` se o ultimo deu certo) e quando foi.
   String? get falhaDoBackup => _falhaDoBackup;
@@ -140,6 +144,8 @@ class Preferencias extends ChangeNotifier {
     _pastaDoBackup = pasta is String && pasta.isNotEmpty ? pasta : null;
     _ultimoBackupMs = _inteiro(v['ultimo_backup_ms']);
     _marcaDoUltimoBackup = _inteiro(v['marca_do_ultimo_backup']);
+    final nome = v['nome_do_ultimo_backup'];
+    _nomeDoUltimoBackup = nome is String && nome.isNotEmpty ? nome : null;
     final falha = v['falha_do_backup'];
     _falhaDoBackup = falha is String && falha.isNotEmpty ? falha : null;
     _falhaDoBackupMs = _inteiro(v['falha_do_backup_ms']);
@@ -201,6 +207,7 @@ class Preferencias extends ChangeNotifier {
       'pasta_do_backup': _pastaDoBackup,
       'ultimo_backup_ms': _ultimoBackupMs,
       'marca_do_ultimo_backup': _marcaDoUltimoBackup,
+      'nome_do_ultimo_backup': _nomeDoUltimoBackup,
       'falha_do_backup': _falhaDoBackup,
       'falha_do_backup_ms': _falhaDoBackupMs,
       'sem_backup_desde_ms': _semBackupDesdeMs,
@@ -364,10 +371,15 @@ class Preferencias extends ChangeNotifier {
     _backupAvulsoMs = backup.avulsoMs;
   }
 
-  /// Um backup foi gravado e conferido.
-  Future<void> backupFeito({required int ms, required int marca}) => _mudar(() {
+  /// Um backup foi gravado e conferido, com este nome na pasta.
+  Future<void> backupFeito({
+    required int ms,
+    required int marca,
+    required String nome,
+  }) => _mudar(() {
     _ultimoBackupMs = ms;
     _marcaDoUltimoBackup = marca;
+    _nomeDoUltimoBackup = nome;
     _falhaDoBackup = null;
     _falhaDoBackupMs = null;
   });

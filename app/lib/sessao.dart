@@ -918,6 +918,7 @@ class Sessao extends ChangeNotifier {
         await preferencias.backupFeito(
           ms: agora().millisecondsSinceEpoch,
           marca: marca,
+          nome: nome,
         );
       } on Object catch (erro, pilha) {
         // CALADO-OK: o backup esta' na pasta; a memoria ja' conta com ele nesta sessao e, se o disco nao guardar,
@@ -991,8 +992,8 @@ class Sessao extends ChangeNotifier {
           final agoraMs = agora().millisecondsSinceEpoch;
           final ultimo = preferencias.ultimoBackupMs;
           if (ultimo != null && ultimo <= agoraMs) return;
-          // a data foi esquecida, ou e' do relogio adiantado: se o da pasta confere, ele e' igual ao banco de agora
-          if (await _oMaisNovoDaPastaConfere()) {
+          // a data foi esquecida, ou e' do relogio adiantado: o arquivo desta marca, se confere, e' igual ao banco
+          if (await _oUltimoDaPastaConfere()) {
             await preferencias.backupDaPastaAindaVale(agoraMs);
             return;
           }
@@ -1005,20 +1006,18 @@ class Sessao extends ChangeNotifier {
     }
   }
 
-  /// O backup mais novo da pasta do automatico esta' la' e confere ate' o fim.
-  Future<bool> _oMaisNovoDaPastaConfere() async {
-    final pasta = preferencias.pastaDoBackup;
-    if (pasta == null) return false;
+  /// O arquivo do ultimo backup, o da marca guardada, ainda esta' na pasta e confere ate' o fim.
+  Future<bool> _oUltimoDaPastaConfere() async {
+    final (pasta, nome) = (
+      preferencias.pastaDoBackup,
+      preferencias.nomeDoUltimoBackup,
+    );
+    if (pasta == null || nome == null) return false;
     try {
-      final achados = await destino.listar(pasta);
-      if (achados.isEmpty) return false;
-      final maisNovo = achados.reduce(
-        (a, b) => b.modificadoMs > a.modificadoMs ? b : a,
-      );
-      await nucleo.conferirBackup(await destino.ler(pasta, maisNovo.nome));
+      await nucleo.conferirBackup(await destino.ler(pasta, nome));
       return true;
     } on Object catch (erro, pilha) {
-      // CALADO-OK: sem um que confira, o automatico faz outro agora; se a pasta falhar, e' ele quem diz
+      // CALADO-OK: sem ele, o automatico faz outro agora; se a pasta falhar, e' esse outro que diz o motivo
       if (erro is! Falha) _relatar(erro, pilha, 'ao conferir o da pasta');
       return false;
     }

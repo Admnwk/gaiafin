@@ -795,6 +795,26 @@ void main() {
     );
 
     test(
+      'um backup antigo que sobrou na pasta nao passa pelo destes dados',
+      () async {
+        final banca = await _aberta();
+        await _lancar(banca);
+        await _comPasta(banca);
+        final antigo = _nomes(banca).single;
+        await _lancar(banca, valor: -2500);
+        final certo = banca.agora;
+        banca.agora = certo.add(const Duration(days: 365));
+        await banca.sessao.fazerBackup();
+        banca.agora = certo.add(const Duration(minutes: 1));
+        banca.destino.pastas[_pasta]!.removeWhere((nome, _) => nome != antigo);
+        final feitos = banca.nucleo.backupsFeitos;
+        await banca.sessao.backupAutomatico();
+        expect(banca.nucleo.backupsFeitos, feitos + 1);
+        expect(_nomes(banca), hasLength(2));
+      },
+    );
+
+    test(
       'salvo em outro lugar com o disco recusando a anotacao: foi salvo',
       () async {
         final banca = await _aberta();
