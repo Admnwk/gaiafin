@@ -20,7 +20,27 @@ import java.util.Locale
  * mostrar quem ja' avisou e quem usa escolher; o conteudo nunca sai daqui.
  */
 class Leitor : NotificationListenerService() {
-    override fun onNotificationPosted(aviso: StatusBarNotification) {
+    /**
+     * O sistema se ligou ao leitor: depois de reiniciar o aparelho, ou de derrubar o aplicativo por falta de memoria.
+     * O que avisou enquanto ele estava fora nao e' entregue de novo, entao os avisos que ainda estao na barra passam
+     * por aqui; o que a fila ja' guardou ela reconhece. O aviso dispensado antes disso nao tem como voltar.
+     */
+    override fun onListenerConnected() {
+        Fila.TRABALHO.execute {
+            val naBarra = try {
+                activeNotifications.orEmpty()
+            } catch (e: Exception) {
+                // CALADO-OK: o sistema se desligou de novo antes da resposta; a proxima ligacao le a barra outra vez
+                Log.w(ETIQUETA, "barra nao lida: ${e.javaClass.simpleName}")
+                return@execute
+            }
+            naBarra.sortedBy { it.postTime }.forEach(::receber)
+        }
+    }
+
+    override fun onNotificationPosted(aviso: StatusBarNotification) = receber(aviso)
+
+    private fun receber(aviso: StatusBarNotification) {
         val pacote = aviso.packageName ?: return
         if (pacote == packageName) return
         val notificacao = aviso.notification ?: return
@@ -29,7 +49,8 @@ class Leitor : NotificationListenerService() {
         if (notificacao.flags and Notification.FLAG_GROUP_SUMMARY != 0 || aviso.isOngoing) return
         val avisos = Avisos.de(this)
         val fila = Fila.de(this)
-        // aqui, na thread da tela, so' se tira do aviso o que a fila guarda; disco e cifra vao para a fila de trabalho
+        // o aviso novo chega na thread da tela: aqui so' se tira dele o que a fila guarda; disco e cifra vao para a fila
+        // de trabalho
         val guardar: (() -> Unit)? = try {
             if (!avisos.ligado(pacote)) {
                 null

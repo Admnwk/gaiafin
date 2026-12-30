@@ -25,6 +25,8 @@ O formato segue a ideia de um registro por versão, do mais novo para o mais ant
 - Conta fixa com o fim antes do começo, e cartão que fecha e vence no mesmo dia, são recusados na tela antes de salvar,
   com o motivo.
 - Biometria com o dado guardado estragado é desligada e pede o PIN ou a senha, em vez de falhar toda vez.
+- Aviso do banco que chega com o leitor fora do ar (aparelho que acabou de reiniciar, ou aplicativo derrubado por falta
+  de memória) não se perde mais: ao voltar, o leitor busca os que ainda estão na barra de notificações.
 
 ## 0.1.0-alpha.2
 

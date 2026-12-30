@@ -7,12 +7,15 @@ package io.github.admnwk.gaiafin
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
+import java.nio.ByteBuffer
 import java.security.KeyStore
+import java.security.MessageDigest
 import java.security.SecureRandom
 import java.security.UnrecoverableKeyException
 import java.util.concurrent.ExecutorService
@@ -49,6 +52,8 @@ class Fila private constructor(private val arquivo: File) {
     /**
      * O conteudo da fila. [recomecada]: o arquivo anterior nao abriu (chave do cofre perdida, arquivo estragado) e foi
      * posto de lado. [epoca] muda a cada recomeco: o recibo lido antes nao apaga o que chegou depois dele.
+     * [conhecidos]: a identidade dos ultimos avisos que passaram por aqui, entregues ou nao, para o que ainda esta' na
+     * barra do sistema nao entrar de novo a cada vez que o leitor se liga.
      */
     data class Estado(
         val epoca: Long,
@@ -56,12 +61,19 @@ class Fila private constructor(private val arquivo: File) {
         val perdidos: Int,
         val recomecada: Boolean,
         val avisos: List<Aviso>,
+        val conhecidos: List<String>,
     )
 
-    /** Guarda um aviso. Cheia, so' conta o perdido. */
+    /**
+     * Guarda um aviso; o que ja' passou por aqui (a mesma chave, o mesmo momento e o mesmo texto) fica de fora. Cheia, so'
+     * conta o perdido.
+     */
     fun guardar(pacote: String, chave: String, quandoMs: Long, data: String, titulo: String, texto: String) =
         synchronized(TRAVA) {
-            val atual = ler()
+            val lida = ler()
+            val identidade = identidade(pacote, chave, quandoMs, titulo, texto)
+            if (identidade in lida.conhecidos) return@synchronized
+            val atual = lida.copy(conhecidos = (lida.conhecidos + identidade).takeLast(TETO))
             val novo = if (atual.avisos.size >= TETO) {
                 atual.copy(perdidos = atual.perdidos.saturatingInc())
             } else {
@@ -164,12 +176,23 @@ class Fila private constructor(private val arquivo: File) {
         private val SORTE = SecureRandom()
 
         /** Uma fila vazia, de epoca nova. */
-        private fun nova(recomecada: Boolean) = Estado(SORTE.nextLong(), 1, 0, recomecada, emptyList())
+        private fun nova(recomecada: Boolean) = Estado(SORTE.nextLong(), 1, 0, recomecada, emptyList(), emptyList())
 
         /** Toda leitura e gravacao da fila, uma de cada vez e fora da thread da tela (o leitor e o canal rodam nela). */
         val TRABALHO: ExecutorService = Executors.newSingleThreadExecutor()
 
         private fun Int.saturatingInc(): Int = if (this == Int.MAX_VALUE) this else this + 1
+
+        /** SHA-256 de cada parte com o tamanho dela na frente: partes diferentes nunca dao a mesma soma. */
+        private fun identidade(pacote: String, chave: String, quandoMs: Long, titulo: String, texto: String): String {
+            val soma = MessageDigest.getInstance("SHA-256")
+            for (parte in listOf(pacote, chave, quandoMs.toString(), titulo, texto)) {
+                val bytes = parte.toByteArray(Charsets.UTF_8)
+                soma.update(ByteBuffer.allocate(Int.SIZE_BYTES).putInt(bytes.size).array())
+                soma.update(bytes)
+            }
+            return Base64.encodeToString(soma.digest(), Base64.NO_WRAP)
+        }
 
         /** A chave da fila: criada na primeira vez, sem pedir autenticacao. */
         private fun chave(): SecretKey {
@@ -193,6 +216,7 @@ class Fila private constructor(private val arquivo: File) {
             .put("proximo", estado.proximo)
             .put("perdidos", estado.perdidos)
             .put("recomecada", estado.recomecada)
+            .put("conhecidos", JSONArray(estado.conhecidos))
             .put(
                 "avisos",
                 JSONArray().apply {
@@ -225,7 +249,16 @@ class Fila private constructor(private val arquivo: File) {
                     a.getString("texto"),
                 )
             }
-            return Estado(json.getLong("epoca"), json.getLong("proximo"), json.getInt("perdidos"), json.getBoolean("recomecada"), avisos)
+            // a fila gravada por uma versao anterior nao tem os conhecidos
+            val conhecidos = json.optJSONArray("conhecidos") ?: JSONArray()
+            return Estado(
+                json.getLong("epoca"),
+                json.getLong("proximo"),
+                json.getInt("perdidos"),
+                json.getBoolean("recomecada"),
+                avisos,
+                (0 until conhecidos.length()).map { conhecidos.getString(it) },
+            )
         }
 
         @Volatile
