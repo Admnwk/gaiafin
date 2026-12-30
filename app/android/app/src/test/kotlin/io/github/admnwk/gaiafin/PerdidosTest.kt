@@ -49,11 +49,21 @@ class PerdidosTest {
     }
 
     @Test
-    fun aListaDeMarcasTemTetoEOTotalNao() {
-        val muitos = (1..Perdidos.MARCAS_MAXIMO + 5).fold(nenhum) { conta, n -> conta.contar("m$n") }
-        assertEquals(Perdidos.MARCAS_MAXIMO + 5, muitos.total)
-        assertEquals(Perdidos.MARCAS_MAXIMO, muitos.marcas.size)
-        assertEquals(0, muitos.mostrados(muitos.recibo()).total)
+    fun soAsMarcasJaDitasTemTeto() {
+        val muitos = (1..Perdidos.DITAS_MAXIMO + 5).fold(nenhum) { conta, n -> conta.contar("m$n") }
+        assertEquals(Perdidos.DITAS_MAXIMO + 5, muitos.marcas.size)
+        // o que se perde depois da leitura nao tira da conta o que o recibo leva
+        val dito = muitos.contar("novo").mostrados(muitos.recibo())
+        assertEquals(1, dito.total)
+        assertEquals(listOf("novo"), dito.recibo().marcas)
+        assertEquals(Perdidos.DITAS_MAXIMO + 1, dito.marcas.size)
+        // as que saem sao as mais antigas
+        assertEquals(dito, dito.contar("m6"))
+        assertEquals(2, dito.contar("m5").total)
+    }
+
+    @Test
+    fun oTotalNaoPassaDoLimiteDoNumero() {
         assertEquals(Int.MAX_VALUE, Perdidos(Int.MAX_VALUE, emptyList()).contar("A").total)
     }
 }
