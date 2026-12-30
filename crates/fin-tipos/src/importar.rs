@@ -13,7 +13,7 @@
 //! Nada aqui some calado: toda linha volta com um destino, na ordem do arquivo. Conferido pelos vetores de
 //! `tests/vetores/importar.json`, os mesmos que o aplicativo usa.
 
-use crate::texto::dobrar;
+use crate::texto::{dobrar, para_busca};
 use crate::{Data, Dinheiro, Id, RegraDeCategoria};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -279,12 +279,12 @@ pub fn categoria_sugerida<'a, I>(descricao: &str, regras: I) -> Option<Id>
 where
     I: IntoIterator<Item = &'a RegraDeCategoria>,
 {
-    let texto = dobrar(descricao);
+    let texto = para_busca(descricao);
     regras
         .into_iter()
         .filter(|r| !r.excluido)
         .filter_map(|r| {
-            let contem = dobrar(&r.contem);
+            let contem = para_busca(&r.contem);
             (!contem.is_empty() && texto.contains(&contem)).then(|| {
                 (
                     contem.chars().count(),

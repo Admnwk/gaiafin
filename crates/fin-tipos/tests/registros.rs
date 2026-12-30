@@ -6,7 +6,7 @@
 //! operacao fica gravada.
 
 use fin_tipos::texto::{
-    descricao, dobrar, nome, simbolo, DESCRICAO_MAXIMA, NOME_MAXIMO, SIMBOLO_MAXIMO,
+    descricao, dobrar, nome, para_busca, simbolo, DESCRICAO_MAXIMA, NOME_MAXIMO, SIMBOLO_MAXIMO,
 };
 use fin_tipos::{
     Campos, CamposCategoria, CamposConta, CamposEspaco, CamposLancamento, CamposMoldePlanilha,
@@ -977,7 +977,9 @@ fn o_caractere_invisivel_colado_nao_e_gravado_nem_atrapalha_a_busca() {
     let colado = "\u{FEFF}Pa\u{200B}da\u{AD}ria\u{202E} \u{2066}Sol\u{2069}\u{200F}";
     assert_eq!(nome(colado), Ok("Padaria Sol".into()));
     assert_eq!(descricao(colado), Ok("Padaria Sol".into()));
-    assert_eq!(dobrar(colado), "padaria sol");
+    assert_eq!(para_busca(colado), "padaria sol");
+    // o dobrado e' gravado (chave da linha, molde): a regra dele nao muda
+    assert_eq!(dobrar("Pag\u{200B}to"), "pag\u{200B}to");
     // so' invisivel e' vazio, e o espaco que estava protegido por ele tambem sai da ponta
     assert_eq!(nome("\u{200B}\u{2060}"), Err(Invalido::Texto));
     assert_eq!(descricao("\u{200B} Sol \u{200B}"), Ok("Sol".into()));

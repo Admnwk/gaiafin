@@ -21,7 +21,7 @@
 
 use crate::banco::Banco;
 use crate::Erro;
-use fin_tipos::texto::{dobrar, DESCRICAO_MAXIMA};
+use fin_tipos::texto::{para_busca, DESCRICAO_MAXIMA};
 use fin_tipos::{Categoria, Conta, Dinheiro, Id, Natureza};
 use rusqlite::OptionalExtension;
 
@@ -61,7 +61,7 @@ const LIGACOES: [&str; 20] = [
 
 /// O quanto a palavra (ja' dobrada) se parece com o nome; `None` se nao se parece.
 fn parecido(palavra: &str, nome: &str) -> Option<Parecido> {
-    let nome = dobrar(nome);
+    let nome = para_busca(nome);
     if palavra == nome {
         return Some(Parecido::Nome);
     }
@@ -128,7 +128,7 @@ impl Banco {
             .into_iter()
             .filter(|c| !c.arquivada)
             .collect();
-        let dobradas: Vec<String> = palavras.iter().map(|p| dobrar(p)).collect();
+        let dobradas: Vec<String> = palavras.iter().map(|p| para_busca(p)).collect();
 
         let mut da_conta: Option<(Parecido, usize, Id)> = None;
         let mut da_categoria: Option<(Parecido, Id)> = None;
@@ -254,7 +254,7 @@ impl Banco {
                 "SELECT conta_id, categoria_id FROM lancamento
                  WHERE espaco_id = ?1 AND excluido = 0 AND dobra(descricao) = ?2
                  ORDER BY id DESC LIMIT 1",
-                (espaco.to_string(), dobrar(descricao)),
+                (espaco.to_string(), para_busca(descricao)),
                 |l| Ok((l.get(0)?, l.get(1)?)),
             )
             .optional()?;

@@ -70,8 +70,12 @@ const fn invisivel(letra: char) -> bool {
     )
 }
 
+fn sem_invisivel(texto: &str) -> String {
+    texto.chars().filter(|letra| !invisivel(*letra)).collect()
+}
+
 fn limpar(texto: &str, maximo: usize) -> Result<String, Invalido> {
-    let visivel: String = texto.chars().filter(|l| !invisivel(*l)).collect();
+    let visivel = sem_invisivel(texto);
     let limpo = visivel.trim();
     if limpo.chars().count() > maximo || limpo.chars().any(char::is_control) {
         return Err(Invalido::Texto);
@@ -95,15 +99,25 @@ pub fn simbolo(texto: &str) -> Result<String, Invalido> {
 
 /// O texto dobrado: em minusculas e sem os acentos do portugues (e os vizinhos do alfabeto latino). Dois textos
 /// que dobram no mesmo sao o mesmo para quem busca: `Açúcar` e `acucar`. O acento escrito separado da letra (a
-/// forma decomposta, que alguns teclados e textos colados usam) tambem sai, e o caractere invisivel tambem.
+/// forma decomposta, que alguns teclados e textos colados usam) tambem sai.
+///
+/// Este texto e' gravado (a chave da linha do extrato, o molde do arquivo): mudar a regra faria a linha ja' vista voltar
+/// como nova. Para comparar na hora, sem gravar, use [`para_busca`].
 #[must_use]
 pub fn dobrar(texto: &str) -> String {
     texto
         .chars()
         .flat_map(char::to_lowercase)
-        .filter(|letra| !marca_de_acento(*letra) && !invisivel(*letra))
+        .filter(|letra| !marca_de_acento(*letra))
         .map(sem_acento)
         .collect()
+}
+
+/// O texto dobrado para comparar na hora (a busca, a regra de categoria): como [`dobrar`], sem os caracteres
+/// invisiveis, que o texto gravado antes ou lido de um extrato pode trazer. Nao serve para gravar.
+#[must_use]
+pub fn para_busca(texto: &str) -> String {
+    dobrar(&sem_invisivel(texto))
 }
 
 /// A marca de acento que se junta a letra anterior (bloco Unicode das marcas diacriticas combinantes).

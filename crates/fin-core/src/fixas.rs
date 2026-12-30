@@ -10,7 +10,7 @@
 use crate::banco::Banco;
 use crate::tabelas::{competencia_da_regra, listar};
 use crate::Erro;
-use fin_tipos::texto::dobrar;
+use fin_tipos::texto::para_busca;
 use fin_tipos::{
     CamposLancamento, CamposPulo, Competencia, Data, Dinheiro, Id, Lancamento, Pulo, Recorrencia,
     Regra,
@@ -213,13 +213,13 @@ impl Banco {
         let ja_fixas: HashSet<(Id, String)> = self
             .recorrencias(espaco)?
             .into_iter()
-            .map(|r| (r.conta, dobrar(&r.descricao)))
+            .map(|r| (r.conta, para_busca(&r.descricao)))
             .collect();
         // por conta e descricao, o ultimo lancamento de cada mes
         let mut grupos: BTreeMap<(Id, String), BTreeMap<fin_tipos::Mes, Lancamento>> =
             BTreeMap::new();
         for l in lancamentos {
-            let chave = (l.conta, dobrar(&l.descricao));
+            let chave = (l.conta, para_busca(&l.descricao));
             if ja_fixas.contains(&chave) {
                 continue;
             }

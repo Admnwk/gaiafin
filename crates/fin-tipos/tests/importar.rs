@@ -6,7 +6,8 @@
 //! nucleo de mentira contra o mesmo arquivo.
 
 use fin_tipos::importar::{
-    categoria_sugerida, mais_perto, planejar, Destino, JaVista, LinhaDoExtrato, Manual, Opcao,
+    categoria_sugerida, chave, mais_perto, planejar, Destino, JaVista, LinhaDoExtrato, Manual,
+    Opcao,
 };
 use fin_tipos::{Data, Dinheiro, Id, Instante, RegraDeCategoria};
 use serde_json::Value;
@@ -175,4 +176,29 @@ fn regra_excluida_nao_sugere() {
         excluido: true,
     };
     assert_eq!(categoria_sugerida("CAFE", &[regra]), None);
+}
+
+/// O texto colado ou lido do extrato pode trazer caractere invisivel: a chave gravada continua com ele (a linha ja'
+/// vista por uma versao anterior tem de ser reconhecida), e a regra de categoria nao liga para ele.
+#[test]
+fn caractere_invisivel_fica_na_chave_gravada_e_nao_atrapalha_a_regra() {
+    let dia = Data::de_iso("2026-12-10").expect("data");
+    assert_eq!(
+        chave(dia, Dinheiro::de_centavos(-4290), "Pag\u{200B}to CAFÉ"),
+        "2026-12-10|-4290|pag\u{200B}to cafe"
+    );
+    let categoria = Id::v7(1, [2; 10]);
+    let regra = RegraDeCategoria {
+        id: Id::v7(1, [1; 10]),
+        espaco: Id::v7(1, [0; 10]),
+        contem: "cafe".to_string(),
+        categoria,
+        criado_em: Instante::de_ms(1),
+        alterado_em: Instante::de_ms(1),
+        excluido: false,
+    };
+    assert_eq!(
+        categoria_sugerida("CA\u{200B}FÉ", &[regra]),
+        Some(categoria)
+    );
 }

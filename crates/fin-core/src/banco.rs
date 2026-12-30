@@ -9,7 +9,7 @@
 
 use crate::migracoes::migrar;
 use crate::Erro;
-use fin_tipos::texto::dobrar;
+use fin_tipos::texto::para_busca;
 use fin_tipos::{Id, Relogio};
 use rusqlite::functions::FunctionFlags;
 use rusqlite::{Connection, ErrorCode, OptionalExtension};
@@ -211,7 +211,7 @@ impl Banco {
             FunctionFlags::SQLITE_UTF8.union(FunctionFlags::SQLITE_DETERMINISTIC),
             |argumentos| {
                 let texto: Option<String> = argumentos.get(0)?;
-                Ok(texto.map(|t| dobrar(&t)))
+                Ok(texto.map(|t| para_busca(&t)))
             },
         )
         .map_err(|e| no_passo("abrir/funcao_dobra", e))?;
