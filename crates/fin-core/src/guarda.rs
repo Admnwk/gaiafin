@@ -556,9 +556,8 @@ impl Guarda {
         self.travar()
     }
 
-    /// Grava num arquivo ao lado e troca pelo definitivo de uma vez. Chamada so' com a trava presa: o arquivo ao
-    /// lado tem nome fixo.
-    /// Grava a guarda no lugar dela. Falha depois de a troca de nome ter valido (so' a pasta nao sincronizou) nao e'
+    /// Grava a guarda num arquivo ao lado e troca pela definitiva de uma vez. Chamada so' com a trava presa: o
+    /// arquivo ao lado tem nome fixo. Falha depois de a troca de nome ter valido (so' a pasta nao sincronizou) nao e'
     /// falha: o segredo e a frase gravados ja' sao os que abrem, e quem usa precisa saber disso (a frase nova que
     /// se perdesse aqui nao voltaria).
     fn gravar(&self, arquivo: &Arquivo) -> Result<(), Erro> {
@@ -831,7 +830,8 @@ pub(crate) fn de_hex<const N: usize>(texto: &str) -> Option<[u8; N]> {
 
 #[cfg(test)]
 mod testes {
-    use super::pasta_de;
+    use super::{pasta_de, Custo, Guarda, Tipo};
+    use crate::Erro;
     use std::path::Path;
 
     #[test]
@@ -841,5 +841,24 @@ mod testes {
             pasta_de(Path::new("dados/fin.db.guarda")),
             Path::new("dados")
         );
+    }
+
+    /// O que decide e' o que ficou no arquivo: se a guarda nova nao chegou la', quem usa ouve a falha; se ja' estava
+    /// la', o segredo e a frase valem.
+    #[test]
+    fn a_guarda_que_nao_gravou_diz_e_a_que_ja_esta_no_lugar_vale() {
+        let pasta = tempfile::tempdir().expect("pasta");
+        let piso = Custo::novo(Custo::MEMORIA_MINIMA_KIB, Custo::VOLTAS_MINIMAS).expect("piso");
+        let guarda = Guarda::do_banco(&pasta.path().join("fin.db")).com_custo(piso);
+        guarda.criar("28041793", Tipo::Pin).expect("criar");
+        let mut arquivo = guarda.ler().expect("ler");
+        let antes = std::fs::read(&guarda.arquivo).expect("antes");
+        // uma pasta com o nome do arquivo ao lado: toda gravacao falha
+        std::fs::create_dir(guarda.ao_lado(".novo")).expect("atrapalhar");
+
+        assert_eq!(guarda.gravar(&arquivo), Ok(()));
+        arquivo.erros = 3;
+        assert!(matches!(guarda.gravar(&arquivo), Err(Erro::Arquivo(_))));
+        assert_eq!(std::fs::read(&guarda.arquivo).expect("depois"), antes);
     }
 }
