@@ -1420,6 +1420,11 @@ class NucleoDeMentira with _Importacao, _Captura implements Nucleo {
     _conferir(segredo);
     final copia = _lerBackup(bytes);
     _abrirCopia(copia, abertura, texto);
+    final semTrocar = excecaoSemTrocar;
+    if (semTrocar != null) {
+      excecaoSemTrocar = null;
+      throw semTrocar;
+    }
     _trocarPelo(copia);
     final depois = excecaoDepoisDaTroca;
     if (depois != null) {
@@ -1430,6 +1435,9 @@ class NucleoDeMentira with _Importacao, _Captura implements Nucleo {
       throw depois;
     }
   }
+
+  /// Lancado (uma vez) pela proxima restauracao por cima ANTES de trocar o banco (o disco que falhou na copia).
+  Object? excecaoSemTrocar;
 
   /// Lancado (uma vez) pela proxima restauracao por cima DEPOIS de trocar o banco (a pasta que nao sincronizou).
   Object? excecaoDepoisDaTroca;

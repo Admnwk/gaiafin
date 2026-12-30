@@ -379,12 +379,14 @@ class Preferencias extends ChangeNotifier {
         _falhaDoBackupMs = ms;
       });
 
-  /// O banco foi trocado por um restaurado: o "ultimo backup" era do banco que saiu.
-  Future<void> esquecerUltimoBackup() => _mudar(() {
+  /// O banco foi trocado por um restaurado: o "ultimo backup" era do banco que saiu. Com [soOAvulso], fica o que se
+  /// sabe da pasta do automatico.
+  Future<void> esquecerUltimoBackup({bool soOAvulso = false}) => _mudar(() {
+    _backupAvulsoMs = null;
+    if (soOAvulso) return;
     _ultimoBackupMs = null;
     _marcaDoUltimoBackup = null;
     _semBackupDesdeMs = null;
-    _backupAvulsoMs = null;
   });
 
   /// Um backup foi salvo em outro lugar. Nao lanca: o arquivo ja' esta' salvo; sem a anotacao no disco, a proxima

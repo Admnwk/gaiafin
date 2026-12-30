@@ -1012,9 +1012,12 @@ class Sessao extends ChangeNotifier {
     final bytes = await nucleo.fazerBackup();
     await nucleo.conferirBackup(bytes);
     if (!await destino.exportar(nomeDoBackup(agora()), bytes)) return false;
-    if (identical(banco, _bancoDeAgora)) {
-      await preferencias.backupAvulso(quando);
-    }
+    // na fila: o comecar vazio que esta' no meio termina (ou se desfaz) antes de se saber de que banco e' o arquivo
+    await _naFilaDoBackup(() async {
+      if (identical(banco, _bancoDeAgora)) {
+        await preferencias.backupAvulso(quando);
+      }
+    });
     return true;
   }
 
@@ -1089,8 +1092,13 @@ class Sessao extends ChangeNotifier {
       if (!pelaFrase && conferidaAntes && _recusadoAoConferir(erro)) {
         await preferencias.marcarFrase(conferida: true);
       }
-      // sem saber se o banco trocou, o backup de antes nao pode passar por backup do que ficou no lugar
-      if (!_recusadoAoConferir(erro)) await _esquecerBackupDoBancoQueSaiu();
+      // sem saber se o banco trocou, o backup de antes nao pode passar por backup do que ficou no lugar. Com a pasta,
+      // o ultimo dela fica: o automatico compara a marca e so' grava outro se o banco trocou mesmo
+      if (!_recusadoAoConferir(erro)) {
+        await _esquecerBackupDoBancoQueSaiu(
+          soOAvulso: preferencias.pastaDoBackup != null,
+        );
+      }
       await _dizerQueNaoRestaurou(erro);
       rethrow;
     }
@@ -1111,10 +1119,10 @@ class Sessao extends ChangeNotifier {
 
   /// O "ultimo backup" era dos dados que sairam, e o seletor que ficou aberto tambem. Nao lanca. Muda na memoria antes
   /// de gravar (`Preferencias._mudar`): o automatico desta sessao ja' ve o ultimo esquecido.
-  Future<void> _esquecerBackupDoBancoQueSaiu() async {
+  Future<void> _esquecerBackupDoBancoQueSaiu({bool soOAvulso = false}) async {
     _bancoDeAgora = Object();
     try {
-      await preferencias.esquecerUltimoBackup();
+      await preferencias.esquecerUltimoBackup(soOAvulso: soOAvulso);
     } on Object catch (erro, pilha) {
       // CALADO-OK: a memoria ja' mudou; no disco, a proxima gravacao das preferencias leva o mapa inteiro
       _relatar(erro, pilha, 'ao esquecer o ultimo backup depois de restaurar');

@@ -662,6 +662,59 @@ void main() {
     );
 
     test(
+      'o seletor que responde no meio de um comecar vazio que se desfaz conta',
+      () async {
+        final banca = await _aberta();
+        final salvo = banca.agora.millisecondsSinceEpoch;
+        final seletor = banca.destino.seguraExportar = Completer<void>();
+        final exportando = banca.sessao.exportarBackup();
+        await pumpEventQueue();
+        await banca.sessao.bloquear();
+        banca.nucleo.sumiu = true;
+        final gravacoes = List.filled(50, const Duration(milliseconds: 20));
+        banca.armazem.atrasos = gravacoes;
+        final recusado = _codigo(() => banca.sessao.comecarVazio('90516284'));
+        await pumpEventQueue();
+        seletor.complete();
+        expect(await exportando, isTrue);
+        expect(await recusado, 'guarda.segredo_errado');
+        expect(banca.preferencias.backupAvulsoMs, salvo);
+      },
+    );
+
+    test('restauracao que falhou sem trocar o banco: a pasta nao ganha copia repetida', () async {
+      final banca = await _aberta();
+      await _lancar(banca);
+      await _comPasta(banca);
+      expect(await banca.sessao.exportarBackup(), isTrue);
+      banca.agora = banca.agora.add(const Duration(minutes: 5));
+      banca.nucleo.excecaoSemTrocar = const Falha(
+        codigo: 'arquivo.falha',
+        esperaS: 0,
+      );
+      expect(
+        await _codigo(
+          () => banca.sessao.restaurarPorCima(
+            banca.nucleo.backupDeOutroAparelho(),
+            AberturaDoBackup.frase,
+            fraseDeMentira,
+            pin,
+          ),
+        ),
+        'arquivo.falha',
+      );
+      final feitos = banca.nucleo.backupsFeitos;
+      expect(banca.preferencias.backupAvulsoMs, isNull);
+      expect(
+        banca.preferencias.ultimoBackupMs,
+        banca.agora.millisecondsSinceEpoch,
+      );
+      banca.agora = banca.agora.add(const Duration(days: 1));
+      await banca.sessao.backupAutomatico();
+      expect(banca.nucleo.backupsFeitos, feitos);
+    });
+
+    test(
       'salvo em outro lugar com o disco recusando a anotacao: foi salvo',
       () async {
         final banca = await _aberta();
