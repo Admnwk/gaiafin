@@ -44,42 +44,30 @@ class Avisos private constructor(private val contexto: Context) {
         }
     }
 
-    /**
-     * Conta o aviso que nao chegou a' fila. Uma vez so' por aviso ([marca], sem o conteudo): o que segue na barra passa
-     * pelo leitor de novo a cada vez que ele se liga. Grava na hora (`commit`): o processo pode morrer logo depois.
-     */
-    fun contarPerdido(marca: String) {
+    /** Conta o aviso que nao chegou a' fila ([Perdidos]). */
+    fun contarPerdido(marca: String) = mudarPerdidos { it.contar(marca) }
+
+    /** O aviso entrou na fila: se estava contado como perdido, a conta se desfaz ([Perdidos]). */
+    fun chegou(marca: String) = mudarPerdidos { it.chegou(marca) }
+
+    private fun perdidos(): Perdidos = Perdidos(
+        gaveta.getInt(PERDIDOS, 0),
+        gaveta.getString(CONTADOS, null).orEmpty().lines().filter { it.isNotEmpty() },
+    )
+
+    /** Le, muda e grava com a trava presa. Grava na hora (`commit`): o processo pode morrer logo depois. */
+    private fun mudarPerdidos(mudar: (Perdidos) -> Perdidos) {
         synchronized(TRAVA) {
-            val contados = contados()
-            if (marca in contados || marca + MOSTRADO in contados) return
-            val atual = gaveta.getInt(PERDIDOS, 0)
+            val antes = perdidos()
+            val depois = mudar(antes)
+            if (depois == antes) return
             val gravou = gaveta.edit()
-                .putInt(PERDIDOS, if (atual == Int.MAX_VALUE) atual else atual + 1)
-                .putString(CONTADOS, (contados + marca).takeLast(Fila.TETO).joinToString("\n"))
+                .putInt(PERDIDOS, depois.total)
+                .putString(CONTADOS, depois.marcas.joinToString("\n"))
                 .commit()
             if (!gravou) throw IOException("perdidos: gravar")
         }
     }
-
-    /**
-     * O aviso entrou na fila. Se ele estava contado como perdido e a tela ainda nao disse, a conta se desfaz; se ja'
-     * disse, a tela conta que ele entrou.
-     */
-    fun chegou(marca: String) {
-        synchronized(TRAVA) {
-            val contados = contados()
-            if (marca !in contados) return
-            val gravou = gaveta.edit()
-                .putInt(PERDIDOS, (gaveta.getInt(PERDIDOS, 0) - 1).coerceAtLeast(0))
-                .putString(CONTADOS, (contados - marca).joinToString("\n"))
-                .commit()
-            if (!gravou) throw IOException("perdidos: gravar")
-        }
-    }
-
-    /** As marcas dos perdidos, uma por linha (elas sao base64, sem quebra nem espaco); [MOSTRADO] = a tela ja' contou. */
-    private fun contados(): List<String> =
-        gaveta.getString(CONTADOS, null).orEmpty().lines().filter { it.isNotEmpty() }
 
     private fun vistos(): JSONObject = try {
         JSONObject(gaveta.getString(VISTOS, null) ?: "{}")
@@ -183,7 +171,7 @@ class Avisos private constructor(private val contexto: Context) {
 
     private fun ler(): Map<String, Any?> {
         val estado = Fila.de(contexto).estado()
-        val fora = gaveta.getInt(PERDIDOS, 0)
+        val fora = synchronized(TRAVA) { perdidos() }.recibo()
         return mapOf(
             "avisos" to estado.avisos.map {
                 mapOf(
@@ -195,13 +183,14 @@ class Avisos private constructor(private val contexto: Context) {
                     "texto" to it.texto,
                 )
             },
-            "perdidos" to saturar(estado.perdidos.toLong() + fora),
+            "perdidos" to saturar(estado.perdidos.toLong() + fora.total),
             "recomecada" to estado.recomecada,
             "recibo" to mapOf(
                 "epoca" to estado.epoca,
                 "ate" to (estado.avisos.lastOrNull()?.numero ?: 0L),
                 "perdidos" to estado.perdidos,
-                "fora" to fora,
+                "fora" to fora.total,
+                "marcas" to fora.marcas,
                 "recomecada" to estado.recomecada,
             ),
         )
@@ -212,21 +201,10 @@ class Avisos private constructor(private val contexto: Context) {
         val ate = (recibo["ate"] as? Number)?.toLong() ?: throw IOException()
         val perdidos = (recibo["perdidos"] as? Number)?.toInt() ?: throw IOException()
         val fora = (recibo["fora"] as? Number)?.toInt() ?: throw IOException()
+        val marcas = (recibo["marcas"] as? List<*>)?.filterIsInstance<String>() ?: throw IOException()
         val recomecada = recibo["recomecada"] as? Boolean ?: throw IOException()
         Fila.de(contexto).apagarAte(epoca, ate, perdidos, recomecada)
-        synchronized(TRAVA) {
-            val atual = gaveta.getInt(PERDIDOS, 0)
-            // a tela contou os `fora` mais antigos; o que se perdeu depois da leitura segue por contar
-            var mostrados = 0
-            val contados = contados().map {
-                if (it.endsWith(MOSTRADO) || mostrados == fora) it else (it + MOSTRADO).also { mostrados++ }
-            }
-            val gravou = gaveta.edit()
-                .putInt(PERDIDOS, (atual - fora).coerceAtLeast(0))
-                .putString(CONTADOS, contados.joinToString("\n"))
-                .commit()
-            if (!gravou) throw IOException()
-        }
+        mudarPerdidos { it.mostrados(Perdidos.Recibo(fora, marcas)) }
     }
 
     companion object {
@@ -235,7 +213,6 @@ class Avisos private constructor(private val contexto: Context) {
         private const val GAVETA = "gaiafin.avisos"
         private const val LIGADOS = "ligados"
         private const val CONTADOS = "contados"
-        private const val MOSTRADO = " mostrado"
         private const val VISTOS = "vistos"
         private const val PERDIDOS = "perdidos"
         private const val VISTOS_MAXIMO = 100

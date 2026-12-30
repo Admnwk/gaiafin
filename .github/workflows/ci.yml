@@ -69,6 +69,13 @@ jobs:
       - name: Testes das telas
         working-directory: app
         run: flutter test
+      - name: Testes do Kotlin (Android)
+        # o `--config-only` gera o gradlew, que o Flutter nao versiona
+        working-directory: app
+        run: |
+          flutter build apk --debug --config-only
+          cd android
+          ./gradlew :app:testDebugUnitTest
 
   segredos:
     # Varre o historico inteiro procurando chave, senha ou token. O binario oficial e' conferido pelo SHA-256 da
