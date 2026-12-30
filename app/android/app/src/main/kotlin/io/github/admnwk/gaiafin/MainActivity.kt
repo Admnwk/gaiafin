@@ -141,8 +141,8 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     private fun ler(resposta: MethodChannel.Result) {
-        val vetor = gavetas().getString(VETOR, null)
-        val dado = gavetas().getString(DADO, null)
+        val vetor = deBase64(gavetas().getString(VETOR, null))
+        val dado = deBase64(gavetas().getString(DADO, null))
         val segredo = cofreDeChaves().getKey(APELIDO, null) as? SecretKey
         if (vetor == null || dado == null || segredo == null) {
             apagar()
@@ -153,13 +153,21 @@ class MainActivity : FlutterFragmentActivity() {
             init(
                 Cipher.DECRYPT_MODE,
                 segredo,
-                GCMParameterSpec(128, Base64.decode(vetor, Base64.NO_WRAP)),
+                GCMParameterSpec(128, vetor),
             )
         }
         pedirBiometria("Abrir o gaiafin", cifra, resposta) { liberada ->
-            resposta.success(liberada.doFinal(Base64.decode(dado, Base64.NO_WRAP)))
+            resposta.success(liberada.doFinal(dado))
         }
     }
+
+    /** Os bytes guardados; `null` tambem quando o texto se estragou (a biometria e' desligada, como na chave perdida). */
+    private fun deBase64(texto: String?): ByteArray? =
+        try {
+            texto?.let { Base64.decode(it, Base64.NO_WRAP) }
+        } catch (e: IllegalArgumentException) {
+            null // CALADO-OK: quem usa ve que a biometria foi desligada e entra pelo PIN ou pela senha
+        }
 
     /** Pede a biometria e, se ela for aceita, entrega a cifra liberada. Responde o erro pelo codigo. */
     private fun pedirBiometria(

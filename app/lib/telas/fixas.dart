@@ -420,6 +420,8 @@ class _EstadoDaFixa extends State<TelaFixa> with UmaDeCadaVez {
         ? 'Digite o valor.'
         : conta == null
         ? 'Escolha a conta.'
+        : _fim != null && _fim!.compareTo(_inicio) < 0
+        ? 'O fim precisa ser no dia do começo ou depois dele.'
         : null;
     if (falta != null || conta == null) {
       setState(() => _erro = falta);
@@ -500,7 +502,9 @@ class _EstadoDaFixa extends State<TelaFixa> with UmaDeCadaVez {
                 controller: _descricao,
                 autofocus: nova && widget.rascunho == null,
                 textCapitalization: .sentences,
+                maxLength: 200,
                 decoration: const InputDecoration(
+                  counterText: '',
                   labelText: 'O que é (aluguel, salário, academia)',
                 ),
               ),

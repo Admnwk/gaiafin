@@ -182,6 +182,10 @@ class _EstadoDaConta extends State<TelaConta> with UmaDeCadaVez {
       );
       return;
     }
+    if (_cartao && _fechamento == _vencimento) {
+      setState(() => _erro = textoDoErro('cartao.ciclo'));
+      return;
+    }
     await _fazer(
       () => widget.sessao.nucleo.salvarConta(
         widget.sessao.espaco,
@@ -382,7 +386,14 @@ class _DiasDoCartao extends StatelessWidget {
     final tema = Theme.of(context);
     final dias = [
       for (var d = 1; d <= 31; d++)
-        DropdownMenuItem(value: d, child: Text('Dia $d')),
+        DropdownMenuItem(
+          value: d,
+          child: Text(d > 28 ? 'Dia $d (ou o último)' : 'Dia $d'),
+        ),
+    ];
+    // o campo fechado divide a linha com o outro: nele vai so' o dia, sem a explicacao
+    List<Widget> escolhido(BuildContext _) => [
+      for (var d = 1; d <= 31; d++) Text('Dia $d'),
     ];
     final iguais = fechamento != null && fechamento == vencimento;
     return Column(
@@ -397,6 +408,7 @@ class _DiasDoCartao extends StatelessWidget {
                 initialValue: fechamento,
                 decoration: const InputDecoration(labelText: 'Fecha no'),
                 items: dias,
+                selectedItemBuilder: escolhido,
                 onChanged: (d) => aoMudar(d, vencimento),
               ),
             ),
@@ -408,6 +420,7 @@ class _DiasDoCartao extends StatelessWidget {
                 initialValue: vencimento,
                 decoration: const InputDecoration(labelText: 'Vence no'),
                 items: dias,
+                selectedItemBuilder: escolhido,
                 onChanged: (d) => aoMudar(fechamento, d),
               ),
             ),
