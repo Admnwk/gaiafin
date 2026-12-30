@@ -51,7 +51,7 @@ class Leitor : NotificationListenerService() {
         val fila = Fila.de(this)
         // o aviso novo chega na thread da tela: aqui so' se tira dele o que a fila guarda; disco e cifra vao para a fila
         // de trabalho
-        val guardar: (() -> Unit)? = try {
+        val guardar: (() -> Boolean)? = try {
             if (!avisos.ligado(pacote)) {
                 null
             } else {
@@ -71,26 +71,26 @@ class Leitor : NotificationListenerService() {
             }
         } catch (e: Exception) {
             // o aviso de outro aplicativo que nao se deixa ler (extras estragados) nao derruba o aplicativo
-            perdido(avisos, e)
+            perdido(avisos, aviso, e.javaClass.simpleName)
             null
         }
         Fila.TRABALHO.execute {
             try {
                 avisos.anotarVisto(pacote)
-                guardar?.invoke()
+                if (guardar?.invoke() == false) perdido(avisos, aviso, "fila cheia")
             } catch (e: Exception) {
                 // cofre de chaves, disco cheio, falha interna do sistema: conta, nunca derruba o aplicativo
-                perdido(avisos, e)
+                perdido(avisos, aviso, e.javaClass.simpleName)
             }
         }
     }
 
-    /** O aviso nao foi guardado (cofre de chaves, disco cheio): conta como perdido, e a tela avisa quantos. */
-    private fun perdido(avisos: Avisos, falha: Exception) {
+    /** O aviso nao foi guardado (fila cheia, cofre de chaves, disco cheio): conta como perdido, e a tela avisa quantos. */
+    private fun perdido(avisos: Avisos, aviso: StatusBarNotification, motivo: String) {
         // so' o nome da falha vai ao registro, nunca o texto do aviso
-        Log.w(ETIQUETA, "aviso nao guardado: ${falha.javaClass.simpleName}")
+        Log.w(ETIQUETA, "aviso nao guardado: $motivo")
         try {
-            avisos.contarPerdido()
+            avisos.contarPerdido(Fila.identidade(aviso.packageName, aviso.key, aviso.postTime.toString()))
         } catch (e: Exception) {
             // CALADO-OK: nem a contagem grava (disco cheio); o registro do sistema e' o ultimo lugar que sabe
             Log.w(ETIQUETA, "perdido nao contado: ${e.javaClass.simpleName}")

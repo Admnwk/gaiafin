@@ -44,13 +44,21 @@ class Avisos private constructor(private val contexto: Context) {
         }
     }
 
-    /** Conta o aviso que nao chegou a' fila. Grava na hora (`commit`): o processo pode morrer logo depois. */
-    fun contarPerdido() {
+    /**
+     * Conta o aviso que nao chegou a' fila. Uma vez so' por aviso ([marca], sem o conteudo): o que segue na barra passa
+     * pelo leitor de novo a cada vez que ele se liga. Grava na hora (`commit`): o processo pode morrer logo depois.
+     */
+    fun contarPerdido(marca: String) {
         synchronized(TRAVA) {
+            // uma marca por linha: ela e' base64, nunca tem quebra
+            val contados = gaveta.getString(CONTADOS, null).orEmpty().lines().filter { it.isNotEmpty() }
+            if (marca in contados) return
             val atual = gaveta.getInt(PERDIDOS, 0)
-            if (atual < Int.MAX_VALUE && !gaveta.edit().putInt(PERDIDOS, atual + 1).commit()) {
-                throw IOException("perdidos: gravar")
-            }
+            val gravou = gaveta.edit()
+                .putInt(PERDIDOS, if (atual == Int.MAX_VALUE) atual else atual + 1)
+                .putString(CONTADOS, (contados + marca).takeLast(Fila.TETO).joinToString("\n"))
+                .commit()
+            if (!gravou) throw IOException("perdidos: gravar")
         }
     }
 
@@ -198,6 +206,7 @@ class Avisos private constructor(private val contexto: Context) {
         private val TRAVA = Any()
         private const val GAVETA = "gaiafin.avisos"
         private const val LIGADOS = "ligados"
+        private const val CONTADOS = "contados"
         private const val VISTOS = "vistos"
         private const val PERDIDOS = "perdidos"
         private const val VISTOS_MAXIMO = 100

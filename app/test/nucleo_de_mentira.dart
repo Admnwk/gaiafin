@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -1331,8 +1332,14 @@ class NucleoDeMentira with _Importacao, _Captura implements Nucleo {
   Future<int> marca() async {
     _lancar(() => excecaoNaMarca, () => excecaoNaMarca = null);
     if (!aberto) throw _fechada;
-    return _marca;
+    // a resposta ja' esta' decidida: o que acontece na espera nao muda o que ela diz
+    final lida = _marca;
+    await seguraMarca?.future;
+    return lida;
   }
+
+  /// A leitura da marca so' responde quando completar.
+  Completer<void>? seguraMarca;
 
   void _soDeQuemUsa() {
     if (!aberto) throw _fechada;

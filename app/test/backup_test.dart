@@ -5,6 +5,7 @@
 /// O backup pela sessao: fazer, conferir o relido, guardar os 7 mais novos, o automatico, exportar e restaurar.
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -913,6 +914,55 @@ void main() {
       );
       expect(banca.sessao.fase, Fase.bloqueada);
       expect(banca.sessao.falhaQueFechou, isNotNull);
+    });
+
+    test('bloqueou com o seletor aberto e a preferencia nao gravou: o bloqueio diz', () async {
+      final banca = await _aberta();
+      final seletor = banca.destino.seguraExportar = Completer<void>();
+      final restaurando = expectLater(
+        banca.sessao.restaurarPorCima(
+          banca.nucleo.backupDeOutroAparelho(
+            senha: 'uma senha longa do backup',
+          ),
+          AberturaDoBackup.senha,
+          'uma senha longa do backup',
+          pin,
+        ),
+        throwsA(isA<FileSystemException>()),
+      );
+      await pumpEventQueue();
+      await banca.sessao.bloquear();
+      banca.armazem.excecaoAoGravar = const FileSystemException('disco');
+      seletor.complete();
+      await restaurando;
+      expect(banca.sessao.fase, Fase.bloqueada);
+      expect(banca.sessao.falhaQueFechou, isA<FileSystemException>());
+    });
+
+    test('bloqueou enquanto o banco respondia: o bloqueio diz', () async {
+      final banca = await _aberta();
+      final seletor = banca.destino.seguraExportar = Completer<void>();
+      final restaurando = expectLater(
+        banca.sessao.restaurarPorCima(
+          banca.nucleo.backupDeOutroAparelho(),
+          AberturaDoBackup.frase,
+          fraseDeMentira,
+          pin,
+        ),
+        throwsA(isA<Falha>()),
+      );
+      await pumpEventQueue();
+      final resposta = banca.nucleo.seguraMarca = Completer<void>();
+      seletor.completeError(const Falha(codigo: 'arquivo.falha', esperaS: 0));
+      await pumpEventQueue();
+      expect(banca.sessao.falhaQueFechou, isNull);
+      final bloqueando = banca.sessao.bloquear();
+      await pumpEventQueue();
+      resposta.complete();
+      await restaurando;
+      await bloqueando;
+      expect(banca.sessao.fase, Fase.bloqueada);
+      expect(banca.sessao.falhaQueFechou, isA<Falha>());
     });
   });
 }

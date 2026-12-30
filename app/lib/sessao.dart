@@ -418,12 +418,17 @@ class Sessao extends ChangeNotifier {
   /// A restauracao falhou: se a tela que pediu ja' saiu (bloqueou com o seletor do backup de antes aberto) ou o banco
   /// nao reabriu, quem conta e' o bloqueio.
   Future<void> _dizerQueNaoRestaurou(Object erro) async {
-    if (_fase != Fase.aberta) {
-      _falhaQueFechou = erro;
-      notifyListeners();
-    } else if (!await _bancoResponde()) {
-      _falhaQueFechou = erro;
+    // a fase se olha tambem depois da espera: a tela pode ter bloqueado enquanto o banco respondia
+    if (_fase == Fase.aberta &&
+        await _bancoResponde() &&
+        _fase == Fase.aberta) {
+      return;
+    }
+    _falhaQueFechou = erro;
+    if (_fase == Fase.aberta) {
       await bloquear();
+    } else {
+      notifyListeners();
     }
   }
 
@@ -1011,20 +1016,20 @@ class Sessao extends ChangeNotifier {
     String segredo,
   ) async {
     _exigirDadosDeQuemUsa();
+    final pelaFrase = abertura == AberturaDoBackup.frase;
+    final conferidaAntes = preferencias.fraseConferida;
     try {
       if (preferencias.pastaDoBackup != null) {
         await fazerBackup();
       } else if (!await exportarBackup()) {
         throw const Falha(codigo: 'backup.sem_copia_do_atual', esperaS: 0);
       }
+      // pela senha do backup, a frase dele fica por conferir: gravado ANTES de trocar o banco (recusado, nada muda)
+      if (!pelaFrase) await preferencias.marcarFrase(conferida: false);
     } on Object catch (erro) {
       await _dizerQueNaoRestaurou(erro);
       rethrow;
     }
-    // pela senha do backup, a frase dele fica por conferir: gravado ANTES de trocar o banco (recusado, nada muda)
-    final pelaFrase = abertura == AberturaDoBackup.frase;
-    final conferidaAntes = preferencias.fraseConferida;
-    if (!pelaFrase) await preferencias.marcarFrase(conferida: false);
     try {
       await _naFilaDoBackup(
         // dentro da fila dos avisos: nenhuma entrega fica no meio da troca do banco
