@@ -216,6 +216,34 @@ void main() {
       expect(banca.preferencias.pastaDoBackup, _pasta);
     });
 
+    test(
+      'dois pedidos juntos, o primeiro recusado: a pasta segue esquecida',
+      () async {
+        final banca = await trancada();
+        banca.nucleo.sumiu = true;
+        final recusado = _codigo(() => banca.sessao.comecarVazio('90516284'));
+        final aceito = banca.sessao.comecarVazio(pin);
+        expect(await recusado, 'guarda.segredo_errado');
+        await aceito;
+        expect(banca.sessao.fase, Fase.aberta);
+        expect(banca.preferencias.pastaDoBackup, isNull);
+      },
+    );
+
+    test('o disco falhou ao criar o banco: a pasta segue esquecida', () async {
+      final banca = await trancada();
+      banca.nucleo.sumiu = true;
+      banca.nucleo.excecaoAoComecar = const Falha(
+        codigo: 'banco.falha',
+        esperaS: 0,
+      );
+      expect(
+        await _codigo(() => banca.sessao.comecarVazio(pin)),
+        'banco.falha',
+      );
+      expect(banca.preferencias.pastaDoBackup, isNull);
+    });
+
     test('comecou vazio: a pasta e\' esquecida', () async {
       final banca = await trancada();
       banca.nucleo.sumiu = true;
@@ -223,6 +251,26 @@ void main() {
       expect(banca.preferencias.pastaDoBackup, isNull);
     });
   });
+
+  test(
+    'a data futura de poucas horas tambem nao toma o lugar de um backup',
+    () async {
+      final banca = await _aberta();
+      await _comPasta(banca);
+      final hoje = banca.agora;
+      banca.agora = hoje.add(const Duration(days: 30, hours: 12));
+      await banca.sessao.fazerBackup();
+      final adiantado = nomeDoBackup(banca.agora);
+      final certos = <String>[];
+      for (var i = 24; i <= 30; i++) {
+        banca.agora = hoje.add(Duration(days: i));
+        await banca.sessao.fazerBackup();
+        certos.add(nomeDoBackup(banca.agora));
+      }
+      expect(certos, hasLength(backupsGuardados));
+      expect(_nomes(banca), unorderedEquals([...certos, adiantado]));
+    },
+  );
 
   test('dois backups no mesmo minuto nao se apagam', () async {
     final banca = await _aberta();
@@ -777,6 +825,36 @@ void main() {
           'backup.senha_errada',
         );
         expect(banca.preferencias.fraseConferida, isTrue);
+      },
+    );
+
+    test(
+      'a releitura da guarda falha: a noticia continua a de quem abriu',
+      () async {
+        final banca = await _aberta();
+        await banca.sessao.bloquear();
+        banca.nucleo
+          ..sumiu = true
+          ..excecaoNaSituacao = StateError('ponte');
+        var avisos = 0;
+        banca.sessao.addListener(() => avisos++);
+        expect(
+          await _codigo(
+            () => banca.sessao.recuperar(
+              fraseDeMentira,
+              '24681357',
+              TipoDeSegredo.pin,
+            ),
+          ),
+          'banco.sumiu',
+        );
+        expect(avisos, 1);
+        banca.nucleo.excecaoNaSituacao = StateError('ponte');
+        expect(
+          await _codigo(() => banca.sessao.abrir('99999999')),
+          'guarda.segredo_errado',
+        );
+        expect(avisos, 2);
       },
     );
   });

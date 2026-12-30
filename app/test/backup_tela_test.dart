@@ -315,6 +315,54 @@ void main() {
     expect(banca.nucleo.chaveDoBanco, 7);
   });
 
+  testWidgets('o aviso do rodape sai com a tela que bloqueou', (tester) async {
+    final banca = await _aberto(tester);
+    banca.destino.proximaPasta = _pasta;
+    await _irAoBackup(tester);
+    await tocar(tester, find.byKey(const Key('pasta_do_backup')));
+    expect(find.byType(SnackBar), findsOneWidget);
+    await banca.sessao.bloquear();
+    await tester.pumpAndSettle();
+    expect(banca.sessao.fase, Fase.bloqueada);
+    expect(find.byType(SnackBar), findsNothing);
+  });
+
+  testWidgets(
+    'por cima que falha com o banco ja fechado: vai ao bloqueio, com o motivo',
+    (tester) async {
+      final banca = await _aberto(tester);
+      banca.destino.proximaPasta = _pasta;
+      await _irAoBackup(tester);
+      await tocar(tester, find.byKey(const Key('pasta_do_backup')));
+      await tocar(tester, find.byKey(const Key('restaurar_backup')));
+      banca.destino.proximoBackup = banca.nucleo.backupDeOutroAparelho();
+      await tocar(tester, find.byKey(const Key('escolher_backup')));
+      await tester.enterText(find.byKey(const Key('frase')), fraseDeMentira);
+      await tester.pumpAndSettle();
+      await tocar(tester, find.byKey(const Key('continuar_restaurar')));
+      banca.nucleo
+        ..excecaoDepoisDaTroca = const Falha(
+          codigo: 'arquivo.falha',
+          esperaS: 0,
+        )
+        ..fechaAoFalhar = true;
+      await tester.enterText(find.byKey(const Key('segredo_atual')), pin);
+      await tester.pumpAndSettle();
+      await tocar(tester, find.byKey(const Key('confirmar_restaurar')));
+      expect(banca.sessao.fase, Fase.bloqueada);
+      expect(
+        textoDe(tester, 'aviso_do_bloqueio'),
+        startsWith('A restauração não terminou.'),
+      );
+      await digitar(tester, pin);
+      expect(banca.sessao.fase, Fase.aberta);
+      // a noticia ja' foi dada: o proximo bloqueio nao a repete
+      await banca.sessao.bloquear();
+      await tester.pumpAndSettle();
+      expect(textoDe(tester, 'aviso_do_bloqueio'), isEmpty);
+    },
+  );
+
   testWidgets('nos dados de exemplo nao ha backup nos ajustes', (tester) async {
     final banca = await _aberto(tester);
     await banca.sessao.bloquear();

@@ -118,6 +118,7 @@ class Sessao extends ChangeNotifier {
   bool _biometriaDisponivel = false;
   int _versao = 0;
   Object? _falhaAoIniciar;
+  Object? _falhaQueFechou;
 
   /// Conta as leituras de [recarregar]: so' a ultima entra, e o [bloquear] invalida a que estiver no meio.
   int _leitura = 0;
@@ -302,35 +303,51 @@ class Sessao extends ChangeNotifier {
     try {
       await nucleo.abrirComSegredo(segredo);
     } on Falha {
-      await _lerGuarda();
-      notifyListeners();
+      await _relerGuardaRecusada();
       rethrow;
     }
     await _abrirListas(demonstracao: false);
   }
 
+  /// Depois de o nucleo recusar uma abertura: a tela mostra a espera e o tipo do segredo de agora. A noticia e' a
+  /// recusa, que quem chamou repassa.
+  Future<void> _relerGuardaRecusada() async {
+    try {
+      await _lerGuarda();
+    } on Object catch (erro, pilha) {
+      // CALADO-OK: a recusa da abertura sobe e a tela a mostra; a espera vem no proprio erro
+      _relatar(erro, pilha, 'ao reler a guarda depois da recusa');
+    }
+    notifyListeners();
+  }
+
   /// O arquivo dos dados sumiu (`banco.sumiu`) e quem usa escolheu comecar com o banco vazio. A pasta do backup
   /// automatico e' esquecida ANTES (recusado, nada e' criado): os backups do banco vazio iriam tirando dela os bons.
-  /// Se nenhum banco vazio nasceu (o nucleo recusou, ou o arquivo voltou), a pasta volta.
+  /// Ela so' volta com a certeza de que nenhum banco vazio nasceu: o segredo recusado, ou o arquivo que voltou. Na
+  /// fila do backup: dois pedidos juntos passam um de cada vez.
   Future<void> comecarVazio(String segredo) async {
-    final pasta = preferencias.pastaDoBackup;
-    await preferencias.usarPastaDoBackup(null);
-    var manterPasta = true;
-    try {
-      await nucleo.comecarVazio(segredo);
-      manterPasta = false;
-      manterPasta = (await nucleo.espacos()).isNotEmpty;
-    } finally {
-      if (manterPasta && pasta != null) {
-        try {
-          await preferencias.usarPastaDoBackup(pasta);
-        } on Object catch (erro, pilha) {
-          // CALADO-OK: os Ajustes mostram o backup automatico desligado, e o Inicio avisa que falta backup
-          _relatar(erro, pilha, 'ao devolver a pasta do backup');
-        }
+    await _naFilaDoBackup(() async {
+      final pasta = preferencias.pastaDoBackup;
+      await preferencias.usarPastaDoBackup(null);
+      try {
+        await nucleo.comecarVazio(segredo);
+      } on Object catch (erro) {
+        if (_recusadoAoConferir(erro)) await _devolverPasta(pasta);
+        rethrow;
       }
-    }
+      if ((await nucleo.espacos()).isNotEmpty) await _devolverPasta(pasta);
+    });
     await _abrirListas(demonstracao: false);
+  }
+
+  Future<void> _devolverPasta(String? pasta) async {
+    if (pasta == null) return;
+    try {
+      await preferencias.usarPastaDoBackup(pasta);
+    } on Object catch (erro, pilha) {
+      // CALADO-OK: os Ajustes mostram o backup automatico desligado, e o Inicio avisa que falta backup
+      _relatar(erro, pilha, 'ao devolver a pasta do backup');
+    }
   }
 
   /// Abre com a chave que o cofre do aparelho devolve depois da biometria.
@@ -356,8 +373,7 @@ class Sessao extends ChangeNotifier {
       if (falha.codigo == 'banco.sumiu') {
         // a frase conferiu e o segredo novo ja' vale: so' falta o arquivo dos dados
         await preferencias.marcarFrase(conferida: true);
-        await _lerGuarda();
-        notifyListeners();
+        await _relerGuardaRecusada();
       }
       rethrow;
     }
@@ -376,6 +392,19 @@ class Sessao extends ChangeNotifier {
     await _naFilaDosAvisos(nucleo.abrirDemonstracao);
     await montarDemonstracao(nucleo, agora());
     await _abrirListas(demonstracao: true);
+  }
+
+  /// A restauracao que falhou e deixou o banco fechado: o bloqueio diz por que apareceu. Sai na proxima abertura.
+  Object? get falhaQueFechou => _falhaQueFechou;
+
+  /// O nucleo esta' sem banco aberto (a restauracao falhou e o de antes nao reabriu).
+  Future<bool> _bancoFechado() async {
+    try {
+      await nucleo.marca();
+      return false;
+    } on Falha catch (falha) {
+      return falha.codigo == 'sessao.fechada';
+    }
   }
 
   /// Fecha o banco. Dos dados de exemplo, volta para onde o aparelho estava (primeira abertura ou bloqueio).
@@ -546,6 +575,7 @@ class Sessao extends ChangeNotifier {
     final espacos = await _garantirEspaco();
     _espaco = espacos.first;
     _demonstracao = demonstracao;
+    _falhaQueFechou = null;
     _fase = Fase.aberta;
     _deQuemUsa = !demonstracao;
     await recarregar();
@@ -850,10 +880,10 @@ class Sessao extends ChangeNotifier {
   /// programa com nome parecido fica.
   Future<void> _apagarOsVelhos(String pasta, String feito) async {
     try {
-      final amanha = agora().millisecondsSinceEpoch + _umDiaMs;
+      final agoraMs = agora().millisecondsSinceEpoch;
       final achados = [
         for (final backup in await destino.listar(pasta))
-          if (backup.nome != feito && backup.modificadoMs <= amanha) backup,
+          if (backup.nome != feito && backup.modificadoMs <= agoraMs) backup,
       ];
       achados.sort((a, b) {
         final porData = b.modificadoMs.compareTo(a.modificadoMs);
@@ -978,6 +1008,10 @@ class Sessao extends ChangeNotifier {
       if (!pelaFrase && conferidaAntes && _recusadoAoConferir(erro)) {
         await preferencias.marcarFrase(conferida: true);
       }
+      if (_fase == Fase.aberta && await _bancoFechado()) {
+        _falhaQueFechou = erro;
+        await bloquear();
+      }
       rethrow;
     }
     // o banco ja' e' o do backup: o que vem depois nao pode impedir as listas dele de abrir, nem fazer a tela dizer
@@ -1034,8 +1068,6 @@ class Sessao extends ChangeNotifier {
 
 /// Sem backup ha' este tempo, com lancamentos, o Inicio avisa.
 const int semBackupAvisaMs = 7 * 24 * 60 * 60 * 1000;
-
-const int _umDiaMs = 24 * 60 * 60 * 1000;
 
 /// O automatico so' grava se o ultimo backup tem pelo menos isto.
 const int intervaloDoAutomaticoMs = 20 * 60 * 60 * 1000;

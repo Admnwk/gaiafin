@@ -400,6 +400,13 @@ void main() {
       final banca = await montar(tester, comBanco: true);
       await banca.preferencias.marcarFrase(conferida: false);
       banca.nucleo.sumiu = true;
+      for (var i = 0; i < 5; i++) {
+        await digitar(tester, '99999999');
+      }
+      expect(
+        textoDe(tester, 'aviso_do_bloqueio'),
+        contains('Muitas tentativas'),
+      );
       Future<void> pelaFrase() async {
         await tocar(tester, find.text('Esqueci o PIN'));
         await escrever(tester, const Key('frase'), fraseDeMentira);
@@ -415,6 +422,8 @@ void main() {
       await tocar(tester, find.byKey(const Key('agora_nao')));
       expect(find.text('Digite o seu PIN'), findsOneWidget);
       expect(banca.nucleo.sumiu, isTrue);
+      // o que o PIN esquecido deixou na tela (o erro, a espera) nao vale para o novo
+      expect(textoDe(tester, 'aviso_do_bloqueio'), isEmpty);
 
       await pelaFrase();
       await tocar(tester, find.byKey(const Key('comecar_vazio')));

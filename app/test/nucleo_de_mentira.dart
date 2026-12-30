@@ -263,12 +263,16 @@ class NucleoDeMentira with _Importacao, _Captura implements Nucleo {
     exemplo = false;
   }
 
+  /// Lancado (uma vez) pelo proximo [comecarVazio], com o segredo ja' aceito (o disco que falhou ao criar).
+  Object? excecaoAoComecar;
+
   /// O arquivo do banco nao esta' no lugar; volta a existir (vazio) com [comecarVazio].
   bool sumiu = false;
 
   @override
   Future<void> comecarVazio(String segredo) async {
     _conferir(segredo);
+    _lancar(() => excecaoAoComecar, () => excecaoAoComecar = null);
     if (sumiu) _meus = _Dados();
     sumiu = false;
     aberto = true;
@@ -1412,12 +1416,16 @@ class NucleoDeMentira with _Importacao, _Captura implements Nucleo {
     final depois = excecaoDepoisDaTroca;
     if (depois != null) {
       excecaoDepoisDaTroca = null;
+      if (fechaAoFalhar) aberto = false;
       throw depois;
     }
   }
 
   /// Lancado (uma vez) pela proxima restauracao por cima DEPOIS de trocar o banco (a pasta que nao sincronizou).
   Object? excecaoDepoisDaTroca;
+
+  /// Com [excecaoDepoisDaTroca], o banco nao reabre (como na ponte quando a troca ficou pela metade).
+  bool fechaAoFalhar = false;
 
   /// Lancado (uma vez) pela proxima pergunta se ha' senha do backup.
   Object? excecaoNaSenhaDoBackup;

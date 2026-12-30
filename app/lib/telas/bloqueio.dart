@@ -46,6 +46,7 @@ class _EstadoDoBloqueio extends State<TelaBloqueio> with UmaDeCadaVez {
   @override
   void initState() {
     super.initState();
+    _erro = _porQueFechou;
     _esperar(_sessao.guarda?.esperaS ?? 0);
     _oferecerBiometria();
   }
@@ -55,6 +56,14 @@ class _EstadoDoBloqueio extends State<TelaBloqueio> with UmaDeCadaVez {
     _relogio?.cancel();
     _senha.dispose();
     super.dispose();
+  }
+
+  /// O motivo de o aplicativo ter vindo parar aqui sozinho, se houve um.
+  String? get _porQueFechou {
+    final falha = _sessao.falhaQueFechou;
+    return falha == null
+        ? null
+        : 'A restauração não terminou. ${textoDaFalha(falha)}';
   }
 
   /// Conta a espera segundo a segundo; no fim, a tentativa volta a valer.
@@ -93,7 +102,7 @@ class _EstadoDoBloqueio extends State<TelaBloqueio> with UmaDeCadaVez {
       // quem cancelou sabe que cancelou: so' as outras falhas viram aviso
       final codigo = erro is Falha ? erro.codigo : null;
       _erro = switch (codigo) {
-        'cofre.cancelado' => null,
+        'cofre.cancelado' => _porQueFechou,
         // comecar vazio pede o segredo
         'banco.sumiu' =>
           '${textoDaFalha(erro)} Entre com o PIN ou a senha para continuar.',
@@ -163,7 +172,13 @@ class _EstadoDoBloqueio extends State<TelaBloqueio> with UmaDeCadaVez {
         sessao: _sessao,
         aoVoltar: () => setState(() => _recuperando = false),
         aoSumir: (segredo) {
-          setState(() => _recuperando = false);
+          // o erro e a espera eram do segredo esquecido: o novo comeca do zero
+          setState(() {
+            _recuperando = false;
+            _erro = null;
+            _digitado = '';
+            _esperar(_sessao.guarda?.esperaS ?? 0);
+          });
           unawaited(_oferecerVazio(segredo, segredoNovo: true));
         },
       );

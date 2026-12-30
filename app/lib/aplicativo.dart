@@ -36,6 +36,7 @@ class Aplicativo extends StatefulWidget {
 class _EstadoDoAplicativo extends State<Aplicativo>
     with WidgetsBindingObserver {
   final _navegador = GlobalKey<NavigatorState>();
+  final _avisos = GlobalKey<ScaffoldMessengerState>();
   late Fase _fase = widget.sessao.fase;
   DateTime? _saiuDaTela;
 
@@ -79,6 +80,12 @@ class _EstadoDoAplicativo extends State<Aplicativo>
     if (_sessao.fase == _fase) return;
     _fase = _sessao.fase;
     _navegador.currentState?.popUntil((rota) => rota.isFirst);
+    // o aviso do rodape (com o Desfazer) mora fora das telas: nao fica por cima do bloqueio
+    if (_fase != .aberta) {
+      _avisos.currentState
+        ?..clearSnackBars()
+        ..removeCurrentSnackBar();
+    }
   }
 
   /// Com os dados de quem usa abertos e na tela, conta a ociosidade e espera a meia-noite; fora disso, nada conta.
@@ -179,6 +186,7 @@ class _EstadoDoAplicativo extends State<Aplicativo>
           title: 'gaiafin',
           debugShowCheckedModeBanner: false,
           navigatorKey: _navegador,
+          scaffoldMessengerKey: _avisos,
           locale: const Locale('pt', 'BR'),
           supportedLocales: const [Locale('pt', 'BR')],
           localizationsDelegates: GlobalMaterialLocalizations.delegates,

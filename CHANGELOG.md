@@ -16,6 +16,8 @@ O formato segue a ideia de um registro por versão, do mais novo para o mais ant
 - O arquivo dos dados que sumiu do lugar não vira mais um banco vazio calado: o aplicativo avisa, e só começa vazio se
   quem usa escolher. A pasta do backup automático é desligada nessa hora, para os backups bons não saírem dela.
 - Restauração de backup recusada na última etapa deixa o banco que havia inteiro, com a gravação mais recente.
+- Restauração que falha e deixa o banco fechado leva à tela de bloqueio, com o motivo.
+- O aviso do rodapé (com o "Desfazer") não fica mais por cima da tela bloqueada.
 - Com o relógio do aparelho que já esteve adiantado, o backup recém-feito não é mais apagado no lugar dos antigos.
 - A frase de recuperação nova, ou o PIN trocado, valia sem o aplicativo dizer quando o aparelho recusava só o último
   passo da gravação: agora a troca que valeu é mostrada como feita.
