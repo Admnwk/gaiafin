@@ -50,9 +50,8 @@ class Avisos private constructor(private val contexto: Context) {
      */
     fun contarPerdido(marca: String) {
         synchronized(TRAVA) {
-            // uma marca por linha: ela e' base64, nunca tem quebra
-            val contados = gaveta.getString(CONTADOS, null).orEmpty().lines().filter { it.isNotEmpty() }
-            if (marca in contados) return
+            val contados = contados()
+            if (marca in contados || marca + MOSTRADO in contados) return
             val atual = gaveta.getInt(PERDIDOS, 0)
             val gravou = gaveta.edit()
                 .putInt(PERDIDOS, if (atual == Int.MAX_VALUE) atual else atual + 1)
@@ -61,6 +60,26 @@ class Avisos private constructor(private val contexto: Context) {
             if (!gravou) throw IOException("perdidos: gravar")
         }
     }
+
+    /**
+     * O aviso entrou na fila. Se ele estava contado como perdido e a tela ainda nao disse, a conta se desfaz; se ja'
+     * disse, a tela conta que ele entrou.
+     */
+    fun chegou(marca: String) {
+        synchronized(TRAVA) {
+            val contados = contados()
+            if (marca !in contados) return
+            val gravou = gaveta.edit()
+                .putInt(PERDIDOS, (gaveta.getInt(PERDIDOS, 0) - 1).coerceAtLeast(0))
+                .putString(CONTADOS, (contados - marca).joinToString("\n"))
+                .commit()
+            if (!gravou) throw IOException("perdidos: gravar")
+        }
+    }
+
+    /** As marcas dos perdidos, uma por linha (elas sao base64, sem quebra nem espaco); [MOSTRADO] = a tela ja' contou. */
+    private fun contados(): List<String> =
+        gaveta.getString(CONTADOS, null).orEmpty().lines().filter { it.isNotEmpty() }
 
     private fun vistos(): JSONObject = try {
         JSONObject(gaveta.getString(VISTOS, null) ?: "{}")
@@ -197,7 +216,16 @@ class Avisos private constructor(private val contexto: Context) {
         Fila.de(contexto).apagarAte(epoca, ate, perdidos, recomecada)
         synchronized(TRAVA) {
             val atual = gaveta.getInt(PERDIDOS, 0)
-            if (!gaveta.edit().putInt(PERDIDOS, (atual - fora).coerceAtLeast(0)).commit()) throw IOException()
+            // a tela contou os `fora` mais antigos; o que se perdeu depois da leitura segue por contar
+            var mostrados = 0
+            val contados = contados().map {
+                if (it.endsWith(MOSTRADO) || mostrados == fora) it else (it + MOSTRADO).also { mostrados++ }
+            }
+            val gravou = gaveta.edit()
+                .putInt(PERDIDOS, (atual - fora).coerceAtLeast(0))
+                .putString(CONTADOS, contados.joinToString("\n"))
+                .commit()
+            if (!gravou) throw IOException()
         }
     }
 
@@ -207,6 +235,7 @@ class Avisos private constructor(private val contexto: Context) {
         private const val GAVETA = "gaiafin.avisos"
         private const val LIGADOS = "ligados"
         private const val CONTADOS = "contados"
+        private const val MOSTRADO = " mostrado"
         private const val VISTOS = "vistos"
         private const val PERDIDOS = "perdidos"
         private const val VISTOS_MAXIMO = 100

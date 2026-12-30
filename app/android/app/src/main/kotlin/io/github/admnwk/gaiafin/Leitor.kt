@@ -77,7 +77,11 @@ class Leitor : NotificationListenerService() {
         Fila.TRABALHO.execute {
             try {
                 avisos.anotarVisto(pacote)
-                if (guardar?.invoke() == false) perdido(avisos, aviso, "fila cheia")
+                when (guardar?.invoke()) {
+                    true -> avisos.chegou(marca(aviso))
+                    false -> perdido(avisos, aviso, "fila cheia")
+                    null -> Unit
+                }
             } catch (e: Exception) {
                 // cofre de chaves, disco cheio, falha interna do sistema: conta, nunca derruba o aplicativo
                 perdido(avisos, aviso, e.javaClass.simpleName)
@@ -90,12 +94,16 @@ class Leitor : NotificationListenerService() {
         // so' o nome da falha vai ao registro, nunca o texto do aviso
         Log.w(ETIQUETA, "aviso nao guardado: $motivo")
         try {
-            avisos.contarPerdido(Fila.identidade(aviso.packageName, aviso.key, aviso.postTime.toString()))
+            avisos.contarPerdido(marca(aviso))
         } catch (e: Exception) {
             // CALADO-OK: nem a contagem grava (disco cheio); o registro do sistema e' o ultimo lugar que sabe
             Log.w(ETIQUETA, "perdido nao contado: ${e.javaClass.simpleName}")
         }
     }
+
+    /** Diz qual e' o aviso sem levar nada do conteudo dele. */
+    private fun marca(aviso: StatusBarNotification): String =
+        Fila.identidade(aviso.packageName, aviso.key, aviso.postTime.toString())
 
     private companion object {
         const val ETIQUETA = "gaiafin.leitor"
