@@ -378,6 +378,50 @@ fn primeira_abertura_interrompida_segue_sem_dizer_que_os_dados_sumiram() {
     assert_eq!(codigo(abrir()), "banco.sumiu");
 }
 
+/// A primeira abertura que falha com a guarda ja' gravada deixa dito que o banco nunca existiu: a proxima cria o banco
+/// em vez de dizer que os dados sumiram.
+#[test]
+fn o_banco_que_nao_chegou_a_nascer_nasce_na_proxima_abertura() {
+    let _vez = vez();
+    let pasta = tempfile::tempdir().expect("pasta");
+    let estorvo = pasta.path().join("gaiafin.db-journal");
+    std::fs::create_dir(&estorvo).expect("no lugar do registro do banco");
+    criar_guarda(texto(&pasta), PIN.to_string(), TipoDeSegredo::Pin).expect_err("sem banco");
+    assert!(
+        matches!(situacao_da_guarda(texto(&pasta)), Ok(Some(_))),
+        "a guarda foi gravada"
+    );
+
+    std::fs::remove_dir(&estorvo).expect("tirar");
+    abrir_com_segredo(texto(&pasta), PIN.to_string()).expect("o banco nasce agora");
+    assert!(espacos().expect("espacos").is_empty());
+}
+
+/// Com a guarda no lugar e o banco sumido, a criacao recusada nao muda nada: a abertura seguinte continua dizendo que
+/// os dados sumiram, em vez de criar um banco vazio.
+#[test]
+fn criar_de_novo_com_o_banco_sumido_nao_esconde_que_ele_sumiu() {
+    let _vez = vez();
+    let (pasta, _, _) = com_banco(100, PIN, "Casa");
+    fechar();
+    let banco = pasta.path().join("gaiafin.db");
+    std::fs::remove_file(&banco).expect("apagar");
+
+    assert_eq!(
+        codigo(criar_guarda(
+            texto(&pasta),
+            PIN.to_string(),
+            TipoDeSegredo::Pin
+        )),
+        "guarda.ja_existe"
+    );
+    assert_eq!(
+        codigo(abrir_com_segredo(texto(&pasta), PIN.to_string())),
+        "banco.sumiu"
+    );
+    assert!(!banco.exists());
+}
+
 /// Com a restauracao por desfazer e o registro auxiliar ainda de lado, abrir o banco sem ele perderia o que so' esta'
 /// nele: a abertura desfaz antes e, se nao conseguir, recusa.
 #[cfg(windows)]
