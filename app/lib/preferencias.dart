@@ -379,13 +379,12 @@ class Preferencias extends ChangeNotifier {
         _falhaDoBackupMs = ms;
       });
 
-  /// O banco foi trocado por um restaurado: o "ultimo backup" era do banco que saiu. Com [soOAvulso], fica o que se
-  /// sabe da pasta do automatico.
-  Future<void> esquecerUltimoBackup({bool soOAvulso = false}) => _mudar(() {
+  /// O banco foi trocado por um restaurado: o "ultimo backup" era do banco que saiu. Com [manterAMarca] (nao se
+  /// sabe se ele trocou mesmo), a marca fica para o automatico comparar.
+  Future<void> esquecerUltimoBackup({bool manterAMarca = false}) => _mudar(() {
     _backupAvulsoMs = null;
-    if (soOAvulso) return;
     _ultimoBackupMs = null;
-    _marcaDoUltimoBackup = null;
+    if (!manterAMarca) _marcaDoUltimoBackup = null;
     _semBackupDesdeMs = null;
   });
 
@@ -394,21 +393,25 @@ class Preferencias extends ChangeNotifier {
   Future<void> backupAvulso(int ms) =>
       _mudarGosto(() => _backupAvulsoMs = ms, 'do backup salvo em outro lugar');
 
+  /// O ultimo backup da pasta e' igual ao banco de agora: a data que foi esquecida, ou que esta' no futuro, vira a de
+  /// agora. Nao lanca.
+  Future<void> backupDaPastaAindaVale(int agoraMs) async {
+    final ultimo = _ultimoBackupMs;
+    if (ultimo != null && ultimo <= agoraMs) return;
+    await _mudarGosto(() => _ultimoBackupMs = agoraMs, 'do ultimo backup');
+  }
+
   /// O aplicativo com esta anotacao nao existia antes disto: hora menor e' relogio que perdeu a data.
   static final _relogioZeradoAntesDe = DateTime.utc(2026, 12);
 
   /// A data anotada com o relogio adiantado vira a de agora: o que ja' aconteceu foi, no mais tardar, agora. Deixada no
   /// futuro, ela calaria o aviso do Inicio ate' 7 dias depois de o relogio chegar la'. Com a pasta do automatico, o
-  /// ultimo backup so' muda com [aDaPastaTambem]: por ele o automatico ja' grava outro, sem esperar as 20 h. Relogio
+  /// ultimo backup fica como esta': por ele o automatico ja' grava outro, sem esperar as 20 h. Relogio
   /// antes de [_relogioZeradoAntesDe] e' que esta' errado: as datas ficam. Nao lanca.
-  Future<void> trazerDatasFuturas(
-    int agoraMs, {
-    bool aDaPastaTambem = false,
-  }) async {
+  Future<void> trazerDatasFuturas(int agoraMs) async {
     if (agoraMs < _relogioZeradoAntesDe.millisecondsSinceEpoch) return;
     bool futura(int? ms) => ms != null && ms > agoraMs;
-    final ultimo =
-        (aDaPastaTambem || _pastaDoBackup == null) && futura(_ultimoBackupMs);
+    final ultimo = _pastaDoBackup == null && futura(_ultimoBackupMs);
     final avulso = futura(_backupAvulsoMs);
     final semDesde = futura(_semBackupDesdeMs);
     if (!ultimo && !avulso && !semDesde) return;

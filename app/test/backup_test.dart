@@ -704,14 +704,62 @@ void main() {
         'arquivo.falha',
       );
       final feitos = banca.nucleo.backupsFeitos;
-      expect(banca.preferencias.backupAvulsoMs, isNull);
+      expect(banca.sessao.ultimoBackupDeTodosMs, isNull);
+      banca.agora = banca.agora.add(const Duration(minutes: 1));
+      await banca.sessao.backupAutomatico();
+      expect(banca.nucleo.backupsFeitos, feitos);
+      // conferido pela marca: o da pasta e' destes dados
       expect(
         banca.preferencias.ultimoBackupMs,
         banca.agora.millisecondsSinceEpoch,
       );
-      banca.agora = banca.agora.add(const Duration(days: 1));
+    });
+
+    test('restauracao que falhou depois de trocar, com pasta: o banco novo ganha backup sem esperar as 20 h', () async {
+      final banca = await _aberta();
+      await _lancar(banca);
+      await _comPasta(banca);
+      banca.nucleo.excecaoDepoisDaTroca = const Falha(
+        codigo: 'arquivo.falha',
+        esperaS: 0,
+      );
+      expect(
+        await _codigo(
+          () => banca.sessao.restaurarPorCima(
+            banca.nucleo.backupDeOutroAparelho(),
+            AberturaDoBackup.frase,
+            fraseDeMentira,
+            pin,
+          ),
+        ),
+        'arquivo.falha',
+      );
+      expect(banca.sessao.ultimoBackupDeTodosMs, isNull);
+      final feitos = banca.nucleo.backupsFeitos;
+      banca.agora = banca.agora.add(const Duration(minutes: 1));
       await banca.sessao.backupAutomatico();
-      expect(banca.nucleo.backupsFeitos, feitos);
+      expect(banca.nucleo.backupsFeitos, feitos + 1);
+    });
+
+    test('restaurado: a chave velha sai do cofre antes de o disco demorar com as preferencias', () async {
+      final banca = await _aberta(biometria: true);
+      await banca.sessao.ligarBiometria();
+      await _comPasta(banca);
+      final ordem = <String>[];
+      banca.preferencias.addListener(() {
+        if (banca.preferencias.ultimoBackupMs == null) {
+          ordem.add(banca.cofre.chave == null ? 'sem a velha' : 'com a velha');
+        }
+      });
+      banca.cofre.aoGuardar = () async => ordem.add('o dedo');
+      await banca.sessao.restaurarPorCima(
+        banca.nucleo.backupDeOutroAparelho(),
+        AberturaDoBackup.frase,
+        fraseDeMentira,
+        pin,
+      );
+      expect(ordem.take(2), ['sem a velha', 'o dedo']);
+      expect(banca.cofre.chave!.first, 9);
     });
 
     test(

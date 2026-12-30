@@ -988,10 +988,9 @@ class Sessao extends ChangeNotifier {
     try {
       await _naFilaDoBackup(() async {
         if (await nucleo.marca() == preferencias.marcaDoUltimoBackup) {
-          // o backup da pasta e' igual ao banco de agora: a data anotada com o relogio adiantado pode ser a de agora
-          await preferencias.trazerDatasFuturas(
+          // o backup da pasta e' igual ao banco de agora: a data esquecida, ou a do relogio adiantado, e' a de agora
+          await preferencias.backupDaPastaAindaVale(
             agora().millisecondsSinceEpoch,
-            aDaPastaTambem: true,
           );
           return;
         }
@@ -1092,26 +1091,25 @@ class Sessao extends ChangeNotifier {
       if (!pelaFrase && conferidaAntes && _recusadoAoConferir(erro)) {
         await preferencias.marcarFrase(conferida: true);
       }
-      // sem saber se o banco trocou, o backup de antes nao pode passar por backup do que ficou no lugar. Com a pasta,
-      // o ultimo dela fica: o automatico compara a marca e so' grava outro se o banco trocou mesmo
+      // sem saber se o banco trocou, o backup de antes nao pode passar por backup do que ficou no lugar. A marca
+      // fica: por ela o automatico, sem esperar as 20 h, so' grava outro se o banco trocou mesmo
       if (!_recusadoAoConferir(erro)) {
-        await _esquecerBackupDoBancoQueSaiu(
-          soOAvulso: preferencias.pastaDoBackup != null,
-        );
+        await _esquecerBackupDoBancoQueSaiu(manterAMarca: true);
       }
       await _dizerQueNaoRestaurou(erro);
       rethrow;
     }
     // o banco ja' e' o do backup: o que vem depois nao pode impedir as listas dele de abrir, nem fazer a tela dizer
-    // que a restauracao falhou. O backup do banco que saiu e' esquecido antes da biometria, que espera o dedo; nao
-    // lanca, e a chave velha do cofre sai de qualquer jeito.
-    await _esquecerBackupDoBancoQueSaiu();
+    // que a restauracao falhou. A chave velha sai do cofre primeiro; a nova espera o dedo e fica por ultimo.
+    var comBiometria = false;
     try {
-      await _refazerBiometria();
+      comBiometria = await _apagarChaveVelha();
     } on Object catch (erro, pilha) {
       // CALADO-OK: a biometria aparece desligada nos Ajustes; o PIN ou a senha abrem
       _relatar(erro, pilha, 'ao refazer a biometria depois de restaurar');
     }
+    await _esquecerBackupDoBancoQueSaiu();
+    if (comBiometria) await _guardarChaveNova();
     // conferida nao lanca (`Preferencias.marcarFrase`)
     if (pelaFrase) await preferencias.marcarFrase(conferida: true);
     await _abrirListas(demonstracao: false);
@@ -1119,29 +1117,35 @@ class Sessao extends ChangeNotifier {
 
   /// O "ultimo backup" era dos dados que sairam, e o seletor que ficou aberto tambem. Nao lanca. Muda na memoria antes
   /// de gravar (`Preferencias._mudar`): o automatico desta sessao ja' ve o ultimo esquecido.
-  Future<void> _esquecerBackupDoBancoQueSaiu({bool soOAvulso = false}) async {
+  Future<void> _esquecerBackupDoBancoQueSaiu({
+    bool manterAMarca = false,
+  }) async {
     _bancoDeAgora = Object();
     try {
-      await preferencias.esquecerUltimoBackup(soOAvulso: soOAvulso);
+      await preferencias.esquecerUltimoBackup(manterAMarca: manterAMarca);
     } on Object catch (erro, pilha) {
       // CALADO-OK: a memoria ja' mudou; no disco, a proxima gravacao das preferencias leva o mapa inteiro
       _relatar(erro, pilha, 'ao esquecer o ultimo backup depois de restaurar');
     }
   }
 
-  /// A chave do cofre era a do banco que saiu: sai do cofre e, com a biometria ligada, entra a nova (pede o dedo).
-  /// Qualquer passo que falhar deixa a biometria desligada, nunca a chave velha valendo.
-  Future<void> _refazerBiometria() async {
+  /// A chave do cofre era a do banco que saiu: sai do cofre, e a biometria fica desligada ate' a nova entrar. Devolve
+  /// se ela estava ligada e a chave nova pode ser guardada; se a velha nao saiu, a biometria segue desligada.
+  Future<bool> _apagarChaveVelha() async {
     final comBiometria = preferencias.biometria;
     try {
       await desligarBiometria();
+      return comBiometria;
     } on Object catch (erro, pilha) {
       // CALADO-OK: a biometria aparece desligada nos Ajustes; o PIN ou a senha abrem
       _relatar(erro, pilha, 'ao apagar a chave velha do cofre');
       await preferencias.usarBiometria(false);
-      return;
+      return false;
     }
-    if (!comBiometria) return;
+  }
+
+  /// Com a biometria que estava ligada, a chave do banco novo entra no cofre (pede o dedo). Nao lanca.
+  Future<void> _guardarChaveNova() async {
     try {
       await ligarBiometria();
     } on Object catch (erro, pilha) {
