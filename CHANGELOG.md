@@ -27,6 +27,8 @@ O formato segue a ideia de um registro por versão, do mais novo para o mais ant
 - Biometria com o dado guardado estragado é desligada e pede o PIN ou a senha, em vez de falhar toda vez.
 - Aviso do banco que chega com o leitor fora do ar (aparelho que acabou de reiniciar, ou aplicativo derrubado por falta
   de memória) não se perde mais: ao voltar, o leitor busca os que ainda estão na barra de notificações.
+- O backup salvo em outro lugar agora aparece como o último backup e adia o lembrete do Início; antes, a tela seguia
+  dizendo que nenhum tinha sido feito. Ao começar vazio, o último backup dos dados que sumiram deixa de contar.
 
 ## 0.1.0-alpha.2
 

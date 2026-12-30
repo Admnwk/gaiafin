@@ -190,14 +190,24 @@ class Sessao extends ChangeNotifier {
   bool get biometriaDisponivel => _biometriaDisponivel;
 
   /// O cartao do Inicio sobre o backup: o ultimo falhou, ou ha' lancamentos e nenhum backup ha' 7 dias ou mais
-  /// (sem backup nenhum, 7 dias desde que o banco foi visto com lancamento).
+  /// (sem backup nenhum, 7 dias desde que o banco foi visto com lancamento). O salvo em outro lugar tambem conta.
   bool get backupPedeAtencao {
     if (_fase != Fase.aberta || _demonstracao) return false;
     if (preferencias.falhaDoBackup != null) return true;
     if (!_temLancamento) return false;
-    final desde = preferencias.ultimoBackupMs ?? preferencias.semBackupDesdeMs;
+    final desde = ultimoBackupDeTodosMs ?? preferencias.semBackupDesdeMs;
     return desde != null &&
         agora().millisecondsSinceEpoch - desde >= semBackupAvisaMs;
+  }
+
+  /// Quando foi o backup mais novo destes dados, na pasta do automatico ou salvo em outro lugar.
+  int? get ultimoBackupDeTodosMs {
+    final (daPasta, avulso) = (
+      preferencias.ultimoBackupMs,
+      preferencias.backupAvulsoMs,
+    );
+    if (daPasta == null || avulso == null) return daPasta ?? avulso;
+    return daPasta > avulso ? daPasta : avulso;
   }
 
   /// Muda a cada gravacao: as listas que dependem do banco releem quando ela muda.
@@ -346,7 +356,17 @@ class Sessao extends ChangeNotifier {
         if (_recusadoAoConferir(erro)) await _devolverPasta(pasta);
         rethrow;
       }
-      if ((await nucleo.espacos()).isNotEmpty) await _devolverPasta(pasta);
+      if ((await nucleo.espacos()).isNotEmpty) {
+        await _devolverPasta(pasta);
+        return;
+      }
+      // o "ultimo backup" era dos dados que sumiram: o banco novo ainda nao tem nenhum
+      try {
+        await preferencias.esquecerUltimoBackup();
+      } on Object catch (erro, pilha) {
+        // CALADO-OK: a memoria ja' mudou; no disco, a proxima gravacao das preferencias leva o mapa inteiro
+        _relatar(erro, pilha, 'ao esquecer o ultimo backup do banco sumido');
+      }
     });
     await _abrirListas(demonstracao: false);
   }
@@ -969,9 +989,13 @@ class Sessao extends ChangeNotifier {
   /// Faz um backup e salva onde quem usa escolher. `false` se desistiu. O backup e' conferido antes de sair.
   Future<bool> exportarBackup() async {
     _exigirDadosDeQuemUsa();
+    // a hora dos dados, nao a de quando quem usa terminou de escolher o lugar
+    final quando = agora().millisecondsSinceEpoch;
     final bytes = await nucleo.fazerBackup();
     await nucleo.conferirBackup(bytes);
-    return destino.exportar(nomeDoBackup(agora()), bytes);
+    if (!await destino.exportar(nomeDoBackup(agora()), bytes)) return false;
+    await preferencias.backupAvulso(quando);
+    return true;
   }
 
   /// Escolhe o arquivo do backup a restaurar; `null` se desistiu.

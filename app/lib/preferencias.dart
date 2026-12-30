@@ -70,6 +70,7 @@ class Preferencias extends ChangeNotifier {
   String? _falhaDoBackup;
   int? _falhaDoBackupMs;
   int? _semBackupDesdeMs;
+  int? _backupAvulsoMs;
 
   /// As gravacoes, uma de cada vez e na ordem: duas juntas podiam terminar ao contrario e deixar a velha valendo.
   Future<void> _gravacao = Future<void>.value();
@@ -104,6 +105,10 @@ class Preferencias extends ChangeNotifier {
   /// Desde quando o banco tem lancamento e nenhum backup feito por este aparelho (o aviso do Inicio conta daqui).
   int? get semBackupDesdeMs => _semBackupDesdeMs;
 
+  /// Quando quem usa salvou um backup destes dados em outro lugar. Nao conta para o automatico: o aplicativo nao
+  /// alcanca aquele arquivo de novo, e a pasta do automatico continua precisando do dela.
+  int? get backupAvulsoMs => _backupAvulsoMs;
+
   Future<void> carregar() async {
     final v = await _armazem.ler();
     _modo = ThemeMode.values.firstWhere(
@@ -128,6 +133,7 @@ class Preferencias extends ChangeNotifier {
     _falhaDoBackup = falha is String && falha.isNotEmpty ? falha : null;
     _falhaDoBackupMs = _inteiro(v['falha_do_backup_ms']);
     _semBackupDesdeMs = _inteiro(v['sem_backup_desde_ms']);
+    _backupAvulsoMs = _inteiro(v['backup_avulso_ms']);
     notifyListeners();
   }
 
@@ -187,6 +193,7 @@ class Preferencias extends ChangeNotifier {
       'falha_do_backup': _falhaDoBackup,
       'falha_do_backup_ms': _falhaDoBackupMs,
       'sem_backup_desde_ms': _semBackupDesdeMs,
+      'backup_avulso_ms': _backupAvulsoMs,
     };
     final feita = _gravacao.then((_) => _armazem.gravar(valores));
     // a gravacao leva o mapa inteiro: a ultima que deu certo deixa o disco igual a' memoria
@@ -324,7 +331,13 @@ class Preferencias extends ChangeNotifier {
     _ultimoBackupMs = null;
     _marcaDoUltimoBackup = null;
     _semBackupDesdeMs = null;
+    _backupAvulsoMs = null;
   });
+
+  /// Um backup foi salvo em outro lugar. Nao lanca: o arquivo ja' esta' salvo; sem a anotacao no disco, a proxima
+  /// abertura so' volta a lembrar do backup antes da hora.
+  Future<void> backupAvulso(int ms) =>
+      _mudarGosto(() => _backupAvulsoMs = ms, 'do backup salvo em outro lugar');
 
   /// Anota a primeira vez que o banco foi visto com lancamento e sem backup.
   Future<void> semBackupDesde(int ms) => _mudar(() => _semBackupDesdeMs = ms);
