@@ -150,6 +150,36 @@ void main() {
       expect((salvo.valor, salvo.descricao), (-2350, '99 taxi 12,00'));
     });
 
+    testWidgets('trocar no teclado o valor lido devolve o numero ao nome', (
+      tester,
+    ) async {
+      final banca = await _aberta(tester);
+      await _abrirLancar(tester);
+      await _linha(tester, 'uber 99');
+      expect(textoDe(tester, 'valor'), dinheiro(-9900));
+      for (var i = 0; i < 4; i++) {
+        await tocar(tester, find.byKey(const Key('tecla_apagar')));
+      }
+      for (final digito in ['2', '5', '0', '0']) {
+        await tocar(tester, find.byKey(Key('tecla_$digito')));
+      }
+      await _salvar(tester);
+      final salvo = (await _movimentos(banca)).single;
+      expect((salvo.valor, salvo.descricao), (-2500, 'uber 99'));
+    });
+
+    testWidgets('a mudanca desfeita antes da pausa nao perde a pergunta', (
+      tester,
+    ) async {
+      await _aberta(tester);
+      await _abrirLancar(tester);
+      await _linha(tester, '99 taxi');
+      await tester.enterText(find.byKey(const Key('linha')), '99 tax');
+      await tester.pump(const Duration(milliseconds: 100));
+      await _linha(tester, '99 taxi');
+      expect(find.byKey(const Key('usar_valor')), findsOneWidget);
+    });
+
     testWidgets('o valor lido sai junto com o numero apagado da linha', (
       tester,
     ) async {
@@ -220,7 +250,8 @@ void main() {
       ),
       findsOneWidget,
     );
-    expect(textoDe(tester, 'restante'), dinheiro(0));
+    // o dinheiro ainda nao saiu: continua devido
+    expect(textoDe(tester, 'restante'), dinheiro(5000));
     // o que ja' esta' marcado nao se paga de novo
     expect(find.byKey(const Key('pagar_fatura')), findsNothing);
     final fatura = (await banca.nucleo.cartao(
@@ -352,7 +383,7 @@ void main() {
       await tocar(tester, find.byKey(const Key('caixa_no_inicio')));
       final item = (await banca.nucleo.caixa(banca.sessao.espaco)).single;
       expect(
-        find.textContaining('mandado esta linha com ${dinheiro(-10000)}'),
+        find.textContaining('com este código, de ${dinheiro(-10000)}'),
         findsOneWidget,
       );
       await tocar(tester, find.byKey(Key('novo_${item.id}')));

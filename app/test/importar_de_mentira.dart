@@ -146,12 +146,8 @@ List<bool> _jaMandadas(
   bool reescrita(int l, JaVista v) {
     final partes = partesDaChave(v.chave);
     if (partes == null) return false;
-    final (data, centavos, descricao) = partes;
-    final dias = diasEntre(linhas[l].data, data);
-    return centavos == linhas[l].valor &&
-        (dias == 0 ||
-            (dias <= janelaDoJaLancado &&
-                mesmaBase(descricao, dobrar(linhas[l].descricao))));
+    final (data, centavos, _) = partes;
+    return data == linhas[l].data && centavos == linhas[l].valor;
   }
 
   final gasta = List.filled(vistas.length, false);

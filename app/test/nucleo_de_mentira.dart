@@ -780,7 +780,9 @@ class NucleoDeMentira with _Importacao, _Captura implements Nucleo {
           int.parse(partes[0]) * 100 +
           (partes.length > 1 ? int.parse(partes[1].padRight(2, '0')) : 0);
     }
-    final semONumero = palavras.join(' ');
+    final comoDinheiro = i < 0
+        ? linha
+        : (List.of(inteira)..[i] = '${inteira[i]},00').join(' ');
     if (!certo) {
       palavras
         ..clear()
@@ -815,7 +817,7 @@ class NucleoDeMentira with _Importacao, _Captura implements Nucleo {
       valor: certo ? comSinal : null,
       duvida: certo || comSinal == null
           ? null
-          : ValorEmDuvida(valor: comSinal, linha: semONumero),
+          : ValorEmDuvida(valor: comSinal, linha: comoDinheiro),
       conta: conta,
       categoria: categoria,
       descricao: palavras.join(' '),
@@ -842,7 +844,9 @@ class NucleoDeMentira with _Importacao, _Captura implements Nucleo {
         if (m.destino == conta) {
           m.data.compareTo(hoje) > 0 ? marcado += m.valor : credito += m.valor;
         }
-        if (m.conta == conta) credito -= m.valor;
+        if (m.conta == conta && m.data.compareTo(hoje) <= 0) {
+          credito -= m.valor;
+        }
       } else if (m.conta == conta) {
         final mes = m.fatura ?? ciclo.faturaDaCompra(m.data);
         porFatura[mes] = (porFatura[mes] ?? 0) - m.valor;

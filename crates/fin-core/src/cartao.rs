@@ -68,6 +68,13 @@ pub struct Cartao {
     pub faturas: Vec<Fatura>,
 }
 
+/// O que passou pelo cartao em transferencias.
+struct Transferido {
+    entrou: Dinheiro,
+    vai_entrar: Dinheiro,
+    saiu: Dinheiro,
+}
+
 impl Banco {
     /// Lanca uma compra em `parcelas` parcelas, numa transacao so'. O valor e' repartido sem perder centavo (as
     /// primeiras parcelas levam a sobra); a parcela `k` fica com a data da compra mais `k` meses e, no cartao, com
@@ -228,9 +235,11 @@ impl Banco {
             let total = por_fatura.entry(*mes).or_insert(Dinheiro::ZERO);
             *total = total.somar(*valor)?;
         }
-        let entrou = self.entrou_por_transferencia(conta.id, "data <= ?2", hoje)?;
-        let vai_entrar = self.entrou_por_transferencia(conta.id, "data > ?2", hoje)?;
-        let saiu = self.saiu_por_transferencia(conta.id)?;
+        let Transferido {
+            entrou,
+            vai_entrar,
+            saiu,
+        } = self.transferido(conta.id, hoje)?;
         // o que cobre faturas: os pagamentos e o saldo inicial (negativo e' divida de antes do primeiro lancamento)
         let credito = Dinheiro::soma([entrou, conta.saldo_inicial])?.subtrair(saiu)?;
         let pagos = cobrir(&por_fatura, credito)?;
@@ -301,32 +310,23 @@ impl Banco {
         Ok(da_fatura)
     }
 
-    /// A soma das transferencias vivas para a conta que passam no filtro de data (`?2` e' o dia).
-    fn entrou_por_transferencia(
-        &self,
-        conta: Id,
-        quando: &str,
-        dia: Data,
-    ) -> Result<Dinheiro, Erro> {
-        let centavos: i64 = self.con.query_row(
-            &format!(
-                "SELECT coalesce(sum(valor), 0) FROM transferencia
-                 WHERE destino_id = ?1 AND excluido = 0 AND {quando}"
-            ),
-            (conta.to_string(), dia.to_string()),
-            |l| l.get(0),
+    /// O que entrou no cartao por transferencia (os pagamentos) e o que saiu dele, com o dia `hoje` separando o que ja'
+    /// aconteceu do que so' esta' marcado. Uma leitura so': a transferencia que outra janela muda de dia no meio nao se
+    /// conta duas vezes nem some. A saida marcada para depois ainda nao tirou nada do que esta' pago.
+    fn transferido(&self, conta: Id, hoje: Data) -> Result<Transferido, Erro> {
+        let (entrou, vai_entrar, saiu): (i64, i64, i64) = self.con.query_row(
+            "SELECT coalesce(sum(CASE WHEN destino_id = ?1 AND data <= ?2 THEN valor END), 0),
+                    coalesce(sum(CASE WHEN destino_id = ?1 AND data > ?2 THEN valor END), 0),
+                    coalesce(sum(CASE WHEN origem_id = ?1 AND data <= ?2 THEN valor END), 0)
+             FROM transferencia WHERE excluido = 0 AND (destino_id = ?1 OR origem_id = ?1)",
+            (conta.to_string(), hoje.to_string()),
+            |l| Ok((l.get(0)?, l.get(1)?, l.get(2)?)),
         )?;
-        Ok(Dinheiro::de_centavos(centavos))
-    }
-
-    /// A soma das transferencias vivas que saem da conta, de qualquer data.
-    fn saiu_por_transferencia(&self, conta: Id) -> Result<Dinheiro, Erro> {
-        let centavos: i64 = self.con.query_row(
-            "SELECT coalesce(sum(valor), 0) FROM transferencia WHERE origem_id = ?1 AND excluido = 0",
-            [conta.to_string()],
-            |l| l.get(0),
-        )?;
-        Ok(Dinheiro::de_centavos(centavos))
+        Ok(Transferido {
+            entrou: Dinheiro::de_centavos(entrou),
+            vai_entrar: Dinheiro::de_centavos(vai_entrar),
+            saiu: Dinheiro::de_centavos(saiu),
+        })
     }
 }
 

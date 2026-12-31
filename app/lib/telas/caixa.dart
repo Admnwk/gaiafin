@@ -442,8 +442,8 @@ class _LinhaDaCaixa extends StatelessWidget {
         _Pergunta(
           chave: 'outro_valor',
           texto:
-              'O banco já tinha mandado esta linha com ${dinheiro(antes.valor)}, em ${dia(antes.data)}. '
-              'Se for a mesma compra, descarte esta e corrija o valor da outra.',
+              'O banco já tinha mandado uma linha com este código, de ${dinheiro(antes.valor)} em ${dia(antes.data)}. '
+              'Se for a mesma compra, descarte esta${antes.valor == item.valor ? '' : ' e corrija o valor da outra'}.',
         ),
       if (item.candidatos.firstOrNull case final candidato?)
         _Pergunta(

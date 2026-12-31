@@ -343,19 +343,24 @@ mixin _Importacao {
       m.valor == item.linha.valor &&
       _livrePara(m, item, _imp.identidades);
 
-  /// O dia e o valor com que o banco ja' tinha mandado a mesma linha (mesmo numero e texto, ate' 3 dias).
+  /// O dia e o valor com que o banco ja' tinha mandado o que pode ser a linha: o mesmo numero a ate' 3 dias, com o
+  /// mesmo texto ou o mesmo valor.
   ValorDeAntes? _outroValor(_ItemNaCaixa item) {
     final fitid = item.planejada.fitid;
     if (fitid == null || semAOrdem(fitid) == fitid) return null;
     final base = semAOrdem(fitid);
-    for (final v in _vistas(item.conta)) {
-      final numero = v.fitid;
-      final partes = partesDaChave(v.chave);
-      if (numero == null || numero == fitid || partes == null) continue;
+    for (final outra in _imp.caixa) {
+      // o que veio no mesmo arquivo e' outra linha, e nao a mesma mandada de novo
+      if (outra.conta != item.conta || outra.importacao == item.importacao) {
+        continue;
+      }
+      final numero = outra.planejada.fitid;
+      final partes = partesDaChave(outra.planejada.chave);
+      if (numero == null || partes == null) continue;
       final (data, valor, descricao) = partes;
       if (mesmaBase(numero, base) &&
-          valor != item.linha.valor &&
-          mesmaBase(descricao, dobrar(item.linha.descricao)) &&
+          (valor == item.linha.valor ||
+              mesmaBase(descricao, dobrar(item.linha.descricao))) &&
           diasEntre(data, item.linha.data) <= janelaDoJaLancado) {
         return ValorDeAntes(data: data, valor: valor);
       }

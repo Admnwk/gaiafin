@@ -1,5 +1,5 @@
 {
-  "_leia": "Conta pura da importacao, feita a mao. planejar: linhas do extrato (na ordem do arquivo) contra o que a conta ja viu (fitid/chave) e os lancamentos digitados sem identidade (manuais). Chave = AAAA-MM-DD|centavos|descricao dobrada; repetida no arquivo ganha #2, #3 (o FITID tambem); a nova cuja chave a conta ja viu ganha o proximo #N livre. destino: nova, repetida ou instavel (banco que troca o FITID). FITID ja visto so' vale para a mesma linha (igual, ou o mesmo valor no mesmo dia, ou o mesmo valor e texto a ate 3 dias); o numero reaproveitado em outra compra entra como nova com o proximo #N. candidatos: os manuais do 'ja lancado?', o oferecido primeiro. regras: a categoria sugerida pela descricao. perto: as transferencias e os pares de outra conta do item, com o valor esperado (quem chama ja da o sinal) a ate 3 dias, do mais perto para o mais longe; empate, a data anterior, depois o menor id.",
+  "_leia": "Conta pura da importacao, feita a mao. planejar: linhas do extrato (na ordem do arquivo) contra o que a conta ja viu (fitid/chave) e os lancamentos digitados sem identidade (manuais). Chave = AAAA-MM-DD|centavos|descricao dobrada; repetida no arquivo ganha #2, #3 (o FITID tambem); a nova cuja chave a conta ja viu ganha o proximo #N livre. destino: nova, repetida ou instavel (banco que troca o FITID). FITID ja visto so' vale para a mesma linha (igual, ou o mesmo valor no mesmo dia); o numero reaproveitado em outra compra entra como nova com o proximo #N. candidatos: os manuais do 'ja lancado?', o oferecido primeiro. regras: a categoria sugerida pela descricao. perto: as transferencias e os pares de outra conta do item, com o valor esperado (quem chama ja da o sinal) a ate 3 dias, do mais perto para o mais longe; empate, a data anterior, depois o menor id.",
   "planejar": [
     {
       "nome": "arquivo novo, nada visto: tudo nova, acento sai da chave",
@@ -139,7 +139,7 @@
       ]
     },
     {
-      "nome": "o mesmo FITID e o mesmo texto: ate 3 dias e repetida, 4 dias e nova, outro valor e nova",
+      "nome": "o mesmo FITID e o mesmo texto em outro dia ou com outro valor: nova, e a caixa pergunta",
       "linhas": [
         { "data": "2026-12-08", "valor": -100, "descricao": "ALUGUEL #2", "fitid": "a" },
         { "data": "2026-12-09", "valor": -200, "descricao": "ALUGUEL", "fitid": "b" },
@@ -152,7 +152,7 @@
       ],
       "manuais": [],
       "espera": [
-        { "fitid": "a", "chave": "2026-12-08|-100|aluguel #2", "destino": "repetida", "candidatos": [] },
+        { "fitid": "a#2", "chave": "2026-12-08|-100|aluguel #2", "destino": "nova", "candidatos": [] },
         { "fitid": "b#2", "chave": "2026-12-09|-200|aluguel", "destino": "nova", "candidatos": [] },
         { "fitid": "c#2", "chave": "2026-12-05|-301|aluguel", "destino": "nova", "candidatos": [] }
       ]
@@ -269,7 +269,7 @@
       "vistas": [ { "fitid": "A1", "chave": "2026-12-05|-700|pao" } ],
       "manuais": [],
       "espera": [
-        { "fitid": "A1", "chave": "2026-12-06|-700|pao", "destino": "repetida", "candidatos": [] },
+        { "fitid": "A1#2", "chave": "2026-12-06|-700|pao", "destino": "nova", "candidatos": [] },
         { "fitid": "A2", "chave": "2026-12-05|-700|pao#2", "destino": "nova", "candidatos": [] }
       ]
     },

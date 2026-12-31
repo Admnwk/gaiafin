@@ -871,3 +871,26 @@ fn pagamento_marcado_para_depois_nao_paga_a_fatura_vencida() {
         )
     );
 }
+
+#[test]
+fn saida_do_cartao_marcada_para_depois_nao_desfaz_o_que_esta_pago() {
+    let mut b = bancada();
+    let casa = espaco(&mut b.banco, "Casa").id;
+    let corrente = conta(&mut b.banco, casa, "Corrente").id;
+    let visa = cartao(&mut b.banco, casa, 10, 20, None).id;
+    lancamento(&mut b.banco, casa, visa, -10_000, "2026-12-05");
+    transferencia(&mut b.banco, casa, corrente, visa, 10_000, "2026-12-30");
+    transferencia(&mut b.banco, casa, visa, corrente, 3000, "2027-01-01");
+    let primeira = |hoje: &str| {
+        let f = b.banco.cartao(visa, dia(hoje)).expect("cartao").faturas[0].clone();
+        (f.pago, f.agendado, f.restante, f.situacao)
+    };
+    assert_eq!(
+        primeira("2026-12-31"),
+        (c(10_000), c(0), c(0), SituacaoDaFatura::Paga)
+    );
+    assert_eq!(
+        primeira("2027-01-01"),
+        (c(7000), c(0), c(3000), SituacaoDaFatura::Vencida)
+    );
+}

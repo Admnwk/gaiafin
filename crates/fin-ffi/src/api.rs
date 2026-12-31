@@ -1781,7 +1781,7 @@ pub fn habitos(espaco: String) -> Result<Habitos, Falha> {
 pub struct ValorEmDuvida {
     /// O valor que ele seria, em centavos, ja' com o sinal.
     pub valor: i64,
-    /// A linha sem o numero: o que fica escrito se ele for o valor.
+    /// A linha com o numero escrito como dinheiro (`loja 24,00 horas`): o que fica escrito se ele for o valor.
     pub linha: String,
 }
 

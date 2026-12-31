@@ -54,7 +54,8 @@ pub struct Escolhido {
 pub struct ValorEmDuvida {
     /// O valor que ele seria, ja' com o sinal.
     pub valor: Dinheiro,
-    /// A linha sem o numero: o que fica escrito se ele for o valor.
+    /// A linha com o numero escrito como dinheiro (`loja 24,00 horas`): lida de novo, ele e' o valor com certeza, e o que
+    /// vem depois dele segue valendo como nome de conta.
     pub linha: String,
 }
 
@@ -119,12 +120,22 @@ fn valor_da(palavra: &str) -> Option<(Dinheiro, bool)> {
     Some((valor, palavra.starts_with('+')))
 }
 
-/// Onde esta' o valor na linha: a ultima palavra de valor com centavos ou, se nenhuma tiver, a ultima de valor.
+/// Onde esta' o valor na linha: a ultima palavra de valor com centavos; se nenhuma tiver, a ultima escrita como dinheiro
+/// (`R$ 50`, `+30`); se nenhuma, a ultima de valor.
 fn posicao_do_valor(palavras: &[&str]) -> Option<usize> {
     let de_valor = |i: &usize| valor_da(palavras[*i]).is_some();
     let com_centavos = |i: &usize| palavras[*i].contains([',', '.']);
     let indices = || (0..palavras.len()).rev().filter(de_valor);
-    indices().find(com_centavos).or_else(|| indices().next())
+    indices()
+        .find(com_centavos)
+        .or_else(|| indices().find(|&i| escrito_como_dinheiro(palavras, i)))
+        .or_else(|| indices().next())
+}
+
+/// A palavra traz centavos, sinal ou o simbolo da moeda (que tambem pode vir solto antes dela).
+fn escrito_como_dinheiro(palavras: &[&str], i: usize) -> bool {
+    palavras[i].contains([',', '.', '+', '-', '$'])
+        || i.checked_sub(1).is_some_and(|a| e_cifrao(palavras[a]))
 }
 
 /// O simbolo da moeda escrito solto.
@@ -136,10 +147,12 @@ fn e_cifrao(palavra: &str) -> bool {
 /// de uma conta ou de uma categoria.
 fn e_dinheiro(palavras: &[&str], i: usize, e_nome: impl Fn(&str) -> bool) -> bool {
     let palavra = palavras[i];
-    let escrito_como_dinheiro = palavra.contains([',', '.', '+', '-', '$'])
-        || i.checked_sub(1).is_some_and(|a| e_cifrao(palavras[a]));
-    if escrito_como_dinheiro {
+    if escrito_como_dinheiro(palavras, i) {
         return true;
+    }
+    let antes = i.checked_sub(1).map(|a| para_busca(palavras[a]));
+    if antes.is_some_and(|a| ROTULOS.contains(&a.as_str())) {
+        return false;
     }
     let outro_numero = palavras
         .iter()
@@ -149,12 +162,7 @@ fn e_dinheiro(palavras: &[&str], i: usize, e_nome: impl Fn(&str) -> bool) -> boo
     {
         return false;
     }
-    let depois = &palavras[i + 1..];
-    if depois.is_empty() {
-        let antes = i.checked_sub(1).map(|a| para_busca(palavras[a]));
-        return antes.is_none_or(|a| !ROTULOS.contains(&a.as_str()));
-    }
-    depois.iter().all(|p| {
+    palavras[i + 1..].iter().all(|p| {
         let p = para_busca(p);
         LIGACOES.contains(&p.as_str()) || e_nome(&p)
     })
@@ -169,6 +177,14 @@ fn juntar(palavras: &[&str], tiradas: &[Option<usize>]) -> String {
         .map(|(_, p)| *p)
         .collect();
     ficam.join(" ").chars().take(DESCRICAO_MAXIMA).collect()
+}
+
+/// A linha com `,00` no numero da posicao `i` (que so' tem digitos: o resto ja' e' dinheiro com certeza).
+fn com_centavos(palavras: &[&str], i: usize) -> String {
+    let numero = format!("{},00", palavras[i]);
+    let mut escritas = palavras.to_vec();
+    escritas[i] = &numero;
+    escritas.join(" ")
 }
 
 impl Banco {
@@ -300,7 +316,7 @@ impl Banco {
             .map(|(i, v)| {
                 Ok::<_, Erro>(ValorEmDuvida {
                     valor: com_sinal(v)?,
-                    linha: juntar(&palavras, &[Some(i)]),
+                    linha: com_centavos(&palavras, i),
                 })
             })
             .transpose()?;

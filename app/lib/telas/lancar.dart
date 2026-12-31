@@ -127,8 +127,8 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
   final _linha = TextEditingController();
   final _focoDaLinha = FocusNode();
 
-  /// O texto que ja' foi lido e a descricao que saiu dele.
-  String _lido = '';
+  /// O texto que ja' foi lido (`null`: ler de novo, mesmo que igual) e a descricao que saiu dele.
+  String? _lido = '';
   String _descricao = '';
   Timer? _pausa;
   Habitos? _habitos;
@@ -231,6 +231,8 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
     if (_centavos.toString().length >= digitosDoValor) return;
     setState(() {
       _centavos = _centavos * 10 + int.parse(digito);
+      // o valor que a linha dizia foi trocado: o numero dela volta para a descricao, como esta' escrito
+      if (!_valorEscolhido) _lido = null;
       _valorEscolhido = true;
       _duvida = null;
       _aviso = null;
@@ -243,14 +245,11 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
     _valorEscolhido = _centavos != 0;
   });
 
-  /// O numero em duvida era mesmo o valor: sai da linha e vira o valor.
-  void _usarDuvida() {
+  /// O numero em duvida era mesmo o valor: fica escrito como dinheiro, e a linha e' lida de novo.
+  Future<void> _usarDuvida() async {
     final duvida = _duvida;
     if (duvida == null) return;
     setState(() {
-      _centavos = duvida.valor.abs();
-      _valorEscolhido = true;
-      if (!_tipoEscolhido) _tipo = duvida.valor > 0 ? .receita : .despesa;
       _linha.value = TextEditingValue(
         text: duvida.linha,
         selection: .collapsed(offset: duvida.linha.length),
@@ -258,11 +257,13 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
       _duvida = null;
       _aviso = null;
     });
-    _lerLinha();
+    await _lerLinha();
   }
 
   void _aoEscrever(String _) {
     _pausa?.cancel();
+    // desfeita a mudanca antes da pausa, o texto volta a ser o lido, e ainda assim se le de novo
+    _lido = null;
     // a duvida era do texto de antes
     if (_duvida != null) setState(() => _duvida = null);
     _pausa = Timer(const Duration(milliseconds: 250), _lerLinha);
@@ -279,12 +280,13 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
       _descricao = texto.trim();
       return;
     }
+    final comValor = _valorEscolhido;
     final Rascunho rascunho;
     try {
       rascunho = await _sessao.nucleo.interpretar(
         _sessao.espaco,
         texto,
-        comValor: _valorEscolhido,
+        comValor: comValor,
         comConta: _contaEscolhida,
       );
     } on Object catch (erro, pilha) {
@@ -296,12 +298,13 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
       return;
     }
     if (!mounted || _linha.text != texto) return;
+    // o teclado foi tocado enquanto o nucleo lia: o numero tirado da linha volta para a descricao
+    if (comValor != _valorEscolhido) return _lerLinha();
     setState(() {
       _lido = texto;
       _descricao = rascunho.descricao;
       final valor = rascunho.valor;
-      // o teclado pode ter sido tocado enquanto o nucleo lia: o que foi escolhido fica
-      if (!_valorEscolhido) {
+      if (!comValor) {
         // CALADO-OK: o numero que saiu da linha leva junto o valor que veio dele; a tela mostra zero e pede o valor
         _centavos = valor?.abs() ?? 0;
         _duvida = rascunho.duvida;

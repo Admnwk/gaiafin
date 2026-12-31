@@ -129,8 +129,8 @@ type Criterio<'a> = &'a dyn Fn(usize, &JaVista) -> bool;
 
 /// As linhas que o banco ja' mandou com o mesmo numero (FITID) e que sao a mesma linha. O numero sozinho nao basta:
 /// ha' banco que recomeca a contagem todo mes, e a compra nova sumia como repetida. Cada vista responde por uma linha
-/// so'. Primeiro casa a linha igual (dia, valor e descricao); depois a que o banco reescreveu: o mesmo valor, no mesmo
-/// dia com outro texto, ou com o mesmo texto a ate' [`JANELA_DO_JA_LANCADO`] dias.
+/// so'. Primeiro casa a linha igual (dia, valor e descricao); depois a que o banco reescreveu: o mesmo dia e o mesmo valor
+/// com outro texto. A que mudou de dia ou de valor pode ser a mesma ou outra compra: e' nova, e a caixa pergunta.
 fn ja_mandadas(linhas: &[LinhaDoExtrato], bases: &[String], vistas: &[JaVista]) -> Vec<bool> {
     // o lancamento e o item da caixa de que ele veio trazem a mesma identidade: e' uma linha so'
     let mut unicas: HashSet<(&str, &str)> = HashSet::new();
@@ -150,13 +150,8 @@ fn ja_mandadas(linhas: &[LinhaDoExtrato], bases: &[String], vistas: &[JaVista]) 
     }
     let igual = |l: usize, vista: &JaVista| mesma_base(&vista.chave, &bases[l]);
     let reescrita = |l: usize, vista: &JaVista| {
-        let linha = &linhas[l];
-        partes_da_chave(&vista.chave).is_some_and(|(data, centavos, descricao)| {
-            let dias = linha.data.dias_ate(data).abs();
-            centavos == linha.valor.centavos()
-                && (dias == 0
-                    || (dias <= JANELA_DO_JA_LANCADO
-                        && mesma_base(descricao, &dobrar(&linha.descricao))))
+        partes_da_chave(&vista.chave).is_some_and(|(data, centavos, _)| {
+            data == linhas[l].data && centavos == linhas[l].valor.centavos()
         })
     };
     let mut gasta = vec![false; vistas.len()];

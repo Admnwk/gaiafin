@@ -772,7 +772,7 @@ fn a_jornada_de_lancar_e_achar_pela_ponte() {
         loja.duvida,
         Some(ValorEmDuvida {
             valor: -2400,
-            linha: "loja horas".to_string()
+            linha: "loja 24,00 horas".to_string()
         })
     );
     let escolhido =

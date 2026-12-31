@@ -1208,14 +1208,49 @@ fn a_linha_que_o_banco_mandou_de_novo_com_outro_valor_pede_decisao() {
         Some((comum::dia("2026-12-10"), c(-10_000)))
     );
     assert_eq!(b.banco.confirmar_itens(&[final_.id]), Err(Erro::TemDuvida));
-    // outro texto, ou mais de 3 dias depois: e' outra compra
+    // o mesmo valor com outro texto em outro dia, ou o mesmo texto em outro dia, tambem pode ser ela
+    let mudou_o_texto = importar(&mut b, &hotel(-10_500, "2026-12-14", "Hotel Centro"));
+    assert!(mudou_o_texto.outro_valor.is_some());
+    b.banco
+        .descartar_item(mudou_o_texto.id)
+        .expect("e' a mesma");
+    // outro texto e outro valor, ou mais de 3 dias depois: e' outra compra
     let bar = importar(&mut b, &hotel(-300, "2026-12-13", "Bar"));
     assert_eq!(bar.outro_valor, None);
-    let depois = importar(&mut b, &hotel(-400, "2026-12-17", "Hotel"));
+    let depois = importar(&mut b, &hotel(-400, "2026-12-18", "Hotel"));
     assert_eq!(depois.outro_valor, None);
     // sozinho, com a decisao de quem usa, entra
     assert!(b
         .banco
         .confirmar_item(final_.id, Default::default())
         .is_ok());
+}
+
+#[test]
+fn a_mesma_compra_no_dia_seguinte_com_o_numero_repetido_aparece_e_pergunta() {
+    let mut b = bancada();
+    let casa = espaco(&mut b.banco, "Casa").id;
+    let corrente = conta(&mut b.banco, casa, "Corrente").id;
+    let cafe = |dia: &str| [linha(dia, -500, "CAFE", Some("F1"))];
+    assert_eq!(
+        importar_ofx(&mut b, casa, corrente, &cafe("2026-12-01")),
+        (1, 0, 0)
+    );
+    let primeiro = b.banco.caixa(casa).expect("caixa")[0].id;
+    b.banco.confirmar_itens(&[primeiro]).expect("primeiro");
+    assert_eq!(
+        importar_ofx(&mut b, casa, corrente, &cafe("2026-12-02")),
+        (1, 0, 0)
+    );
+    let segundo = b.banco.caixa(casa).expect("caixa").remove(0);
+    assert_eq!(
+        segundo.outro_valor,
+        Some((comum::dia("2026-12-01"), c(-500)))
+    );
+    // decidido, o mesmo arquivo nao pergunta de novo
+    b.banco.descartar_item(segundo.id).expect("descartar");
+    assert_eq!(
+        importar_ofx(&mut b, casa, corrente, &cafe("2026-12-02")),
+        (0, 1, 0)
+    );
 }

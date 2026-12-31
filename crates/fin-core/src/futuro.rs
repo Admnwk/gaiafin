@@ -73,15 +73,24 @@ impl Banco {
                 somar(l.data, l.valor)?;
             }
         }
+        // o que as contas fixas previstas e as saidas marcadas poem nas faturas, por cartao e fatura (positivo = a pagar)
+        let mut nas_faturas: HashMap<Id, BTreeMap<Mes, Dinheiro>> = HashMap::new();
         for t in self.transferencias(espaco, amanha, ate)? {
+            if let Some(ciclo) = contas.get(&t.origem).and_then(Conta::ciclo) {
+                let mes = ciclo.fatura_da_compra(t.data)?;
+                let devido = nas_faturas
+                    .entry(t.origem)
+                    .or_default()
+                    .entry(mes)
+                    .or_default();
+                *devido = devido.somar(t.valor)?;
+            }
             match (caixa(&t.origem), caixa(&t.destino)) {
                 (true, false) => somar(t.data, t.valor.oposto()?)?,
                 (false, true) => somar(t.data, t.valor)?,
                 _ => {}
             }
         }
-        // o que as contas fixas previstas poem nas faturas, por cartao e fatura (positivo = a pagar)
-        let mut nas_faturas: HashMap<Id, BTreeMap<Mes, Dinheiro>> = HashMap::new();
         // todas as atrasadas, nao so' as deste mes: a conta esquecida ha' tres meses ainda vai sair do caixa
         let desde = Data::nova(Data::ANO_MINIMO, 1, 1)?;
         for prevista in self.previstas(espaco, desde, ate, hoje)? {

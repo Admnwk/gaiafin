@@ -606,3 +606,50 @@ fn o_comeco_cortado_pela_metade_se_completa() {
     assert_eq!(nomes, ["Corrente"], "a conta que ja' havia basta");
     assert_eq!(nomes_das_categorias(&espaco).len(), 4);
 }
+
+/// No Windows o arquivo aberto na outra janela nao se troca: a restauracao e' recusada e nada se perde nas duas.
+#[cfg(windows)]
+#[test]
+fn restaurar_com_outra_janela_aberta_e_recusado_sem_perder_nada() {
+    use fin_core::banco::{Banco, Chave};
+    use fin_core::tipos::{CamposEspaco, TipoEspaco};
+    let _vez = vez();
+    let (origem, frase, _) = com_banco(500, PIN, "Origem");
+    let bytes = fazer_backup(texto(&origem)).expect("backup");
+    fechar();
+    let (destino, _, espaco_daqui) = com_banco(777, OUTRO_PIN, "Daqui");
+    let chave: [u8; 32] = fin_ffi::api::chave_para_o_aparelho()
+        .expect("chave")
+        .try_into()
+        .expect("32 bytes");
+    let mut outra = Banco::abrir(&destino.path().join("gaiafin.db"), &Chave::de_bytes(chave))
+        .expect("a outra janela");
+    assert_eq!(
+        codigo(restaurar_backup_por_cima(
+            texto(&destino),
+            bytes,
+            AberturaDoBackup::Frase,
+            frase,
+            OUTRO_PIN.to_string(),
+        )),
+        "arquivo.falha"
+    );
+    assert_eq!(estado_da_sessao(), EstadoDaSessao::Aberta);
+    outra
+        .criar_espaco(CamposEspaco {
+            nome: Some("Da outra".to_string()),
+            tipo: Some(TipoEspaco::Pessoal),
+            ..Default::default()
+        })
+        .expect("a outra segue gravando");
+    drop(outra);
+    fechar();
+    abrir_com_segredo(texto(&destino), OUTRO_PIN.to_string()).expect("o PIN daqui abre");
+    let nomes: Vec<String> = espacos()
+        .expect("espacos")
+        .into_iter()
+        .map(|e| e.nome)
+        .collect();
+    assert_eq!(nomes, ["Daqui", "Da outra"]);
+    assert_eq!(posicao(espaco_daqui, None).expect("posicao").total, 777);
+}

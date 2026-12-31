@@ -594,7 +594,7 @@ pub struct ItemDaCaixa {
     /// So' no aviso: as linhas pendentes do extrato da mesma conta que podem ser o mesmo gasto, a mais provavel
     /// primeiro (ver [`juntar_ao_extrato`]).
     pub no_extrato: Vec<ParNaCaixa>,
-    /// O banco ja' mandou esta linha com outro valor.
+    /// O banco ja' mandou, com o mesmo numero, o que pode ser esta linha em outro dia ou com outro valor.
     pub outro_valor: Option<ValorDeAntes>,
     /// As transferencias ja' feitas que podem ser esta linha (esta conta do lado da linha, esse lado sem extrato,
     /// o valor da linha sem sinal, ate' 3 dias), a mais perto primeiro.

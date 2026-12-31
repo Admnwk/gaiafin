@@ -509,8 +509,9 @@ class _ResumoDaFatura extends StatelessWidget {
             crossAxisAlignment: .start,
             children: [
               Text('Falta pagar', style: suave),
+              // o pagamento marcado ainda nao saiu: ate' la' o valor continua devido
               Valor(
-                fatura.restante,
+                fatura.restante + fatura.agendado,
                 key: const Key('restante'),
                 oculto: oculto,
                 estilo: tema.textTheme.headlineSmall,
@@ -530,7 +531,7 @@ class _ResumoDaFatura extends StatelessWidget {
                   key: const Key('agendado'),
                   crossAxisAlignment: .center,
                   children: [
-                    Text('Pagamento marcado: ', style: suave),
+                    Text('Com pagamento marcado: ', style: suave),
                     Valor(fatura.agendado, oculto: oculto, estilo: suave),
                   ],
                 ),

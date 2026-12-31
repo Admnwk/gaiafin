@@ -7,7 +7,7 @@
 use crate::leitura::{
     aviso_de_corte, ContaDoArquivo, ErroDeLeitura, Leitura, Linha, Motivo, NaoLida, TipoNoArquivo,
 };
-use crate::molde::{indice, ler_data, moeda_da_coluna, ColunaDeValor, Molde};
+use crate::molde::{fala_em_real, indice, ler_data, moeda_da_coluna, ColunaDeValor, Molde};
 use crate::texto::{decodificar, descricao};
 use crate::valor::de_planilha;
 use crate::ARQUIVO_MAXIMO;
@@ -105,7 +105,8 @@ fn quebras(texto: &str) -> u32 {
 
 /// Onde fecha a aspa aberta em `abre`; `None` se ela nao abre campo nenhum. Na mesma linha, a primeira aspa que nao e'
 /// dobrada fecha. Se antes dela houver quebra de linha, ela so' fecha quando o campo acaba ali (separador, fim de linha
-/// ou fim do texto): senao e' a aspa solta de outra linha.
+/// ou fim do texto) e as linhas atravessadas nao trazem separador: senao e' a aspa solta de outra linha (`"15 POL` numa
+/// e `TV 20"` noutra), e as linhas do meio sumiriam dentro do campo.
 fn fim_das_aspas(texto: &str, abre: usize, separador: char) -> Option<usize> {
     let mut pos = abre + 1;
     loop {
@@ -116,7 +117,11 @@ fn fim_das_aspas(texto: &str, abre: usize, separador: char) -> Option<usize> {
             continue;
         }
         let acaba = depois.is_empty() || depois.starts_with([separador, '\n', '\r']);
-        return (acaba || !texto[abre..fim].contains(['\n', '\r'])).then_some(fim);
+        let dentro = &texto[abre..fim];
+        let Some(quebra) = dentro.find(['\n', '\r']) else {
+            return Some(fim);
+        };
+        return (acaba && !dentro[quebra..].contains(separador)).then_some(fim);
     }
 }
 
@@ -135,10 +140,17 @@ pub fn ler_csv(bytes: &[u8], molde: &Molde) -> Result<Leitura, ErroDeLeitura> {
     let mut linhas = Vec::new();
     let mut cortadas = 0u32;
     let mut moeda = None;
+    let mut coluna_da_moeda = None;
     let primeira = molde.cabecalho.map_or(1, |c| c.saturating_add(2));
     for registro in registros(&texto, molde.separador) {
         if registro.linha.checked_add(1) == Some(primeira) {
-            moeda = moeda_do_valor(&registro.campos, molde.valor);
+            match moeda_do_valor(&registro.campos, molde.valor) {
+                NoCabecalho::Real => moeda = None,
+                NoCabecalho::Outra(outra) => moeda = Some(outra),
+                NoCabecalho::NaoDiz => coluna_da_moeda = coluna_de_moeda(&registro.campos),
+            }
+        } else if registro.linha < primeira && moeda.is_none() {
+            moeda = moeda_do_preambulo(&registro.campos);
         }
         if registro.linha < primeira || registro.vazio() {
             continue;
@@ -154,6 +166,11 @@ pub fn ler_csv(bytes: &[u8], molde: &Molde) -> Result<Leitura, ErroDeLeitura> {
         match linha(&registro.campos, molde) {
             Ok((linha, cortada)) => {
                 cortadas += u32::from(cortada);
+                if moeda.is_none() {
+                    moeda = coluna_da_moeda
+                        .and_then(|c| registro.campos.get(c))
+                        .and_then(|celula| moeda_da_celula(celula));
+                }
                 linhas.push(linha);
             }
             Err(motivo) => {
@@ -175,18 +192,60 @@ pub fn ler_csv(bytes: &[u8], molde: &Molde) -> Result<Leitura, ErroDeLeitura> {
     Ok(leitura)
 }
 
-/// A moeda que o cabecalho da' a' coluna do valor, se nao for o real.
-fn moeda_do_valor(cabecalho: &[String], valor: ColunaDeValor) -> Option<String> {
+/// O que o cabecalho da coluna do valor diz da moeda.
+enum NoCabecalho {
+    Real,
+    Outra(String),
+    NaoDiz,
+}
+
+fn moeda_do_valor(cabecalho: &[String], valor: ColunaDeValor) -> NoCabecalho {
     let colunas = match valor {
         ColunaDeValor::Uma(c) => [Some(c), None],
         ColunaDeValor::DebitoCredito { debito, credito } => [Some(debito), Some(credito)],
     };
-    colunas
+    let nomes: Vec<String> = colunas
         .into_iter()
         .flatten()
         .filter_map(|c| cabecalho.get(indice(c)))
-        .find_map(|nome| moeda_da_coluna(&dobrar(nome.trim())))
-        .map(str::to_string)
+        .map(|nome| dobrar(nome.trim()))
+        .collect();
+    if let Some(outra) = nomes.iter().find_map(|n| moeda_da_coluna(n)) {
+        NoCabecalho::Outra(outra.to_string())
+    } else if nomes.iter().any(|n| fala_em_real(n)) {
+        NoCabecalho::Real
+    } else {
+        NoCabecalho::NaoDiz
+    }
+}
+
+/// A coluna que diz a moeda de cada linha.
+fn coluna_de_moeda(cabecalho: &[String]) -> Option<usize> {
+    cabecalho
+        .iter()
+        .position(|nome| ["moeda", "currency"].contains(&dobrar(nome.trim()).as_str()))
+}
+
+/// A moeda escrita numa celula da coluna `Moeda`; `None` se for o real (`986` e' o numero dele) ou se estiver vazia.
+fn moeda_da_celula(celula: &str) -> Option<String> {
+    let texto = celula.trim();
+    let dobrado = dobrar(texto);
+    if texto.is_empty() || dobrado == "986" || fala_em_real(&dobrado) {
+        return None;
+    }
+    Some(match moeda_da_coluna(&dobrado) {
+        Some(codigo) => codigo.to_string(),
+        None => texto.chars().take(12).collect(),
+    })
+}
+
+/// A moeda que uma linha de antes do cabecalho diz (`Moeda: USD`), se nao for o real.
+fn moeda_do_preambulo(campos: &[String]) -> Option<String> {
+    let linha = dobrar(campos.join(" ").trim());
+    let resto = linha
+        .strip_prefix("moeda")
+        .or_else(|| linha.strip_prefix("currency"))?;
+    moeda_da_coluna(resto).map(str::to_string)
 }
 
 /// O campo da coluna, sem espacos nas pontas (a coluna existe: o chamador conferiu o tamanho).
@@ -332,6 +391,15 @@ mod testes {
                 (2, v(&["2", "B"])),
                 (3, v(&["3", "\"20 POL"])),
                 (4, v(&["4", "D"]))
+            ]
+        );
+        // nem quando a segunda termina o campo da linha dela
+        assert_eq!(
+            campos("1;\"15 POL TV;10\n2;B;20\n3;TV 20\";30", ';'),
+            vec![
+                (1, v(&["1", "\"15 POL TV", "10"])),
+                (2, v(&["2", "B", "20"])),
+                (3, v(&["3", "TV 20\"", "30"]))
             ]
         );
         // o campo de varias linhas de verdade fecha antes do separador, do fim de linha ou do fim do texto

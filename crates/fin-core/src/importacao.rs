@@ -116,8 +116,8 @@ pub struct ItemDaCaixa {
     /// So' no aviso do banco: os itens pendentes do extrato da mesma conta que podem ser o mesmo gasto (o extrato
     /// chegou antes do aviso), o oferecido primeiro.
     pub no_extrato: Vec<Id>,
-    /// O banco ja' mandou esta linha (mesmo numero, mesmo texto, a ate' [`JANELA_DO_JA_LANCADO`] dias) com outro
-    /// valor: o dia e o valor de antes.
+    /// O banco ja' mandou, com o mesmo numero, o que pode ser esta linha em outro dia ou com outro valor: o dia e o valor
+    /// de antes.
     pub outro_valor: Option<(Data, Dinheiro)>,
     /// As transferencias que podem ser esta linha: vivas, com esta conta do lado certo (a origem numa saida, o
     /// destino numa entrada) e esse lado sem identidade de extrato, com o valor da linha (sem sinal) a ate'
@@ -617,9 +617,9 @@ fn substituidos(
         .collect())
 }
 
-/// O dia e o valor com que o banco ja' tinha mandado a linha do item em outro arquivo: o mesmo numero e o mesmo texto,
-/// a ate' [`JANELA_DO_JA_LANCADO`] dias, com outro valor. O numero que o banco ja' tinha usado ganha `#N` na chegada
-/// (ver [`planejar`]): sem ele nao ha' o que procurar.
+/// O dia e o valor com que o banco ja' tinha mandado, em outro arquivo, o que pode ser a linha do item: o mesmo numero a
+/// ate' [`JANELA_DO_JA_LANCADO`] dias, com o mesmo texto ou com o mesmo valor. O numero que o banco ja'
+/// tinha usado ganha `#N` na chegada (ver [`planejar`]): sem ele nao ha' o que procurar.
 fn outro_valor(con: &Connection, item: &Pendente) -> Result<Option<(Data, Dinheiro)>, Erro> {
     let Some((numero, _)) = item.fitid.as_deref().and_then(|f| f.rsplit_once('#')) else {
         return Ok(None);
@@ -627,7 +627,7 @@ fn outro_valor(con: &Connection, item: &Pendente) -> Result<Option<(Data, Dinhei
     // `$` e' o caractere seguinte ao `#`: a faixa do indice pega o numero e os `#N` dele
     let mut consulta = con.prepare(&format!(
         "{SELECAO_DA_CAIXA} WHERE conta_id = ?1 AND fitid >= ?2 AND fitid < ?2 || '$'
-         AND importacao_id <> ?3 AND valor <> ?4 ORDER BY criado_em DESC, id DESC"
+         AND importacao_id <> ?3 ORDER BY criado_em DESC, id DESC"
     ))?;
     let outras = consulta
         .query_map(
@@ -635,7 +635,6 @@ fn outro_valor(con: &Connection, item: &Pendente) -> Result<Option<(Data, Dinhei
                 item.conta.to_string(),
                 numero,
                 item.importacao.map(|i| i.to_string()),
-                item.valor.centavos(),
             ),
             pendente_da_linha,
         )?
@@ -646,7 +645,7 @@ fn outro_valor(con: &Connection, item: &Pendente) -> Result<Option<(Data, Dinhei
         .find(|o| {
             o.fitid.as_deref().is_some_and(|f| mesma_base(f, numero))
                 && o.data.dias_ate(item.data).abs() <= JANELA_DO_JA_LANCADO
-                && dobrar(&o.descricao) == texto
+                && (o.valor == item.valor || dobrar(&o.descricao) == texto)
         })
         .map(|o| (o.data, o.valor)))
 }
