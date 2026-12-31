@@ -48,8 +48,41 @@ mixin UmaDeCadaVez<T extends StatefulWidget> on State<T> {
   bool _ocupado = false;
   bool _saindo = false;
 
-  /// Completa quando a acao em curso termina, bem ou mal.
-  Completer<void>? _emCurso;
+  /// As acoes em curso de todas as telas: cada uma completa quando termina, bem ou mal.
+  static final _acoes = <UmaDeCadaVez<StatefulWidget>, Set<Future<void>>>{};
+
+  Future<R> _emCurso<R>(Future<R> Function() acao) async {
+    final fim = Completer<void>();
+    (_acoes[this] ??= {}).add(fim.future);
+    try {
+      return await acao();
+    } finally {
+      final minhas = _acoes[this]!..remove(fim.future);
+      if (minhas.isEmpty) _acoes.remove(this);
+      fim.complete();
+    }
+  }
+
+  /// Uma pergunta aberta por cima, de dentro da acao, espera por quem usa: essa nao se espera.
+  bool get _esperandoResposta =>
+      mounted && !(ModalRoute.of(context)?.isCurrent ?? true);
+
+  /// Espera o que as telas estao gravando (para o fechar da janela), ate' o [limite]: um lote sai inteiro, e so' depois
+  /// se sabe se o digitado ficou salvo.
+  static Future<void> terminarAcoes(Duration limite) async {
+    final passou = Completer<void>();
+    final relogio = Timer(limite, passou.complete);
+    while (!passou.isCompleted) {
+      final emCurso = [
+        for (final MapEntry(key: tela, value: acoes) in _acoes.entries)
+          if (!tela._esperandoResposta) ...acoes,
+      ];
+      if (emCurso.isEmpty) break;
+      await Future.any([Future.wait(emCurso), passou.future]);
+    }
+    relogio.cancel();
+  }
+
   final _porItem = Trava();
 
   /// Alguma acao desta tela esta' rodando (ou a tela esta' saindo depois de uma que deu certo).
@@ -68,10 +101,9 @@ mixin UmaDeCadaVez<T extends StatefulWidget> on State<T> {
   }) async {
     if (_ocupado || _saindo) return false;
     setState(() => _ocupado = true);
-    final fim = _emCurso = Completer<void>();
     var feito = false;
     try {
-      await acao();
+      await _emCurso(acao);
       feito = true;
     } on Object catch (erro, pilha) {
       _saindo = false;
@@ -79,7 +111,6 @@ mixin UmaDeCadaVez<T extends StatefulWidget> on State<T> {
       if (mounted) (aoFalhar ?? _avisar)(erro);
     } finally {
       if (mounted && !_saindo) setState(() => _ocupado = false);
-      fim.complete();
     }
     return feito;
   }
@@ -107,7 +138,7 @@ mixin UmaDeCadaVez<T extends StatefulWidget> on State<T> {
     void Function(Object erro)? aoFalhar,
   }) async {
     try {
-      return await _porItem.umaVez(chave, acao);
+      return await _porItem.umaVez(chave, () => _emCurso(acao));
     } on Object catch (erro, pilha) {
       relatarSeNaoFalha(erro, pilha);
       if (mounted) (aoFalhar ?? _avisar)(erro);
@@ -152,18 +183,6 @@ mixin NaoPerdeODigitado<T extends StatefulWidget> on UmaDeCadaVez<T> {
   /// Algum formulario aberto tem o que perder (para o fechar da janela).
   static bool get haDigitado => _abertos.values.any((mudou) => mudou());
 
-  /// Espera as gravacoes que estao em curso nos formularios abertos: so' depois se sabe se o digitado ficou salvo.
-  static Future<void> terminarGravacoes() async {
-    while (true) {
-      final emCurso = [
-        for (final f in _abertos.keys.whereType<NaoPerdeODigitado>())
-          if (f._ocupado && !f._saindo && f.mudou) f._emCurso!.future,
-      ];
-      if (emCurso.isEmpty) return;
-      await Future.wait(emCurso);
-    }
-  }
-
   /// A [tela] que tem o proprio Voltar (sem este mixin) tambem conta para o fechar da janela, ate' [largar].
   static void vigiar(State tela, bool Function() mudou) =>
       _abertos[tela] = mudou;
@@ -205,7 +224,9 @@ mixin NaoPerdeODigitado<T extends StatefulWidget> on UmaDeCadaVez<T> {
     if (mounted && !ocupado) sair(aoDesistir);
   }
 
-  /// Envolve a tela: quem fecha com resposta e' o [sair].
+  /// Envolve a tela: quem fecha com resposta e' o [sair]. Arrastar a folha para baixo tambem passa por aqui: o
+  /// `material_ui` a fecha com `Navigator.maybePop` (`lib/src/bottom_sheet.dart`, `_handleClosing`), e nao com `pop`;
+  /// `test/futuro_test.dart` e `test/telas_sem_perder_test.dart` arrastam e conferem.
   Widget guardado(Widget tela) => PopScope(
     canPop: false,
     onPopInvokedWithResult: (saiu, _) {

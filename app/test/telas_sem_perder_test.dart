@@ -554,8 +554,15 @@ void main() {
       await banca.nucleo.pular(fixa.id, ultima);
       await tocar(tester, find.byKey(const Key('pular_marcadas')));
       expect(find.byType(CheckboxListTile), findsOneWidget);
-      await tester.binding.handlePopRoute();
+      // arrastada para baixo, como quem desiste
+      await tester.flingFrom(
+        tester.getRect(find.byType(BottomSheet)).topCenter +
+            const Offset(0, 16),
+        const Offset(0, 300),
+        2000,
+      );
       await tester.pumpAndSettle();
+      expect(find.byType(BottomSheet), findsNothing);
       await tocar(tester, find.text('Desfazer'));
       await tocar(tester, find.byKey(const Key('resolver_atrasadas')).last);
       expect(find.byType(CheckboxListTile), findsNWidgets(antes - 1));
@@ -931,6 +938,55 @@ void main() {
       expect(resposta, AppExitResponse.exit);
       await digitar(tester, pin);
       expect(banca.sessao.contas.map((c) => c.dados.nome), contains('Viagem'));
+    });
+
+    testWidgets('no meio de um lote, espera o lote inteiro', (tester) async {
+      final banca = await _aberta(tester);
+      await _aluguelAtrasado(banca);
+      await tester.pumpAndSettle();
+      await tocar(tester, find.text('Agenda').last);
+      await tocar(tester, find.byKey(const Key('resolver_atrasadas')).last);
+      final gravar = banca.nucleo.seguraPular = Completer<void>();
+      await tester.tap(find.byKey(const Key('pular_marcadas')));
+      await tester.pump();
+      AppExitResponse? resposta;
+      unawaited(
+        tester.binding.handleRequestAppExit().then((r) => resposta = r),
+      );
+      await tester.pump(const Duration(seconds: 1));
+      expect(resposta, isNull);
+      gravar.complete();
+      await tester.pumpAndSettle();
+      expect(resposta, AppExitResponse.exit);
+      await digitar(tester, pin);
+      expect(find.byKey(const Key('aviso_atrasadas')), findsNothing);
+    });
+
+    testWidgets('recuperando pela frase, espera e nao pergunta', (
+      tester,
+    ) async {
+      final banca = await montar(tester, comBanco: true);
+      await tocar(tester, find.text('Esqueci o PIN'));
+      await tester.enterText(find.byKey(const Key('frase')), fraseDeMentira);
+      await tester.pumpAndSettle();
+      await tocar(tester, find.text('Continuar'));
+      await digitar(tester, '24681357');
+      final abrir = banca.nucleo.seguraRecuperar = Completer<void>();
+      for (final d in '24681357'.split('')) {
+        await tester.tap(find.byKey(Key('tecla_$d')));
+        await tester.pump();
+      }
+      AppExitResponse? resposta;
+      unawaited(
+        tester.binding.handleRequestAppExit().then((r) => resposta = r),
+      );
+      await tester.pump(const Duration(seconds: 1));
+      expect(resposta, isNull);
+      abrir.complete();
+      // o programa sai com a tela ainda girando: nao ha' o que esperar assentar
+      await tester.pump(const Duration(seconds: 1));
+      expect(_pergunta, findsNothing);
+      expect(resposta, AppExitResponse.exit);
     });
 
     testWidgets('com a frase digitada no bloqueio, pergunta', (tester) async {

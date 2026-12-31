@@ -462,6 +462,18 @@ class _EstadoDeRestaurar extends State<TelaRestaurar>
   @override
   Object? get digitado => _frase.text;
 
+  /// Restaurado, o aplicativo ja' esta' em outra fase, e esta tela so' espera sair.
+  @override
+  bool get mudou => _sessao.fase == _faseAoAbrir && super.mudou;
+
+  late final Fase _faseAoAbrir;
+
+  @override
+  void initState() {
+    super.initState();
+    _faseAoAbrir = _sessao.fase;
+  }
+
   @override
   void dispose() {
     for (final campo in [_frase, _senha, _atual]) {

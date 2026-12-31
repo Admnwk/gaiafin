@@ -209,7 +209,7 @@ class _EstadoDoAplicativo extends State<Aplicativo>
 
   Future<AppExitResponse> _fechar() async {
     await _sessao.terminarTrocas();
-    await NaoPerdeODigitado.terminarGravacoes();
+    await UmaDeCadaVez.terminarAcoes(esperaDoBackupAoSair);
     if (!await _podeDescartar()) return .cancel;
     await _sessao.preferencias.regravarSeFaltou();
     // no meio de um bloqueio (carregando), espera por ele: o backup do dia pode estar gravando

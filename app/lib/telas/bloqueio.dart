@@ -387,7 +387,11 @@ class _EstadoDeRecuperar extends State<_Recuperar> with SemVoltar {
   @override
   void initState() {
     super.initState();
-    NaoPerdeODigitado.vigiar(this, () => _temFrase);
+    // recuperado, o aplicativo ja' abriu, e esta tela so' espera sair
+    NaoPerdeODigitado.vigiar(
+      this,
+      () => widget.sessao.fase == .bloqueada && _temFrase,
+    );
   }
 
   @override

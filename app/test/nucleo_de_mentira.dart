@@ -345,6 +345,7 @@ class NucleoDeMentira
     String segredo,
     TipoDeSegredo tipo,
   ) async {
+    await seguraRecuperar?.future;
     _exigirForte(segredo, tipo);
     if (this.segredo == null) throw _recusa('guarda.ausente');
     if (_fraseLimpa(frase) != this.frase) {
@@ -1407,8 +1408,13 @@ class NucleoDeMentira
     return movimento;
   }
 
+  /// O pulo e a recuperacao pela frase esperam ate' completar.
+  Completer<void>? seguraPular;
+  Completer<void>? seguraRecuperar;
+
   @override
   Future<String> pular(String fixa, String competencia) async {
+    await seguraPular?.future;
     _gravar();
     _ocorrencia(fixa, competencia);
     if (_resolvida(fixa, competencia)) {
