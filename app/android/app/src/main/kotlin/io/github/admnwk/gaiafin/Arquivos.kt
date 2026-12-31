@@ -201,12 +201,13 @@ class Arquivos(private val tela: ComponentActivity) {
         val novo = DocumentsContract.createDocument(tela.contentResolver, documentoDaPasta(pasta), TIPO, nome)
             ?: throw IOException()
         criado(novo)
+        var inteiro = false
         try {
             escrever(novo, bytes)
-        } catch (e: IOException) {
-            // o pedaco gravado sai; a falha volta para o aplicativo
-            apagarSemFalhar(novo)
-            throw e
+            inteiro = true
+        } finally {
+            // o pedaco gravado sai, qualquer que seja a falha do servico; ela volta para o aplicativo
+            if (!inteiro) apagarSemFalhar(novo)
         }
         return nomeDe(novo) ?: nome
     }
