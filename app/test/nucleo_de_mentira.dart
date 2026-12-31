@@ -1299,11 +1299,15 @@ class NucleoDeMentira
       for (final (c, d) in _ocorrencias(
         nova,
         '0001-01-01',
-        diaSeguinte(hoje, 800),
+        diaSeguinte(hoje, 14 * 366),
       ))
         c: d,
     };
-    final devida = _ocorrencias(antes.dados, corte, hoje).firstOrNull;
+    final devida = _ocorrencias(
+      antes.dados,
+      corte,
+      diaSeguinte(corte, 13 * 366),
+    ).firstOrNull;
     final paga = _ocorrencias(
       antes.dados,
       '0001-01-01',
@@ -1315,7 +1319,7 @@ class NucleoDeMentira
       _dados.cadastros[antes.id] = dePagar;
     } else if (jaPaga != null &&
         jaPaga.compareTo(corte) >= 0 &&
-        jaPaga.compareTo(hoje) < 0) {
+        jaPaga.compareTo(diaSeguinte(hoje, -1)) < 0) {
       _dados.cadastros[antes.id] = diaSeguinte(jaPaga, 1);
     }
   }

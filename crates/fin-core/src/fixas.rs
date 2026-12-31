@@ -311,7 +311,8 @@ fn dia_em_que_nasceu(recorrencia: &Recorrencia, hoje: Data) -> Data {
 
 /// O cadastro que a conta fixa passa a ter quando a mesma repeticao troca de dia (ou de mes, na anual), se o de agora
 /// nao servir mais. O corte do cadastro e' por dia, e o que e' devido e' por competencia: adiantado o vencimento, a
-/// primeira atrasada cairia antes do corte e sumiria; atrasado, a que ja' estava paga antes do cadastro apareceria.
+/// primeira devida cairia antes do corte e sumiria; atrasado, a que ja' estava paga antes do cadastro viraria atrasada.
+/// A paga que com o dia novo ainda vai vencer aparece, como na conta fixa cadastrada agora: a de mais se pula.
 pub(crate) fn cadastro_com_o_dia_novo(
     antes: &Recorrencia,
     nova: &Regra,
@@ -323,16 +324,20 @@ pub(crate) fn cadastro_com_o_dia_novo(
     };
     let regra = antes.regra();
     let dia_novo = |o: &Ocorrencia| nova.ocorrencia(o.competencia).map(|nova| nova.data);
+    // a primeira devida pode ainda nao ter vencido; o maior passo e' de 12 anos
     let devida = regra
-        .ocorrencias(corte, hoje)?
+        .ocorrencias(corte, corte.somar_meses(13 * 12)?)?
         .first()
         .and_then(dia_novo)
         .filter(|dia| *dia < corte);
+    // `hoje` e' em UTC, e o de quem usa pode ser a vespera: o corte que passasse dele seria o de um relogio adiantado, e a
+    // conta fixa voltaria a valer desde o inicio
+    let ontem = hoje.somar_dias(-1)?;
     let paga = regra
         .ocorrencias(regra.inicio, corte.somar_dias(-1)?)?
         .last()
         .and_then(dia_novo)
-        .filter(|dia| *dia >= corte && *dia < hoje);
+        .filter(|dia| *dia >= corte && *dia < ontem);
     let corte_novo = match (devida, paga) {
         (Some(dia), _) => dia,
         (None, Some(dia)) => dia.somar_dias(1)?,

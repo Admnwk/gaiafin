@@ -1267,3 +1267,56 @@ fn trocar_o_dia_do_vencimento_nao_tira_nem_inventa_a_do_mes_do_cadastro() {
         assert_eq!(ate_janeiro(&b.banco, casa), esperadas, "{antes} {dias:?}");
     }
 }
+
+/// O dia de antes e o novo, a hora da troca, o hoje de quem usa e as datas que ficam ate' janeiro.
+type TrocaDeDia = (u8, u8, fn() -> i64, &'static str, &'static [&'static str]);
+
+#[test]
+fn trocar_o_dia_logo_depois_do_cadastro_nao_perde_a_do_mes_nem_traz_o_historico() {
+    /// 2026-12-10 12:00 UTC.
+    fn cadastro() -> i64 {
+        fim_de_dezembro() - 20 * 86_400_000
+    }
+    /// 2026-12-20 as 22h de Brasilia: em UTC ja' e' dia 21.
+    fn de_noite() -> i64 {
+        fim_de_dezembro() - 10 * 86_400_000 + 13 * 3_600_000
+    }
+    let casos: [TrocaDeDia; 4] = [
+        // a deste mes ainda ia vencer: com o dia novo ela ja' venceu, e continua devida
+        (15, 5, cadastro, "2026-12-10", &["2026-12-05", "2027-01-05"]),
+        // a deste mes ja' estava paga: com o dia novo ela ainda vai vencer, e aparece para confirmar ou pular
+        (5, 20, cadastro, "2026-12-10", &["2026-12-20", "2027-01-20"]),
+        // o dia novo e' o hoje de quem usa, que em UTC ja' e' ontem: nada de antes do cadastro volta
+        (5, 20, de_noite, "2026-12-20", &["2026-12-20", "2027-01-20"]),
+        (5, 18, de_noite, "2026-12-20", &["2027-01-18"]),
+    ];
+    for (antes, novo, hora, hoje, esperadas) in casos {
+        let mut b = bancada();
+        b.banco = b.banco.com_relogio(cadastro);
+        let casa = espaco(&mut b.banco, "Casa").id;
+        let corrente = conta(&mut b.banco, casa, "Corrente").id;
+        let aluguel = fixa(
+            &mut b.banco,
+            casa,
+            corrente,
+            "Aluguel",
+            -150_000,
+            (Frequencia::Mensal, Some(antes), "2020-01-01"),
+        );
+        b.banco = b.banco.com_relogio(hora);
+        b.banco
+            .alterar::<CamposRecorrencia>(
+                aluguel.id,
+                CamposRecorrencia {
+                    dia: Some(Some(novo)),
+                    ..Default::default()
+                },
+            )
+            .expect("trocar o dia");
+        let datas: Vec<String> = previstas(&b.banco, casa, "1900-01-01", "2027-01-31", hoje)
+            .into_iter()
+            .map(|(d, _, _)| d)
+            .collect();
+        assert_eq!(datas, esperadas, "{antes} -> {novo}, hoje {hoje}");
+    }
+}
