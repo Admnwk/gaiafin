@@ -943,8 +943,7 @@ fn embrulho_mexido_nao_abre() {
 fn arquivo_estragado_e_ilegivel_e_nao_pede_memoria_sem_fim() {
     let (b, _chave, _frase) = criada();
     let inteiro = b.json();
-    let estragos: [(&str, serde_json::Value); 11] = [
-        ("versao", 2.into()),
+    let estragos: [(&str, serde_json::Value); 10] = [
         ("versao", 0.into()),
         ("tipo", "digital".into()),
         ("erros", (-1).into()),
@@ -1010,6 +1009,57 @@ fn arquivo_estragado_e_ilegivel_e_nao_pede_memoria_sem_fim() {
     // o arquivo inteiro de volta: abre como antes
     b.gravar_json(&inteiro);
     assert!(b.guarda().abrir(PIN, AGORA).is_ok());
+}
+
+#[test]
+fn a_guarda_de_um_programa_mais_novo_pede_para_atualizar() {
+    let b = bancada();
+    b.guarda().criar(PIN, Tipo::Pin).expect("criar");
+    let inteiro = b.json();
+    // o formato novo pode ate' ter outra forma: a versao se le antes do resto
+    for json in [
+        {
+            let mut json = inteiro.clone();
+            json["versao"] = 2.into();
+            json
+        },
+        serde_json::json!({"versao": 9, "outro_formato": true}),
+    ] {
+        b.gravar_json(&json);
+        assert_eq!(b.guarda().situacao(AGORA), Err(Erro::VersaoMaisNova));
+        assert_eq!(
+            b.guarda().abrir(PIN, AGORA).map(|c| *c.expor()),
+            Err(Erro::VersaoMaisNova)
+        );
+        assert_eq!(
+            b.json(),
+            json,
+            "o arquivo do programa novo fica como estava"
+        );
+    }
+    // versao que nunca existiu e' arquivo estragado
+    let mut json = inteiro;
+    json["versao"] = 0.into();
+    b.gravar_json(&json);
+    assert_eq!(b.guarda().situacao(AGORA), Err(Erro::GuardaIlegivel));
+}
+
+#[test]
+fn o_campo_que_um_programa_mais_novo_pos_sobrevive_a_cada_gravacao() {
+    let b = bancada();
+    b.guarda().criar(PIN, Tipo::Pin).expect("criar");
+    let mut json = b.json();
+    json["campo_novo"] = serde_json::json!({"a": [1, 2], "b": "x"});
+    json["segredo"]["dentro"] = 5.into();
+    b.gravar_json(&json);
+    // errar, acertar e trocar o PIN regravam o arquivo inteiro
+    assert!(b.guarda().abrir(OUTRO_PIN, AGORA).is_err());
+    assert!(b.guarda().abrir(PIN, AGORA).is_ok());
+    assert_eq!(b.json()["segredo"]["dentro"], 5);
+    b.guarda()
+        .trocar_segredo(PIN, OUTRO_PIN, Tipo::Pin, AGORA)
+        .expect("trocar");
+    assert_eq!(b.json()["campo_novo"], json["campo_novo"]);
 }
 
 #[test]
