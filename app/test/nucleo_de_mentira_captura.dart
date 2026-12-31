@@ -7,8 +7,7 @@ part of 'nucleo_de_mentira.dart';
 /// Os avisos do banco no nucleo de mentira: as mesmas contas que as telas enxergam no de verdade (`captura.rs`),
 /// com um leitor de aviso de brinquedo: o primeiro `R$ 1.234,56` do texto; "recebeu"/"recebido" entra, o resto sai;
 /// a loja depois de " em ".
-mixin _Captura {
-  _Dados get _dados;
+mixin _Captura on _Regras {
   String _novoId();
   void _gravar();
   _Importados get _imp;
@@ -111,7 +110,8 @@ mixin _Captura {
     if (chave.length != 44 || cnpj.length != 14) {
       throw const Falha(codigo: 'texto.invalido', esperaS: 0);
     }
-    if (_lancamentoVivo(lancamento) == null) {
+    final lancado = _lancamentoVivo(lancamento);
+    if (lancado == null || !_eDoEspaco(lancado, espaco)) {
       throw const Falha(codigo: 'registro.referencia', esperaS: 0);
     }
     notasLidas[chave] = (espaco, cnpj, lancamento, ++_ordemDasNotas);
@@ -136,17 +136,17 @@ mixin _Captura {
     required bool ligada,
   }) async {
     _gravar();
-    if (!RegExp(r'^[A-Za-z][\w]*(\.[A-Za-z][\w]*)+$').hasMatch(pacote) ||
-        rotulo.trim().isEmpty) {
+    if (!RegExp(r'^[A-Za-z0-9._]+$').hasMatch(pacote)) {
       throw const Falha(codigo: 'texto.invalido', esperaS: 0);
     }
-    if (!_dados.contas.any((c) => c.id == conta)) {
+    final nome = _Regras._nome(rotulo);
+    if (!_dados.contas.any((c) => c.id == conta && _vivo(c.id))) {
       throw const Falha(codigo: 'registro.referencia', esperaS: 0);
     }
     return _imp.fontes[pacote] = FonteDeCaptura(
       pacote: pacote,
       conta: conta,
-      rotulo: rotulo.trim(),
+      rotulo: nome,
       ligada: ligada,
     );
   }

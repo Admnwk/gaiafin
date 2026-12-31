@@ -96,6 +96,17 @@ class _ItemNaCaixa {
   final LinhaDoExtrato linha;
   final Planejada planejada;
   String situacao = 'pendente';
+
+  _ItemNaCaixa copia() => _ItemNaCaixa(
+    id: id,
+    espaco: espaco,
+    conta: conta,
+    importacao: importacao,
+    linha: linha,
+    planejada: planejada,
+    origem: origem,
+    pacote: pacote,
+  )..situacao = situacao;
 }
 
 /// O que a importacao guarda no banco de mentira.
@@ -120,6 +131,23 @@ class _Importados {
   final avisados = <(String, String)>{};
   final alteracaoDaRegra = <String, int>{};
   int relogio = 0;
+
+  /// Copia tudo de [outro] (o backup leva a caixa, as regras e o que ja' foi importado).
+  void tomar(_Importados outro) {
+    identidades.addAll(outro.identidades);
+    ladoDaOrigem.addAll(outro.ladoDaOrigem);
+    ladoDoDestino.addAll(outro.ladoDoDestino);
+    caixa.addAll([for (final i in outro.caixa) i.copia()]);
+    importacoes.addAll(outro.importacoes);
+    contasLembradas.addAll(outro.contasLembradas);
+    moldes.addAll(outro.moldes);
+    regras.addAll(outro.regras);
+    fontes.addAll(outro.fontes);
+    avisos.addAll(outro.avisos);
+    avisados.addAll(outro.avisados);
+    alteracaoDaRegra.addAll(outro.alteracaoDaRegra);
+    relogio = outro.relogio;
+  }
 }
 
 const _naoEExtrato = Falha(codigo: 'importar.nao_e_extrato', esperaS: 0);
@@ -140,12 +168,19 @@ class _Lido {
   final PlanilhaLida? planilha;
 }
 
-mixin _Importacao {
-  _Dados get _dados;
+mixin _Importacao on _Regras {
   String _novoId();
   void _gravar();
   Movimento _guardar(Movimento movimento);
-  _Ciclo? _cicloDe(String conta);
+  Movimento _lancarNovo(
+    String espaco, {
+    required String conta,
+    required int valor,
+    required String data,
+    required String descricao,
+    String? categoria,
+    String? fatura,
+  });
 
   _Importados get _imp => _dados.importados;
 
@@ -301,20 +336,34 @@ mixin _Importacao {
       : [(m.conta, _imp.identidades[m.id])];
 
   /// A identidade do extrato ja' e' de outro vivo da conta (lancamento ou lado de transferencia).
-  bool _identidadeEmUso(String conta, String? fitid, String chave) =>
-      _dados.movimentos.any(
-        (m) =>
-            _vivo(m.id) &&
-            _ladosDe(m).any(
-              (lado) =>
-                  lado.$1 == conta &&
-                  switch (lado.$2) {
-                    (final f, final c) =>
-                      c == chave || (fitid != null && f == fitid),
-                    null => false,
-                  },
-            ),
-      );
+  bool _identidadeEmUso(
+    String conta,
+    String? fitid,
+    String chave, {
+    String? fora,
+  }) => _dados.movimentos.any(
+    (m) =>
+        m.id != fora &&
+        _vivo(m.id) &&
+        _ladosDe(m).any(
+          (lado) =>
+              lado.$1 == conta &&
+              switch (lado.$2) {
+                (final f, final c) =>
+                  c == chave || (fitid != null && f == fitid),
+                null => false,
+              },
+        ),
+  );
+
+  /// A identidade do extrato que o movimento ja' tem continua sendo de um vivo so' em cada conta dele.
+  void _confereIdentidade(Movimento m) {
+    for (final (conta, identidade) in _ladosDe(m)) {
+      if (identidade == null) continue;
+      final (fitid, chave) = identidade;
+      if (_identidadeEmUso(conta, fitid, chave, fora: m.id)) throw _jaImportada;
+    }
+  }
 
   /// O movimento ainda pode receber o item: sem extrato no lado dele, ou sem outro aviso do mesmo aplicativo.
   bool _livrePara(
@@ -394,31 +443,33 @@ mixin _Importacao {
     )) {
       throw const Falha(codigo: 'importar.moeda', esperaS: 0);
     }
+    // todas as contas do arquivo ou nenhuma
+    for (final d in destinos) {
+      _contaViva(espaco, d.conta);
+    }
     for (final (vez, d) in destinos.indexed) {
-      if (!_dados.contas.any((c) => c.id == d.conta && _vivo(c.id))) {
-        throw const Falha(codigo: 'registro.referencia', esperaS: 0);
-      }
       final linhas = lido.contas[d.indice].linhas;
       final plano = planejar(linhas, _vistas(d.conta));
       final importacao = _novoId();
-      for (final (i, p) in plano.indexed) {
-        if (p.destino != Destino.nova) continue;
-        _imp.caixa.add(
-          _ItemNaCaixa(
-            id: _novoId(),
-            espaco: espaco,
-            conta: d.conta,
-            importacao: importacao,
-            linha: linhas[i],
-            planejada: p,
-          ),
-        );
-      }
+      final chegaram = [
+        for (final (i, p) in plano.indexed)
+          if (p.destino == Destino.nova)
+            _ItemNaCaixa(
+              id: _novoId(),
+              espaco: espaco,
+              conta: d.conta,
+              importacao: importacao,
+              linha: linhas[i],
+              planejada: p,
+            ),
+      ];
+      _imp.caixa.addAll(chegaram);
+      final substituidas = _substituirAvisos(chegaram);
       int conte(Destino destino) =>
           plano.where((p) => p.destino == destino).length;
       final resumo = ResumoDaImportacao(
         id: importacao,
-        substituidas: 0,
+        substituidas: substituidas,
         conta: d.conta,
         formato: lido.formato,
         quandoMs: DateTime.now().millisecondsSinceEpoch,
@@ -440,6 +491,36 @@ mixin _Importacao {
       _imp.moldes['$espaco|${planilha.assinatura}'] = planilha.molde;
     }
     return resumos;
+  }
+
+  /// O aviso pendente do mesmo gasto sai da caixa: a linha do extrato fica no lugar dele. A que pergunta se e' a mesma de
+  /// antes nao tira nenhum.
+  int _substituirAvisos(List<_ItemNaCaixa> chegaram) {
+    var sairam = 0;
+    for (final nova in chegaram) {
+      if (_outroValor(nova) != null) continue;
+      final dia = nova.linha.data;
+      final avisos = _imp.caixa.where(
+        (a) =>
+            a.pacote != null &&
+            a.situacao == 'pendente' &&
+            a.conta == nova.conta &&
+            a.linha.valor == nova.linha.valor &&
+            diasEntre(a.linha.data, dia) <= janelaDoJaLancado,
+      );
+      if (avisos.isEmpty) continue;
+      avisos
+              .reduce(
+                (a, b) =>
+                    diasEntre(b.linha.data, dia) < diasEntre(a.linha.data, dia)
+                    ? b
+                    : a,
+              )
+              .situacao =
+          'substituida';
+      sairam++;
+    }
+    return sairam;
   }
 
   _ItemNaCaixa _pendente(String item) =>
@@ -548,18 +629,14 @@ mixin _Importacao {
   Movimento _confirmar(_ItemNaCaixa item, AjusteDoItem ajuste) {
     final (fitid, chave) = (item.planejada.fitid, item.planejada.chave);
     if (_identidadeEmUso(item.conta, fitid, chave)) throw _jaImportada;
-    final data = ajuste.data ?? item.linha.data;
-    final movimento = _guardar(
-      Movimento(
-        id: _novoId(),
-        transferencia: false,
-        data: data,
-        valor: ajuste.valor ?? item.linha.valor,
-        descricao: ajuste.descricao ?? item.linha.descricao.trim(),
-        conta: item.conta,
-        categoria: ajuste.categoria,
-        fatura: ajuste.fatura ?? _cicloDe(item.conta)?.faturaDaCompra(data),
-      ),
+    final movimento = _lancarNovo(
+      item.espaco,
+      conta: item.conta,
+      categoria: ajuste.categoria,
+      valor: ajuste.valor ?? item.linha.valor,
+      data: ajuste.data ?? item.linha.data,
+      descricao: ajuste.descricao ?? item.linha.descricao,
+      fatura: ajuste.fatura,
     );
     // o item do aviso nao da' identidade de extrato: o extrato que chegar depois oferece "ja' lancado?"
     final pacote = item.pacote;
@@ -688,9 +765,8 @@ mixin _Importacao {
     if (outra == pendente.conta) {
       throw const Falha(codigo: 'transferencia.mesma_conta', esperaS: 0);
     }
-    if (!_dados.contas.any((c) => c.id == outra && _vivo(c.id))) {
-      throw const Falha(codigo: 'registro.referencia', esperaS: 0);
-    }
+    _contaViva(pendente.espaco, outra);
+    _contaViva(pendente.espaco, pendente.conta);
     if (_identidadeEmUso(
       pendente.conta,
       pendente.planejada.fitid,
@@ -703,9 +779,9 @@ mixin _Importacao {
       Movimento(
         id: _novoId(),
         transferencia: true,
-        data: data ?? pendente.linha.data,
+        data: _Regras._dia(data ?? pendente.linha.data),
         valor: pendente.linha.valor.abs(),
-        descricao: descricao ?? pendente.linha.descricao.trim(),
+        descricao: _Regras._descricao(descricao ?? pendente.linha.descricao),
         conta: saida ? pendente.conta : outra,
         destino: saida ? outra : pendente.conta,
       ),
@@ -777,7 +853,7 @@ mixin _Importacao {
 
   List<RegraDeMentira> _regrasVivas(String espaco) => [
     for (final r in _imp.regras)
-      if (_vivo(r.id) && _vivo(r.categoria))
+      if (_vivo(r.id) && _vivo(r.categoria) && _doEspaco(r.id, espaco))
         RegraDeMentira(
           id: r.id,
           contem: r.contem,
@@ -787,7 +863,7 @@ mixin _Importacao {
   ];
 
   Future<List<Regra>> regras(String espaco) async =>
-      _imp.regras.where((r) => _vivo(r.id)).toList()
+      _imp.regras.where((r) => _vivo(r.id) && _doEspaco(r.id, espaco)).toList()
         ..sort((a, b) => a.contem.compareTo(b.contem));
 
   Future<Regra> salvarRegra(
@@ -801,17 +877,24 @@ mixin _Importacao {
     if (dobrado.runes.length < 2) {
       throw const Falha(codigo: 'texto.invalido', esperaS: 0);
     }
-    if (!_dados.categorias.any((c) => c.id == categoria && _vivo(c.id))) {
-      throw const Falha(codigo: 'registro.referencia', esperaS: 0);
-    }
+    final atual = antes == null
+        ? null
+        : _atual(_imp.regras, antes.id, (r) => r.id);
     final regra = Regra(
-      id: antes?.id ?? _novoId(),
-      contem: dobrado,
-      categoria: categoria,
+      id: atual?.id ?? _novoId(),
+      contem: atual == null
+          ? dobrado
+          : _Regras._mudou(dobrado, antes!.contem, atual.contem),
+      categoria: atual == null
+          ? categoria
+          : _Regras._mudou(categoria, antes!.categoria, atual.categoria),
     );
-    final i = _imp.regras.indexWhere((r) => r.id == regra.id);
-    if (i >= 0 && _imp.regras[i] == regra) return regra;
-    i < 0 ? _imp.regras.add(regra) : _imp.regras[i] = regra;
+    if (regra == atual) return regra;
+    _categoriaViva(_dados.espacoDe[regra.id] ?? espaco, regra.categoria);
+    _dados.espacoDe[regra.id] ??= espaco;
+    atual == null
+        ? _imp.regras.add(regra)
+        : _imp.regras[_imp.regras.indexOf(atual)] = regra;
     _imp.alteracaoDaRegra[regra.id] = ++_imp.relogio;
     return regra;
   }

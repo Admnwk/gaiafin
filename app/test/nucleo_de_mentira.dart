@@ -15,6 +15,7 @@ import 'plano_de_mentira.dart';
 
 part 'nucleo_de_mentira_captura.dart';
 part 'nucleo_de_mentira_importar.dart';
+part 'nucleo_de_mentira_regras.dart';
 
 /// A frase que o nucleo de mentira entrega: 24 palavras diferentes.
 const String fraseDeMentira =
@@ -34,8 +35,11 @@ class _Dados {
   final metas = <Meta>[];
   final importados = _Importados();
 
-  /// Competencias ja' resolvidas por conta fixa: confirmadas (pelo lancamento) ou puladas (pelo id do pulo).
-  final resolvidas = <String, Map<String, String>>{};
+  /// As ocorrencias de conta fixa ja' confirmadas ou puladas.
+  final resolucoes = <_Resolucao>[];
+
+  /// O espaco de cada registro que nao o diz (conta fixa, teto, meta e regra).
+  final espacoDe = <String, String>{};
 }
 
 String _dois(int n) => n.toString().padLeft(2, '0');
@@ -96,7 +100,7 @@ String _dobra(String texto) {
 
 /// Um nucleo que mora na memoria, para os testes de tela. Segue as regras do nucleo de verdade no que as telas
 /// enxergam: a guarda com atraso, as listas, a busca, as somas e o lancar numa linha.
-class NucleoDeMentira with _Importacao, _Captura implements Nucleo {
+class NucleoDeMentira with _Regras, _Importacao, _Captura implements Nucleo {
   String? segredo;
   TipoDeSegredo tipo = TipoDeSegredo.pin;
   String frase = fraseDeMentira;
@@ -443,7 +447,7 @@ class NucleoDeMentira with _Importacao, _Captura implements Nucleo {
 
   @override
   Future<Espaco> criarEspaco(String nome, TipoDeEspaco tipo) async {
-    final espaco = Espaco(id: _novoId(), nome: nome, tipo: tipo);
+    final espaco = Espaco(id: _novoId(), nome: _Regras._nome(nome), tipo: tipo);
     _dados.espacos.add(espaco);
     return espaco;
   }
@@ -466,15 +470,66 @@ class NucleoDeMentira with _Importacao, _Captura implements Nucleo {
     Conta? antes,
     DadosDaConta dados,
   ) async {
-    final id = antes?.id;
     _gravar();
-    if (dados.nome.trim().isEmpty) {
-      throw const Falha(codigo: 'texto.invalido', esperaS: 0);
+    Conta montar(String id, String espaco, DadosDaConta d) => Conta(
+      id: id,
+      espaco: espaco,
+      dados: DadosDaConta(
+        nome: _Regras._nome(d.nome),
+        tipo: d.tipo,
+        saldoInicial: d.saldoInicial,
+        arquivada: d.arquivada,
+        cor: _Regras._simbolo(d.cor),
+        icone: _Regras._simbolo(d.icone),
+        diaFechamento: d.diaFechamento,
+        diaVencimento: d.diaVencimento,
+        limite: d.limite,
+        contaPagamento: d.contaPagamento,
+      ),
+    );
+    if (antes == null) {
+      final nova = montar(_novoId(), espaco, dados);
+      _confereConta(nova);
+      _dados.contas.add(nova);
+      return nova;
     }
-    final conta = Conta(id: id ?? _novoId(), espaco: espaco, dados: dados);
-    final i = _dados.contas.indexWhere((c) => c.id == id);
-    i < 0 ? _dados.contas.add(conta) : _dados.contas[i] = conta;
-    return conta;
+    final atual = _atual(_dados.contas, antes.id, (c) => c.id);
+    final (a, g) = (antes.dados, atual.dados);
+    final alterada = montar(
+      atual.id,
+      atual.espaco,
+      DadosDaConta(
+        nome: _Regras._mudou(dados.nome, a.nome, g.nome),
+        tipo: _Regras._mudou(dados.tipo, a.tipo, g.tipo),
+        saldoInicial: _Regras._mudou(
+          dados.saldoInicial,
+          a.saldoInicial,
+          g.saldoInicial,
+        ),
+        arquivada: _Regras._mudou(dados.arquivada, a.arquivada, g.arquivada),
+        cor: _Regras._mudou(dados.cor, a.cor, g.cor),
+        icone: _Regras._mudou(dados.icone, a.icone, g.icone),
+        diaFechamento: _Regras._mudou(
+          dados.diaFechamento,
+          a.diaFechamento,
+          g.diaFechamento,
+        ),
+        diaVencimento: _Regras._mudou(
+          dados.diaVencimento,
+          a.diaVencimento,
+          g.diaVencimento,
+        ),
+        limite: _Regras._mudou(dados.limite, a.limite, g.limite),
+        contaPagamento: _Regras._mudou(
+          dados.contaPagamento,
+          a.contaPagamento,
+          g.contaPagamento,
+        ),
+      ),
+    );
+    if (alterada == atual) return atual;
+    _confereConta(alterada);
+    return _dados.contas[_dados.contas.indexOf(atual)] = alterada;
   }
 
   @override
@@ -488,19 +543,42 @@ class NucleoDeMentira with _Importacao, _Captura implements Nucleo {
     Categoria? antes,
     DadosDaCategoria dados,
   ) async {
-    final id = antes?.id;
     _gravar();
-    if (dados.nome.trim().isEmpty) {
-      throw const Falha(codigo: 'texto.invalido', esperaS: 0);
-    }
-    final categoria = Categoria(
-      id: id ?? _novoId(),
+    Categoria montar(String id, String espaco, DadosDaCategoria d) => Categoria(
+      id: id,
       espaco: espaco,
-      dados: dados,
+      dados: DadosDaCategoria(
+        nome: _Regras._nome(d.nome),
+        natureza: d.natureza,
+        pai: d.pai,
+        arquivada: d.arquivada,
+        cor: _Regras._simbolo(d.cor),
+        icone: _Regras._simbolo(d.icone),
+      ),
     );
-    final i = _dados.categorias.indexWhere((c) => c.id == id);
-    i < 0 ? _dados.categorias.add(categoria) : _dados.categorias[i] = categoria;
-    return categoria;
+    if (antes == null) {
+      final nova = montar(_novoId(), espaco, dados);
+      _confereCategoria(nova);
+      _dados.categorias.add(nova);
+      return nova;
+    }
+    final atual = _atual(_dados.categorias, antes.id, (c) => c.id);
+    final (a, g) = (antes.dados, atual.dados);
+    final alterada = montar(
+      atual.id,
+      atual.espaco,
+      DadosDaCategoria(
+        nome: _Regras._mudou(dados.nome, a.nome, g.nome),
+        natureza: _Regras._mudou(dados.natureza, a.natureza, g.natureza),
+        pai: _Regras._mudou(dados.pai, a.pai, g.pai),
+        arquivada: _Regras._mudou(dados.arquivada, a.arquivada, g.arquivada),
+        cor: _Regras._mudou(dados.cor, a.cor, g.cor),
+        icone: _Regras._mudou(dados.icone, a.icone, g.icone),
+      ),
+    );
+    if (alterada == atual) return atual;
+    _confereCategoria(alterada);
+    return _dados.categorias[_dados.categorias.indexOf(atual)] = alterada;
   }
 
   @override
@@ -516,26 +594,90 @@ class NucleoDeMentira with _Importacao, _Captura implements Nucleo {
     Movimento? antes,
     DadosDoLancamento dados,
   ) async {
-    final id = antes?.id;
     _gravar();
-    if (dados.valor == 0) {
-      throw const Falha(codigo: 'lancamento.valor_zero', esperaS: 0);
-    }
-    return _guardar(
-      Movimento(
-        id: id ?? _novoId(),
-        transferencia: false,
-        data: dados.data,
-        valor: dados.valor,
-        descricao: dados.descricao,
+    if (antes == null) {
+      return _lancarNovo(
+        espaco,
         conta: dados.conta,
         categoria: dados.categoria,
-        fatura: _cicloDe(dados.conta)?.faturaDaCompra(dados.data),
-      ),
+        valor: dados.valor,
+        data: dados.data,
+        descricao: dados.descricao,
+      );
+    }
+    final atual = _atual(
+      _dados.movimentos.where((m) => !m.transferencia),
+      antes.id,
+      (m) => m.id,
     );
+    final conta = _Regras._mudou(dados.conta, antes.conta, atual.conta);
+    final data = _Regras._mudou(dados.data, antes.data, atual.data);
+    final mudouDeLugar = conta != atual.conta || data != atual.data;
+    final alterado = Movimento(
+      id: atual.id,
+      transferencia: false,
+      data: _Regras._dia(data),
+      valor: _Regras._mudou(dados.valor, antes.valor, atual.valor),
+      descricao: _Regras._descricao(
+        _Regras._mudou(dados.descricao, antes.descricao, atual.descricao),
+      ),
+      conta: conta,
+      categoria: _Regras._mudou(
+        dados.categoria,
+        antes.categoria,
+        atual.categoria,
+      ),
+      fatura: mudouDeLugar
+          ? _cicloDe(conta)?.faturaDaCompra(data)
+          : atual.fatura,
+      grupo: atual.grupo,
+      parcela: atual.parcela,
+      parcelas: atual.parcelas,
+      recorrencia: atual.recorrencia,
+    );
+    if (alterado == atual) return atual;
+    if (conta != atual.conta) _confereIdentidade(alterado);
+    _confereLancamento(_espacoDoMovimento(atual), alterado);
+    return _guardar(alterado);
   }
 
+  String _espacoDoMovimento(Movimento m) =>
+      _dados.contas.firstWhere((c) => c.id == m.conta).espaco;
+
   @override
+  Movimento _lancarNovo(
+    String espaco, {
+    required String conta,
+    required int valor,
+    required String data,
+    required String descricao,
+    String? categoria,
+    String? fatura,
+    String? grupo,
+    int? parcela,
+    int? parcelas,
+    String? recorrencia,
+  }) {
+    final novo = Movimento(
+      id: _novoId(),
+      transferencia: false,
+      data: _Regras._dia(data),
+      valor: valor,
+      descricao: _Regras._descricao(descricao),
+      conta: conta,
+      categoria: categoria,
+      fatura: fatura == null
+          ? _cicloDe(conta)?.faturaDaCompra(data)
+          : _Regras._mesBom(fatura),
+      grupo: grupo,
+      parcela: parcela,
+      parcelas: parcelas,
+      recorrencia: recorrencia,
+    );
+    _confereLancamento(espaco, novo);
+    return _guardar(novo);
+  }
+
   _Ciclo? _cicloDe(String conta) {
     final dados = _dados.contas.where((c) => c.id == conta).firstOrNull?.dados;
     final fecha = dados?.diaFechamento;
@@ -552,43 +694,72 @@ class NucleoDeMentira with _Importacao, _Captura implements Nucleo {
     Movimento? antes,
     DadosDaTransferencia dados,
   ) async {
-    final id = antes?.id;
     _gravar();
-    if (dados.origem == dados.destino) {
-      throw const Falha(codigo: 'transferencia.mesma_conta', esperaS: 0);
-    }
-    return _guardar(
-      Movimento(
-        id: id ?? _novoId(),
+    if (antes == null) {
+      final nova = Movimento(
+        id: _novoId(),
         transferencia: true,
-        data: dados.data,
+        data: _Regras._dia(dados.data),
         valor: dados.valor,
-        descricao: dados.descricao,
+        descricao: _Regras._descricao(dados.descricao),
         conta: dados.origem,
         destino: dados.destino,
+      );
+      _confereTransferencia(espaco, nova);
+      return _guardar(nova);
+    }
+    final atual = _atual(
+      _dados.movimentos.where((m) => m.transferencia),
+      antes.id,
+      (m) => m.id,
+    );
+    final alterada = Movimento(
+      id: atual.id,
+      transferencia: true,
+      data: _Regras._dia(_Regras._mudou(dados.data, antes.data, atual.data)),
+      valor: _Regras._mudou(dados.valor, antes.valor, atual.valor),
+      descricao: _Regras._descricao(
+        _Regras._mudou(dados.descricao, antes.descricao, atual.descricao),
+      ),
+      conta: _Regras._mudou(dados.origem, antes.conta, atual.conta),
+      destino: _Regras._mudou<String?>(
+        dados.destino,
+        antes.destino,
+        atual.destino,
       ),
     );
+    if (alterada == atual) return atual;
+    if (alterada.conta != atual.conta || alterada.destino != atual.destino) {
+      _confereIdentidade(alterada);
+    }
+    _confereTransferencia(_espacoDoMovimento(atual), alterada);
+    return _guardar(alterada);
   }
 
   @override
   Future<void> excluir(TipoDeRegistro tipo, String id) async {
     _gravar();
-    final emUso = _dados.movimentos.any(
-      (m) =>
-          !_dados.excluidos.contains(m.id) &&
-          (m.conta == id || m.destino == id || m.categoria == id),
-    );
-    final daMeta = _dados.metas.any(
-      (m) => !_dados.excluidos.contains(m.id) && m.dados.conta == id,
-    );
-    if (daMeta) throw const Falha(codigo: 'registro.em_uso', esperaS: 0);
-    if (emUso) throw const Falha(codigo: 'registro.em_uso', esperaS: 0);
+    if (!_existe(tipo, id) || !_estaVivo(id)) {
+      throw _recusa('registro.nao_encontrado');
+    }
+    if (_emUso(tipo, id)) throw _recusa('registro.em_uso');
     _dados.excluidos.add(id);
   }
 
   @override
   Future<void> restaurar(TipoDeRegistro tipo, String id) async {
     _gravar();
+    _restaurar(tipo, id);
+  }
+
+  void _restaurar(TipoDeRegistro tipo, String id) {
+    if (!_existe(tipo, id)) throw _recusa('registro.nao_encontrado');
+    if (!_estaVivo(id) &&
+        (tipo == TipoDeRegistro.lancamento ||
+            tipo == TipoDeRegistro.transferencia)) {
+      _confereIdentidade(_dados.movimentos.firstWhere((m) => m.id == id));
+    }
+    _confereDeNovo(tipo, id);
     _dados.excluidos.remove(id);
   }
 
@@ -660,7 +831,7 @@ class NucleoDeMentira with _Importacao, _Captura implements Nucleo {
       return true;
     }
 
-    final achados = _dados.movimentos.where(passa).toList()
+    final achados = _movimentosDe(espaco).where(passa).toList()
       ..sort((a, b) {
         final c = b.data.compareTo(a.data);
         return c != 0 ? c : b.id.compareTo(a.id);
@@ -701,7 +872,7 @@ class NucleoDeMentira with _Importacao, _Captura implements Nucleo {
   Future<Totais> totais(String espaco, String de, String ate) async {
     var entradas = 0;
     var saidas = 0;
-    for (final m in _dados.movimentos) {
+    for (final m in _movimentosDe(espaco)) {
       if (m.transferencia || _dados.excluidos.contains(m.id)) continue;
       if (m.data.compareTo(de) < 0 || m.data.compareTo(ate) > 0) continue;
       m.valor > 0 ? entradas += m.valor : saidas += m.valor;
@@ -714,7 +885,7 @@ class NucleoDeMentira with _Importacao, _Captura implements Nucleo {
 
   @override
   Future<Habitos> habitos(String espaco) async {
-    final lancamentos = _dados.movimentos
+    final lancamentos = _movimentosDe(espaco)
         .where((m) => !m.transferencia && !_dados.excluidos.contains(m.id))
         .toList();
     List<String> maisUsadas(NaturezaDaCategoria natureza) {
@@ -933,8 +1104,17 @@ class NucleoDeMentira with _Importacao, _Captura implements Nucleo {
     if (parcelas < 2 || parcelas > 120) {
       throw const Falha(codigo: 'lancamento.parcela', esperaS: 0);
     }
-    if (dados.valor == 0) {
-      throw const Falha(codigo: 'lancamento.valor_zero', esperaS: 0);
+    if (dados.valor != 0 && dados.valor.abs() < parcelas) {
+      throw const Falha(codigo: 'lancamento.parcela', esperaS: 0);
+    }
+    _Regras._dia(dados.data);
+    _contaViva(espaco, dados.conta);
+    // recusa antes da primeira parcela: todas ou nenhuma
+    if (dados.valor == 0) throw _recusa('lancamento.valor_zero');
+    _Regras._noLimite(dados.valor);
+    _Regras._descricao(dados.descricao);
+    if (dados.categoria case final categoria?) {
+      _categoriaViva(espaco, categoria);
     }
     final primeira = _cicloDe(dados.conta)?.faturaDaCompra(dados.data);
     final grupo = _novoId();
@@ -946,20 +1126,17 @@ class NucleoDeMentira with _Importacao, _Captura implements Nucleo {
     final dia = int.parse(dados.data.substring(8, 10));
     return [
       for (var k = 0; k < parcelas; k++)
-        _guardar(
-          Movimento(
-            id: _novoId(),
-            transferencia: false,
-            data: _iso(_diaDoMes(compra + k, dia)),
-            valor: sinal * (base + (k < sobra ? 1 : 0)),
-            descricao: dados.descricao,
-            conta: dados.conta,
-            categoria: dados.categoria,
-            fatura: primeira == null ? null : _mes(_meses(primeira) + k),
-            grupo: grupo,
-            parcela: k + 1,
-            parcelas: parcelas,
-          ),
+        _lancarNovo(
+          espaco,
+          conta: dados.conta,
+          categoria: dados.categoria,
+          valor: sinal * (base + (k < sobra ? 1 : 0)),
+          data: _iso(_diaDoMes(compra + k, dia)),
+          descricao: dados.descricao,
+          fatura: primeira == null ? null : _mes(_meses(primeira) + k),
+          grupo: grupo,
+          parcela: k + 1,
+          parcelas: parcelas,
         ),
     ];
   }
@@ -980,9 +1157,17 @@ class NucleoDeMentira with _Importacao, _Captura implements Nucleo {
 
   @override
   Future<void> restaurarCompra(List<String> parcelas) async {
-    // como o nucleo: a falha vem antes de mexer em qualquer uma
     _gravar();
-    _dados.excluidos.removeAll(parcelas);
+    final antes = Set.of(_dados.excluidos);
+    try {
+      for (final id in parcelas) {
+        _restaurar(TipoDeRegistro.lancamento, id);
+      }
+    } on Falha {
+      // todas ou nenhuma
+      _dados.excluidos.addAll(antes);
+      rethrow;
+    }
   }
 
   @override
@@ -1005,18 +1190,55 @@ class NucleoDeMentira with _Importacao, _Captura implements Nucleo {
     ContaFixa? antes,
     DadosDaContaFixa dados,
   ) async {
-    final id = antes?.id;
     _gravar();
-    if (dados.valor == 0) {
-      throw const Falha(codigo: 'lancamento.valor_zero', esperaS: 0);
+    ContaFixa montar(String id, DadosDaContaFixa d) {
+      final fim = d.fim;
+      return ContaFixa(
+        id: id,
+        dados: DadosDaContaFixa(
+          conta: d.conta,
+          categoria: d.categoria,
+          valor: d.valor,
+          descricao: _Regras._descricao(d.descricao),
+          frequencia: d.frequencia,
+          intervalo: d.intervalo,
+          dia: d.dia,
+          inicio: _Regras._dia(d.inicio),
+          fim: fim == null ? null : _Regras._dia(fim),
+        ),
+      );
     }
-    if (dados.intervalo < 1 || dados.intervalo > 12) {
-      throw const Falha(codigo: 'recorrencia.regra', esperaS: 0);
+
+    if (antes == null) {
+      final nova = montar(_novoId(), dados);
+      _confereFixa(espaco, nova.dados);
+      _dados.espacoDe[nova.id] = espaco;
+      _dados.fixas.add(nova);
+      return nova;
     }
-    final fixa = ContaFixa(id: id ?? _novoId(), dados: dados);
-    final i = _dados.fixas.indexWhere((f) => f.id == id);
-    i < 0 ? _dados.fixas.add(fixa) : _dados.fixas[i] = fixa;
-    return fixa;
+    final atual = _atual(_dados.fixas, antes.id, (f) => f.id);
+    final (a, g) = (antes.dados, atual.dados);
+    final alterada = montar(
+      atual.id,
+      DadosDaContaFixa(
+        conta: _Regras._mudou(dados.conta, a.conta, g.conta),
+        categoria: _Regras._mudou(dados.categoria, a.categoria, g.categoria),
+        valor: _Regras._mudou(dados.valor, a.valor, g.valor),
+        descricao: _Regras._mudou(dados.descricao, a.descricao, g.descricao),
+        frequencia: _Regras._mudou(
+          dados.frequencia,
+          a.frequencia,
+          g.frequencia,
+        ),
+        intervalo: _Regras._mudou(dados.intervalo, a.intervalo, g.intervalo),
+        dia: _Regras._mudou(dados.dia, a.dia, g.dia),
+        inicio: _Regras._mudou(dados.inicio, a.inicio, g.inicio),
+        fim: _Regras._mudou(dados.fim, a.fim, g.fim),
+      ),
+    );
+    if (alterada == atual) return atual;
+    _confereFixa(_dados.espacoDe[atual.id]!, alterada.dados);
+    return _dados.fixas[_dados.fixas.indexOf(atual)] = alterada;
   }
 
   /// As ocorrencias da regra entre as duas datas (as duas entram): (competencia, dia).
@@ -1074,14 +1296,8 @@ class NucleoDeMentira with _Importacao, _Captura implements Nucleo {
     if (falha != null) throw Falha(codigo: falha, esperaS: 0);
     final saida = <Prevista>[];
     for (final fixa in await contasFixas(espaco)) {
-      final feitas = _dados.resolvidas[fixa.id] ?? const {};
-      bool resolvida(String competencia) {
-        final por = feitas[competencia];
-        return por != null && !_dados.excluidos.contains(por);
-      }
-
       for (final (competencia, data) in _ocorrencias(fixa.dados, de, ate)) {
-        if (resolvida(competencia)) continue;
+        if (_resolvida(fixa.id, competencia)) continue;
         saida.add(
           Prevista(
             fixa: fixa,
@@ -1113,10 +1329,6 @@ class NucleoDeMentira with _Importacao, _Captura implements Nucleo {
     if (data == null) {
       throw const Falha(codigo: 'recorrencia.competencia', esperaS: 0);
     }
-    final por = _dados.resolvidas[fixa]?[competencia];
-    if (por != null && !_dados.excluidos.contains(por)) {
-      throw const Falha(codigo: 'recorrencia.ja_resolvida', esperaS: 0);
-    }
     return (achada, data);
   }
 
@@ -1128,22 +1340,22 @@ class NucleoDeMentira with _Importacao, _Captura implements Nucleo {
   ) async {
     _gravar();
     final (achada, data) = _ocorrencia(fixa, competencia);
-    final conta = ajuste.conta ?? achada.dados.conta;
-    final dia = ajuste.data ?? data;
-    final movimento = _guardar(
-      Movimento(
-        id: _novoId(),
-        transferencia: false,
-        data: dia,
-        valor: ajuste.valor ?? achada.dados.valor,
-        descricao: achada.dados.descricao,
-        conta: conta,
-        categoria: achada.dados.categoria,
-        fatura: _cicloDe(conta)?.faturaDaCompra(dia),
-        recorrencia: fixa,
-      ),
+    final movimento = _lancarNovo(
+      _dados.espacoDe[fixa]!,
+      conta: ajuste.conta ?? achada.dados.conta,
+      categoria: achada.dados.categoria,
+      valor: ajuste.valor ?? achada.dados.valor,
+      data: ajuste.data ?? data,
+      descricao: achada.dados.descricao,
+      recorrencia: fixa,
     );
-    (_dados.resolvidas[fixa] ??= {})[competencia] = movimento.id;
+    if (_resolvida(fixa, competencia)) {
+      _dados.movimentos.removeLast();
+      throw _recusa('recorrencia.ja_resolvida');
+    }
+    _dados.resolucoes.add(
+      _Resolucao(movimento.id, fixa, competencia, pulo: false),
+    );
     return movimento;
   }
 
@@ -1151,8 +1363,11 @@ class NucleoDeMentira with _Importacao, _Captura implements Nucleo {
   Future<String> pular(String fixa, String competencia) async {
     _gravar();
     _ocorrencia(fixa, competencia);
+    if (_resolvida(fixa, competencia)) {
+      throw _recusa('recorrencia.ja_resolvida');
+    }
     final id = _novoId();
-    (_dados.resolvidas[fixa] ??= {})[competencia] = id;
+    _dados.resolucoes.add(_Resolucao(id, fixa, competencia, pulo: true));
     return id;
   }
 
@@ -1180,8 +1395,9 @@ class NucleoDeMentira with _Importacao, _Captura implements Nucleo {
   // ------------------------------------------------------------ plano do mes e metas (regras do nucleo)
 
   @override
-  Future<List<Teto>> tetos(String espaco) async =>
-      _dados.tetos.where((t) => !_dados.excluidos.contains(t.id)).toList();
+  Future<List<Teto>> tetos(String espaco) async => _dados.tetos
+      .where((t) => _estaVivo(t.id) && _doEspaco(t.id, espaco))
+      .toList();
 
   @override
   Future<Teto> definirTeto(
@@ -1191,12 +1407,11 @@ class NucleoDeMentira with _Importacao, _Captura implements Nucleo {
     String desde,
   ) async {
     _gravar();
-    if (valor != null && valor <= 0) {
-      throw const Falha(codigo: 'teto.valor', esperaS: 0);
-    }
+    _Regras._mesBom(desde);
     final i = _dados.tetos.lastIndexWhere(
       (t) =>
-          !_dados.excluidos.contains(t.id) &&
+          _estaVivo(t.id) &&
+          _doEspaco(t.id, espaco) &&
           t.categoria == categoria &&
           t.desde == desde,
     );
@@ -1206,33 +1421,61 @@ class NucleoDeMentira with _Importacao, _Captura implements Nucleo {
       valor: valor,
       desde: desde,
     );
+    if (i >= 0 && _dados.tetos[i] == teto) return teto;
+    _confereTeto(espaco, teto);
+    _dados.espacoDe[teto.id] = espaco;
     i < 0 ? _dados.tetos.add(teto) : _dados.tetos[i] = teto;
     return teto;
   }
 
   @override
   Future<List<Meta>> metas(String espaco) async =>
-      _dados.metas.where((m) => !_dados.excluidos.contains(m.id)).toList()
+      _dados.metas
+          .where((m) => _estaVivo(m.id) && _doEspaco(m.id, espaco))
+          .toList()
         ..sort((a, b) => a.dados.prazo.compareTo(b.dados.prazo));
 
   @override
   Future<Meta> salvarMeta(String espaco, Meta? antes, DadosDaMeta dados) async {
-    final id = antes?.id;
     _gravar();
-    if (dados.alvo <= 0 || dados.prazo.compareTo(dados.inicio) < 0) {
-      throw const Falha(codigo: 'meta.campos', esperaS: 0);
-    }
-    final deOutra = _dados.metas.any(
-      (m) =>
-          !_dados.excluidos.contains(m.id) &&
-          m.id != id &&
-          m.dados.conta == dados.conta,
+    Meta montar(String id, DadosDaMeta d) => Meta(
+      id: id,
+      dados: DadosDaMeta(
+        nome: _Regras._nome(d.nome),
+        alvo: d.alvo,
+        inicio: d.inicio,
+        prazo: d.prazo,
+        conta: d.conta,
+        cor: _Regras._simbolo(d.cor),
+        icone: _Regras._simbolo(d.icone),
+      ),
     );
-    if (deOutra) throw const Falha(codigo: 'registro.em_uso', esperaS: 0);
-    final meta = Meta(id: id ?? _novoId(), dados: dados);
-    final i = _dados.metas.indexWhere((m) => m.id == id);
-    i < 0 ? _dados.metas.add(meta) : _dados.metas[i] = meta;
-    return meta;
+    _Regras._mesBom(dados.inicio);
+    _Regras._mesBom(dados.prazo);
+    if (antes == null) {
+      final nova = montar(_novoId(), dados);
+      _confereMeta(espaco, nova);
+      _dados.espacoDe[nova.id] = espaco;
+      _dados.metas.add(nova);
+      return nova;
+    }
+    final atual = _atual(_dados.metas, antes.id, (m) => m.id);
+    final (a, g) = (antes.dados, atual.dados);
+    final alterada = montar(
+      atual.id,
+      DadosDaMeta(
+        nome: _Regras._mudou(dados.nome, a.nome, g.nome),
+        alvo: _Regras._mudou(dados.alvo, a.alvo, g.alvo),
+        inicio: _Regras._mudou(dados.inicio, a.inicio, g.inicio),
+        prazo: _Regras._mudou(dados.prazo, a.prazo, g.prazo),
+        conta: _Regras._mudou(dados.conta, a.conta, g.conta),
+        cor: _Regras._mudou(dados.cor, a.cor, g.cor),
+        icone: _Regras._mudou(dados.icone, a.icone, g.icone),
+      ),
+    );
+    if (alterada == atual) return atual;
+    _confereMeta(_dados.espacoDe[atual.id]!, alterada);
+    return _dados.metas[_dados.metas.indexOf(atual)] = alterada;
   }
 
   /// O saldo da conta ate' o dia (ele entra).
@@ -1266,7 +1509,7 @@ class NucleoDeMentira with _Importacao, _Captura implements Nucleo {
       ),
     );
     final vivas = _dados.categorias.where(
-      (c) => !_dados.excluidos.contains(c.id),
+      (c) => c.espaco == espaco && _estaVivo(c.id),
     );
     Categoria? daMae(String? id) {
       final c = vivas.where((c) => c.id == id).firstOrNull;
@@ -1277,7 +1520,7 @@ class NucleoDeMentira with _Importacao, _Captura implements Nucleo {
     int? vigente(String? categoria) {
       Teto? achado;
       for (final t in _dados.tetos) {
-        if (_dados.excluidos.contains(t.id)) continue;
+        if (!_estaVivo(t.id) || !_doEspaco(t.id, espaco)) continue;
         if (t.categoria != categoria || t.desde.compareTo(mes) > 0) continue;
         // a lista esta' na ordem em que foram gravados: o ultimo do maior mes vale
         if (achado == null || t.desde.compareTo(achado.desde) >= 0) achado = t;
@@ -1288,7 +1531,7 @@ class NucleoDeMentira with _Importacao, _Captura implements Nucleo {
     var entradasLancadas = 0;
     final lancado = <String?, int>{};
     final previsto = <String?, int>{};
-    for (final m in _dados.movimentos) {
+    for (final m in _movimentosDe(espaco)) {
       if (m.transferencia || _dados.excluidos.contains(m.id)) continue;
       if (m.data.compareTo(de) < 0 || m.data.compareTo(ate) > 0) continue;
       final mae = daMae(m.categoria);
@@ -1647,7 +1890,10 @@ _Dados _copiar(_Dados d) => _Dados()
   ..excluidos.addAll(d.excluidos)
   ..fixas.addAll(d.fixas)
   ..tetos.addAll(d.tetos)
-  ..metas.addAll(d.metas);
+  ..metas.addAll(d.metas)
+  ..resolucoes.addAll(d.resolucoes)
+  ..espacoDe.addAll(d.espacoDe)
+  ..importados.tomar(d.importados);
 
 const _cabecaDoBackup = 'GAIAFIN-BACKUP\n';
 
