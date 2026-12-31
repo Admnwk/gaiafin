@@ -6,6 +6,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../a_vista.dart';
 import '../formatos.dart';
 import '../nucleo.dart';
 import '../pecas.dart';
@@ -46,7 +47,7 @@ class TelaInicio extends StatefulWidget {
   State<TelaInicio> createState() => _EstadoDoInicio();
 }
 
-class _EstadoDoInicio extends State<TelaInicio> with UmaDeCadaVez {
+class _EstadoDoInicio extends State<TelaInicio> with UmaDeCadaVez, LeAVista {
   final _busca = TextEditingController();
   final _rolagem = ScrollController();
   Timer? _pausa;
@@ -74,21 +75,21 @@ class _EstadoDoInicio extends State<TelaInicio> with UmaDeCadaVez {
   @override
   void initState() {
     super.initState();
-    _sessao.addListener(_aoMudarASessao);
-    _aoMudarASessao();
+    _sessao.addListener(lerSeMudou);
   }
 
   @override
   void dispose() {
-    _sessao.removeListener(_aoMudarASessao);
+    _sessao.removeListener(lerSeMudou);
     _pausa?.cancel();
     _busca.dispose();
     _rolagem.dispose();
     super.dispose();
   }
 
-  void _aoMudarASessao() {
-    if (_sessao.fase != .aberta || _sessao.versao == _versao) return;
+  @override
+  void lerSeMudou() {
+    if (!aVista || _sessao.fase != .aberta || _sessao.versao == _versao) return;
     _versao = _sessao.versao;
     _ler();
   }
@@ -694,7 +695,7 @@ class OQueVem extends StatefulWidget {
   State<OQueVem> createState() => _EstadoDoQueVem();
 }
 
-class _EstadoDoQueVem extends State<OQueVem> {
+class _EstadoDoQueVem extends State<OQueVem> with LeAVista {
   List<ItemDaAgenda>? _itens;
 
   /// A ultima leitura falhou: o cartao diz isso, em vez de sumir como se nada estivesse para vencer.
@@ -709,18 +710,18 @@ class _EstadoDoQueVem extends State<OQueVem> {
   @override
   void initState() {
     super.initState();
-    _sessao.addListener(_aoMudar);
-    _aoMudar();
+    _sessao.addListener(lerSeMudou);
   }
 
   @override
   void dispose() {
-    _sessao.removeListener(_aoMudar);
+    _sessao.removeListener(lerSeMudou);
     super.dispose();
   }
 
-  void _aoMudar() {
-    if (_sessao.fase != .aberta || _sessao.versao == _versao) return;
+  @override
+  void lerSeMudou() {
+    if (!aVista || _sessao.fase != .aberta || _sessao.versao == _versao) return;
     _versao = _sessao.versao;
     _ler();
   }

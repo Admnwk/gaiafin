@@ -184,6 +184,10 @@ mixin _Importacao on _Regras {
 
   _Importados get _imp => _dados.importados;
 
+  @override
+  bool _temLinhaPendente(String conta) =>
+      _imp.caixa.any((i) => i.conta == conta && i.situacao == 'pendente');
+
   /// O codigo da falha que o contador da caixa lanca enquanto estiver preenchido.
   String? falhaAoContarACaixa;
 
@@ -736,6 +740,11 @@ mixin _Importacao on _Regras {
             .where((i) => i.id == item && i.situacao == 'descartada')
             .firstOrNull ??
         (throw _naoEncontrado);
+    if (!_dados.contas.any(
+      (c) => c.id == descartado.conta && _estaVivo(c.id),
+    )) {
+      throw _recusa('registro.referencia');
+    }
     descartado.situacao = 'pendente';
   }
 

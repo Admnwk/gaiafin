@@ -4,6 +4,7 @@
 
 import 'package:material_ui/material_ui.dart';
 
+import '../a_vista.dart';
 import '../formatos.dart';
 import '../nucleo.dart';
 import '../pecas.dart';
@@ -261,7 +262,7 @@ class _EstadoDaCaixa extends State<TelaCaixa> with UmaDeCadaVez {
     final itens = _itens;
     final semDuvida = [
       for (final i in itens ?? const <ItemDaCaixa>[])
-        if (!_temDuvida(i)) i,
+        if (!_temDuvida(_sessao, i)) i,
     ];
     final linhas = <Widget>[];
     if (_erro != null) {
@@ -347,8 +348,14 @@ String _nomeNa(Sessao sessao, String? conta) {
   return achada?.dados.nome ?? 'Conta excluída';
 }
 
-/// A linha pede decisao: parece ja' lancada, parece transferencia ou veio antes com outro valor.
-bool _temDuvida(ItemDaCaixa item) =>
+/// A linha ficou sem conta (excluida antes de a linha ser decidida): nao ha' onde lancar, so' descartar.
+bool _semConta(Sessao sessao, ItemDaCaixa item) =>
+    sessao.conta(item.conta) == null;
+
+/// A linha pede decisao: parece ja' lancada, parece transferencia, veio antes com outro valor ou ficou sem conta. Ela
+/// fica fora do lote, que senao seria recusado inteiro.
+bool _temDuvida(Sessao sessao, ItemDaCaixa item) =>
+    _semConta(sessao, item) ||
     item.candidatos.isNotEmpty ||
     item.noExtrato.isNotEmpty ||
     item.outroValor != null ||
@@ -448,6 +455,16 @@ class _LinhaDaCaixa extends StatelessWidget {
   List<_Pergunta> _perguntas() {
     String dia(String data) => diaCurto(data, sessao.dia);
     String eMais(int quantos) => quantos > 1 ? ' (e mais ${quantos - 1})' : '';
+    if (_semConta(sessao, item)) {
+      return [
+        _Pergunta(
+          chave: 'sem_conta',
+          texto: 'A conta desta linha foi excluída: não há onde lançar.',
+          acao: 'Descartar',
+          aoResolver: aoDescartar,
+        ),
+      ];
+    }
     return [
       if (item.outroValor case final antes?)
         _Pergunta(
@@ -502,7 +519,8 @@ class _LinhaDaCaixa extends StatelessWidget {
     final aparencia = Aparencia.de(context);
     final categoria = sessao.categoria(item.categoria);
     final conta = sessao.conta(item.conta);
-    final duvida = _temDuvida(item);
+    final duvida = _temDuvida(sessao, item);
+    final semConta = _semConta(sessao, item);
     final perguntas = _perguntas();
     final linha = ListTile(
       leading: Marca(
@@ -527,7 +545,12 @@ class _LinhaDaCaixa extends StatelessWidget {
       children: [
         linha,
         for (final (i, pergunta) in perguntas.indexed)
-          _pergunta(tema, pergunta, ultima: i == perguntas.length - 1),
+          _pergunta(
+            tema,
+            pergunta,
+            // sem conta, lancar como veio seria recusado
+            ultima: !semConta && i == perguntas.length - 1,
+          ),
       ],
     );
     return Dismissible(
@@ -955,7 +978,7 @@ class CaixaNoInicio extends StatefulWidget {
   State<CaixaNoInicio> createState() => _EstadoDaCaixaNoInicio();
 }
 
-class _EstadoDaCaixaNoInicio extends State<CaixaNoInicio> {
+class _EstadoDaCaixaNoInicio extends State<CaixaNoInicio> with LeAVista {
   int _quantos = 0;
 
   /// A contagem falhou: o cartao aparece assim mesmo e leva a' caixa, que mostra o erro.
@@ -968,18 +991,18 @@ class _EstadoDaCaixaNoInicio extends State<CaixaNoInicio> {
   @override
   void initState() {
     super.initState();
-    _sessao.addListener(_aoMudarASessao);
-    _aoMudarASessao();
+    _sessao.addListener(lerSeMudou);
   }
 
   @override
   void dispose() {
-    _sessao.removeListener(_aoMudarASessao);
+    _sessao.removeListener(lerSeMudou);
     super.dispose();
   }
 
-  void _aoMudarASessao() {
-    if (_sessao.fase != .aberta || _sessao.versao == _versao) return;
+  @override
+  void lerSeMudou() {
+    if (!aVista || _sessao.fase != .aberta || _sessao.versao == _versao) return;
     _versao = _sessao.versao;
     _ler();
   }

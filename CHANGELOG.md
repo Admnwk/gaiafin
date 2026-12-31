@@ -13,6 +13,14 @@ O formato segue a ideia de um registro por versão, do mais novo para o mais ant
 - Uma transferência com data futura aparece na Agenda e em "O que vem", e dali se altera ou se exclui.
 - No Windows, fechar a janela faz antes o backup do dia, e o aplicativo abre uma vez só em cada pasta de dados.
 - Com o celular deitado, o teclado de números fica ao lado do resto, no PIN e em Lançar.
+- Mudar a repetição de uma conta fixa (de mensal para semanal, por exemplo) conta de novo a partir de agora. Se houver
+  atrasadas, o aplicativo avisa antes que elas saem da agenda.
+- Conta com linha importada a confirmar não se exclui: confirme ou descarte as linhas antes.
+- Conta que guarda uma meta ou paga um cartão não vira cartão.
+- A busca exige todas as palavras digitadas; antes só olhava as seis primeiras.
+- Com muitos lançamentos, tudo responde mais depressa: num banco de 50 mil, confirmar 5 mil linhas de extrato caiu de
+  quase 4 minutos para cerca de 2 segundos. O banco é atualizado na primeira abertura; depois dela, o programa antigo
+  não o abre mais.
 
 ### Corrigido
 
@@ -26,6 +34,11 @@ O formato segue a ideia de um registro por versão, do mais novo para o mais ant
 - O computador que dormiu com o aplicativo aberto acorda com ele trancado.
 - A pasta do backup que não responde não segura mais o bloqueio, e o aviso do backup diz o que houve.
 - No Windows, a falha antes da primeira tela aparece, em vez de o programa ficar rodando sem janela.
+- Mudar a repetição de uma conta fixa antiga criava dezenas de atrasadas que nunca existiram.
+- A compra feita num cartão que depois virou conta corrente não se editava nem se restaurava.
+- Uma linha importada cuja conta foi excluída impedia de confirmar todas as outras.
+- Extrato OFX muito grande ou fora do padrão deixava o programa parado por minutos.
+- Arquivo de acesso gravado por uma versão mais nova pede para atualizar o programa, em vez de parecer estragado.
 
 ## 0.1.0-alpha.3
 

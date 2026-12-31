@@ -27,6 +27,9 @@ mixin _Regras {
   /// A competencia e' de uma das ocorrencias da conta fixa.
   bool _temCompetencia(String fixa, String competencia);
 
+  /// A conta tem linha a confirmar na caixa.
+  bool _temLinhaPendente(String conta);
+
   bool _estaVivo(String id) => !_dados.excluidos.contains(id);
 
   // ------------------------------------------------------------ campos
@@ -299,13 +302,27 @@ mixin _Regras {
             _dados.contas.any(
               (c) => c.dados.contaPagamento == id && _estaVivo(c.id),
             ) ||
-            _dados.metas.any((m) => m.dados.conta == id && _estaVivo(m.id)),
+            _dados.metas.any((m) => m.dados.conta == id && _estaVivo(m.id)) ||
+            _temLinhaPendente(id),
       TipoDeRegistro.categoria =>
         _dados.categorias.any((c) => c.dados.pai == id && _estaVivo(c.id)) ||
             movimentos.any((m) => m.categoria == id) ||
             fixas.any((f) => f.dados.categoria == id),
       _ => false,
     };
+  }
+
+  /// A conta guarda uma meta ou paga um cartao: nao vira cartao.
+  bool _guardaMetaOuPagaCartao(String conta) =>
+      _dados.metas.any((m) => m.dados.conta == conta && _estaVivo(m.id)) ||
+      _dados.contas.any(
+        (c) => c.dados.contaPagamento == conta && _estaVivo(c.id),
+      );
+
+  /// A fatura do lancamento que muda sem sair do lugar: some se a conta dele deixou de ser cartao.
+  String? _faturaQueVale(Movimento m) {
+    final conta = _dados.contas.where((c) => c.id == m.conta).firstOrNull;
+    return conta?.dados.tipo == TipoDeConta.cartao ? m.fatura : null;
   }
 
   /// O que se confere de novo ao restaurar: o que ele cita ainda esta' vivo, e o lugar dele nao foi tomado.

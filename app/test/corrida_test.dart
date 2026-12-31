@@ -398,6 +398,22 @@ void main() {
       expect(find.text('Sem cadastro'), findsOneWidget);
     });
 
+    testWidgets('a guarda de um programa mais novo pede para atualizar', (
+      tester,
+    ) async {
+      final banca = Banca();
+      banca.nucleo.excecaoNaSituacao = const Falha(
+        codigo: 'banco.versao_mais_nova',
+        esperaS: 0,
+      );
+      await tester.pumpWidget(Aplicativo(sessao: banca.sessao));
+      await banca.sessao.iniciar();
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isA<Falha>());
+      expect(find.textContaining('Atualize o programa'), findsOneWidget);
+      expect(find.text('Sem cadastro'), findsNothing);
+    });
+
     testWidgets(
       "fechar e nao conseguir ler a guarda: diz, e nao vira primeira vez",
       (tester) async {

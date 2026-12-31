@@ -379,6 +379,51 @@ void main() {
     },
   );
 
+  testWidgets(
+    'a linha cuja conta foi excluida diz isso, so se descarta e nao prende o lote',
+    (tester) async {
+      final banca = await _aberta(tester);
+      final corrente = await _novaConta(banca, 'Corrente', .corrente);
+      final antiga = await _novaConta(banca, 'Antiga', .corrente);
+      LinhaDoExtrato linha(String texto, int valor) =>
+          LinhaDoExtrato(data: '2026-12-10', valor: valor, descricao: texto);
+      await banca.nucleo.importarArquivo(
+        banca.sessao.espaco,
+        arquivoDeMentira(
+          contas: [
+            ContaDeMentira(
+              numero: '1',
+              linhas: [linha('FICOU', -1000), linha('E ESTA', -1700)],
+            ),
+            ContaDeMentira(numero: '2', linhas: [linha('ORFA', -2500)]),
+          ],
+        ),
+        null,
+        [
+          DestinoDaConta(indice: 0, conta: corrente, comoReais: false),
+          DestinoDaConta(indice: 1, conta: antiga, comoReais: false),
+        ],
+      );
+      // a exclusao de hoje recusa; o banco de antes dela pode ter ficado assim
+      banca.nucleo.excluirSemConferir(antiga);
+      await banca.sessao.depoisDeGravar();
+      await tester.pumpAndSettle();
+      await tocar(tester, find.byKey(const Key('caixa_no_inicio')));
+
+      expect(
+        find.text('A conta desta linha foi excluída: não há onde lançar.'),
+        findsOneWidget,
+      );
+      final orfa = (await _caixa(banca)).firstWhere((i) => i.conta == antiga);
+      expect(find.byKey(Key('novo_${orfa.id}')), findsNothing);
+      await tocar(tester, find.byKey(const Key('confirmar_lote')));
+      await tocar(tester, find.byKey(const Key('confirmar_lote_sim')));
+      expect((await _caixa(banca)).single.id, orfa.id);
+      await tocar(tester, find.byKey(Key('sem_conta_${orfa.id}')));
+      expect(await _caixa(banca), isEmpty);
+    },
+  );
+
   testWidgets('as regras: criar, alterar e excluir com Desfazer', (
     tester,
   ) async {

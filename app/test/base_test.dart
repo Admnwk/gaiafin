@@ -236,6 +236,8 @@ void main() {
         'sessao.fechada',
         'sessao.demonstracao',
         'registro.em_uso',
+        'conta.tipo',
+        'banco.versao_mais_nova',
         'registro.nao_encontrado',
         'categoria.nivel',
         'categoria.natureza',

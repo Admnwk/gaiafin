@@ -4,6 +4,7 @@
 
 import 'package:material_ui/material_ui.dart';
 
+import '../a_vista.dart';
 import '../formatos.dart';
 import '../nucleo.dart';
 import '../pecas.dart';
@@ -210,7 +211,7 @@ class TelaAgenda extends StatefulWidget {
   State<TelaAgenda> createState() => _EstadoDaAgenda();
 }
 
-class _EstadoDaAgenda extends State<TelaAgenda> {
+class _EstadoDaAgenda extends State<TelaAgenda> with LeAVista {
   late DateTime _mes = _mesDeHoje;
 
   /// O mes de hoje na ultima vez que a sessao avisou: quem estava nele acompanha a virada.
@@ -239,7 +240,6 @@ class _EstadoDaAgenda extends State<TelaAgenda> {
     super.initState();
     _mesVisto = _mesDeHoje;
     _sessao.addListener(_aoMudar);
-    _ler();
   }
 
   @override
@@ -262,11 +262,16 @@ class _EstadoDaAgenda extends State<TelaAgenda> {
         });
       }
     }
-    if (_sessao.versao != _versaoLida) {
+    if (aVista && _sessao.versao != _versaoLida) {
       _ler();
     } else if (mounted) {
       setState(() {});
     }
+  }
+
+  @override
+  void lerSeMudou() {
+    if (_sessao.versao != _versaoLida) _ler();
   }
 
   Future<void> _ler() async {

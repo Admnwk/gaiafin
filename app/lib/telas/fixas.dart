@@ -10,6 +10,7 @@ import '../pecas.dart';
 import '../sessao.dart';
 import '../textos.dart';
 import '../uma_vez.dart';
+import 'agenda.dart' show desdeSempre;
 import 'desfazer.dart';
 import 'escolhas.dart';
 
@@ -356,6 +357,34 @@ class _Sugestao extends StatelessWidget {
   }
 }
 
+/// A repeticao passou a cair em outras semanas, meses ou anos (`Regra::mesma_sequencia` do nucleo): a conta fixa conta de
+/// novo a partir de agora, e as atrasadas da repeticao de antes saem da agenda. Mudar o dia do vencimento, o valor ou o
+/// fim nao mexe nisso.
+bool mudaASequencia(DadosDaContaFixa antes, DadosDaContaFixa depois) {
+  if (antes.frequencia != depois.frequencia ||
+      antes.intervalo != depois.intervalo) {
+    return true;
+  }
+  final (de, para) = (deIso(antes.inicio), deIso(depois.inicio));
+  final (distancia, passo) = switch (antes.frequencia) {
+    // em UTC: com horario de verao no meio o dia local teria 23 horas
+    Frequencia.semanal => (
+      DateTime.utc(
+        para.year,
+        para.month,
+        para.day,
+      ).difference(DateTime.utc(de.year, de.month, de.day)).inDays,
+      7 * antes.intervalo,
+    ),
+    Frequencia.mensal => (
+      (para.year - de.year) * 12 + para.month - de.month,
+      antes.intervalo,
+    ),
+    Frequencia.anual => (para.year - de.year, antes.intervalo),
+  };
+  return distancia % passo != 0;
+}
+
 /// Criar ou alterar uma conta fixa.
 class TelaFixa extends StatefulWidget {
   const TelaFixa({super.key, required this.sessao, this.fixa, this.rascunho});
@@ -410,8 +439,13 @@ class _EstadoDaFixa extends State<TelaFixa>
     return escolhido == null ? atual : paraIso(escolhido);
   }
 
-  Future<void> _fazer(Future<void> Function() acao) => umaVez(() async {
+  /// Roda [acao] e fecha a tela; com [antes], so' se ele disser que sim.
+  Future<void> _fazer(
+    Future<void> Function() acao, {
+    Future<bool> Function()? antes,
+  }) => umaVez(() async {
     setState(() => _erro = null);
+    if (antes != null && !await antes()) return;
     await acao();
     await widget.sessao.depoisDeGravar();
     sair();
@@ -446,23 +480,68 @@ class _EstadoDaFixa extends State<TelaFixa>
       setState(() => _erro = falta);
       return;
     }
+    final dados = DadosDaContaFixa(
+      conta: conta,
+      categoria: _categoria,
+      valor: _entrada ? _centavos : -_centavos,
+      descricao: _descricao.text,
+      frequencia: _frequencia,
+      intervalo: _intervalo,
+      dia: _frequencia == .semanal ? null : _dia,
+      inicio: _inicio,
+      fim: _fim,
+    );
     await _fazer(
-      () => _sessao.nucleo.salvarContaFixa(
-        _sessao.espaco,
-        widget.fixa,
-        DadosDaContaFixa(
-          conta: conta,
-          categoria: _categoria,
-          valor: _entrada ? _centavos : -_centavos,
-          descricao: _descricao.text,
-          frequencia: _frequencia,
-          intervalo: _intervalo,
-          dia: _frequencia == .semanal ? null : _dia,
-          inicio: _inicio,
-          fim: _fim,
+      () => _sessao.nucleo.salvarContaFixa(_sessao.espaco, widget.fixa, dados),
+      antes: () => _podeTirarAsAtrasadas(dados),
+    );
+  }
+
+  /// Mudar a repeticao tira da agenda as atrasadas desta conta fixa: nada some sem quem usa saber.
+  Future<bool> _podeTirarAsAtrasadas(DadosDaContaFixa dados) async {
+    final fixa = widget.fixa;
+    if (fixa == null || !mudaASequencia(fixa.dados, dados)) return true;
+    final hoje = _sessao.hoje;
+    final previstas = await _sessao.nucleo.previstas(
+      _sessao.espaco,
+      desdeSempre,
+      hoje,
+      hoje,
+    );
+    final atrasadas = [
+      for (final p in previstas)
+        if (p.atrasada && p.fixa.id == fixa.id) p,
+    ];
+    if (atrasadas.isEmpty || !mounted) return mounted;
+    final uma = atrasadas.length == 1;
+    final sim = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        scrollable: true,
+        title: const Text('Mudar a repetição?'),
+        content: Text(
+          uma
+              ? 'A atrasada de ${diaCurto(atrasadas.first.data, _sessao.dia)} sai da agenda. '
+                    'Se ela ainda é devida, volte e lance antes.'
+              : 'As ${atrasadas.length} atrasadas desta conta saem da agenda. '
+                    'Se alguma ainda é devida, volte e lance antes.',
+          key: const Key('atrasadas_que_saem'),
         ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Voltar'),
+          ),
+          FilledButton(
+            key: const Key('mudar_a_repeticao'),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Mudar'),
+          ),
+        ],
       ),
     );
+    // CALADO-OK: dialogo fechado sem escolha = nada muda, e o formulario continua na tela
+    return sim ?? false;
   }
 
   @override
