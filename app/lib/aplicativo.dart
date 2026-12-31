@@ -5,6 +5,7 @@
 import 'dart:async';
 import 'dart:ui' show AppExitResponse;
 
+import 'package:flutter/gestures.dart' show GestureBinding;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -71,6 +72,7 @@ class _EstadoDoAplicativo extends State<Aplicativo>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     HardwareKeyboard.instance.addHandler(_aoTeclar);
+    FocusManager.instance.addEarlyKeyEventHandler(_barrarATecla);
     _sessao.addListener(_aoMudarASessao);
     _acertarOsRelogios();
   }
@@ -81,6 +83,7 @@ class _EstadoDoAplicativo extends State<Aplicativo>
     _virada?.cancel();
     _sessao.removeListener(_aoMudarASessao);
     HardwareKeyboard.instance.removeHandler(_aoTeclar);
+    FocusManager.instance.removeEarlyKeyEventHandler(_barrarATecla);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -138,19 +141,36 @@ class _EstadoDoAplicativo extends State<Aplicativo>
     unawaited(_sessao.bloquear());
   }
 
-  void _mexeu() {
-    if (_ocioso == null) return;
+  /// Alguem usou o aplicativo. `false` se o prazo ja' tinha passado: ele tranca, e o toque nao pode valer.
+  bool _mexeu() {
+    if (_ocioso == null) return true;
     // quem acorda o computador toca antes da proxima batida: o toque nao pode valer como uso
-    if (_ociosoDemais) return _trancar();
+    if (_ociosoDemais) {
+      _trancar();
+      return false;
+    }
     _parado = Duration.zero;
     _ultimoToque = _sessao.agora();
+    return true;
+  }
+
+  /// O toque que trancou nao chega ao botao: ate' o proximo quadro a tela de antes ainda esta' embaixo do dedo.
+  void _aoTocar(PointerDownEvent toque) {
+    if (!_mexeu()) GestureBinding.instance.cancelPointer(toque.pointer);
   }
 
   bool _aoTeclar(KeyEvent _) {
     _mexeu();
-    // so' ouve: a tecla segue para quem a usa
+    // so' ouve: a tecla segue para quem a usa ([_barrarATecla] e' quem segura)
     return false;
   }
+
+  /// Como em [_aoTocar]: a tecla que trancou (o Enter no botao com o foco) nao chega a' tela de antes. Vem depois de
+  /// [_aoTeclar].
+  KeyEventResult _barrarATecla(KeyEvent _) =>
+      _sessao.fase == .carregando && _sessao.falhaAoIniciar == null
+      ? .handled
+      : .ignored;
 
   void _esperarAVirada() {
     final agora = _sessao.agora();
@@ -211,6 +231,8 @@ class _EstadoDoAplicativo extends State<Aplicativo>
     await _sessao.terminarTrocas();
     await UmaDeCadaVez.terminarAcoes(esperaDoBackupAoSair);
     if (!await _podeDescartar()) return .cancel;
+    // a troca pedida durante as esperas de cima
+    await _sessao.terminarTrocas();
     await _sessao.preferencias.regravarSeFaltou();
     // no meio de um bloqueio (carregando), espera por ele: o backup do dia pode estar gravando
     if (_sessao.fase == .aberta || _sessao.fase == .carregando) {
@@ -253,7 +275,7 @@ class _EstadoDoAplicativo extends State<Aplicativo>
           // todo toque, em qualquer tela ou dialogo, zera a ociosidade; o toque segue para quem esta' embaixo
           builder: (context, filho) => Listener(
             behavior: HitTestBehavior.translucent,
-            onPointerDown: (_) => _mexeu(),
+            onPointerDown: _aoTocar,
             onPointerSignal: (_) => _mexeu(),
             child: filho,
           ),

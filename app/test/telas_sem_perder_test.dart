@@ -11,6 +11,7 @@ import 'dart:typed_data';
 import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gaiafin/aplicativo.dart';
 import 'package:gaiafin/backup.dart'
@@ -776,6 +777,58 @@ void main() {
       expect(banca.sessao.fase, Fase.bloqueada);
     });
 
+    for (final como in ['o Enter', 'o toque']) {
+      testWidgets('$como depois do prazo tranca e nao grava', (tester) async {
+        final banca = await _aberta(tester);
+        await tocar(tester, find.text('Contas').last);
+        await tocar(tester, find.byKey(const Key('nova_conta')));
+        await tester.enterText(find.byKey(const Key('nome')), 'Viagem');
+        await tester.pumpAndSettle();
+        final salvar = find.byKey(const Key('salvar'));
+        Focus.of(
+          tester.element(
+            find.descendant(of: salvar, matching: find.byType(Text)),
+          ),
+        ).requestFocus();
+        await tester.pump();
+        final antes = banca.nucleo.gravacoes;
+        banca.agora = banca.agora.add(const Duration(minutes: 30));
+        if (como == 'o Enter') {
+          await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        } else {
+          await tester.tap(salvar);
+        }
+        await tester.pumpAndSettle();
+        expect(banca.sessao.fase, Fase.bloqueada);
+        expect(banca.nucleo.gravacoes, antes);
+        await digitar(tester, pin);
+        expect(
+          banca.sessao.contas.map((c) => c.dados.nome),
+          isNot(contains('Viagem')),
+        );
+      });
+    }
+
+    testWidgets('o Enter dentro do prazo grava', (tester) async {
+      final banca = await _aberta(tester);
+      await tocar(tester, find.text('Contas').last);
+      await tocar(tester, find.byKey(const Key('nova_conta')));
+      await tester.enterText(find.byKey(const Key('nome')), 'Viagem');
+      await tester.pumpAndSettle();
+      Focus.of(
+        tester.element(
+          find.descendant(
+            of: find.byKey(const Key('salvar')),
+            matching: find.byType(Text),
+          ),
+        ),
+      ).requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(banca.sessao.contas.map((c) => c.dados.nome), contains('Viagem'));
+    });
+
     testWidgets('o relogio que recua um pouco nao tranca', (tester) async {
       final banca = await _aberta(tester);
       banca.agora = banca.agora.subtract(const Duration(seconds: 2));
@@ -1019,6 +1072,28 @@ void main() {
       expect(resposta, AppExitResponse.exit);
       await digitar(tester, pin);
       expect(find.byKey(const Key('aviso_atrasadas')), findsNothing);
+    });
+
+    testWidgets('a troca do PIN pedida durante a espera tambem termina', (
+      tester,
+    ) async {
+      final banca = await _aberta(tester);
+      final acao = Completer<void>();
+      unawaited(UmaDeCadaVez.contar(() => acao.future));
+      AppExitResponse? resposta;
+      unawaited(
+        tester.binding.handleRequestAppExit().then((r) => resposta = r),
+      );
+      await tester.pump(const Duration(seconds: 1));
+      final troca = banca.nucleo.seguraTrocaDoSegredo = Completer<void>();
+      unawaited(banca.sessao.trocarSegredo(pin, '24681357', TipoDeSegredo.pin));
+      acao.complete();
+      await tester.pump(const Duration(seconds: 20));
+      expect(resposta, isNull);
+      troca.complete();
+      await tester.pumpAndSettle();
+      expect(resposta, AppExitResponse.exit);
+      expect(banca.nucleo.segredo, '24681357');
     });
 
     testWidgets('no meio de um Desfazer, espera por ele', (tester) async {
