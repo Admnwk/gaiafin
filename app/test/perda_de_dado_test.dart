@@ -479,6 +479,23 @@ void main() {
   );
 
   test(
+    'o inacabado de outra pasta nao tira da conta o de mesmo nome',
+    () async {
+      final banca = await _aberta();
+      await _comPasta(banca);
+      await banca.preferencias.comecarBackup(
+        'outra-pasta',
+        (aparelho) => _nomes(banca).single,
+      );
+      for (var i = 0; i < backupsGuardados; i++) {
+        banca.agora = banca.agora.add(const Duration(days: 1));
+        await banca.sessao.fazerBackup();
+      }
+      expect(_nomes(banca), hasLength(backupsGuardados));
+    },
+  );
+
+  test(
     'a senha trocada com um backup no meio: o automatico grava outro',
     () async {
       final banca = await _aberta();
@@ -841,6 +858,16 @@ void main() {
       await entrada;
       expect(banca.sessao.fase, Fase.bloqueada);
       expect(banca.nucleo.aberto, isFalse);
+    });
+
+    test('bloquear e entrar na mesma volta: so o bloqueio vale', () async {
+      final banca = await _aberta();
+      final bloqueando = banca.sessao.bloquear();
+      expect(banca.sessao.fase, Fase.carregando);
+      await expectLater(banca.sessao.entrarNaDemonstracao(), throwsStateError);
+      await bloqueando;
+      expect(banca.sessao.fase, Fase.bloqueada);
+      expect(banca.sessao.demonstracao, isFalse);
     });
 
     test('pedidos duas vezes ao mesmo tempo, so um entra', () async {

@@ -497,8 +497,10 @@ class Sessao extends ChangeNotifier {
   /// Fecha o banco. Dos dados de exemplo, volta para onde o aparelho estava (primeira abertura ou bloqueio).
   /// Nao lanca: quem chama e' o ciclo de vida e o botao Sair, que nao esperam a resposta.
   Future<void> bloquear() async {
-    // fechar o banco no meio da entrada nos exemplos deixaria ela abrir depois do bloqueio
-    await _entrada?.future;
+    // fechar o banco no meio da entrada nos exemplos deixaria ela abrir depois do bloqueio. So' espera se ha' uma: a tela
+    // sai na mesma volta em que o bloqueio foi pedido
+    final entrada = _entrada;
+    if (entrada != null) await entrada.future;
     final deQuemUsa = _fase == Fase.aberta && !_demonstracao;
     _sairDaTela();
     // com a tela ja' fechada, o automatico grava antes de o banco fechar (e o que estava gravando termina)
@@ -1060,7 +1062,11 @@ class Sessao extends ChangeNotifier {
   Future<void> _apagarOsVelhos(String pasta, String feito) async {
     final aparelho = preferencias.aparelho;
     if (aparelho == null) return;
-    final inacabados = preferencias.inacabados.keys;
+    final inacabados = [
+      for (final MapEntry(key: pedido, value: onde)
+          in preferencias.inacabados.entries)
+        if (onde == pasta || onde.isEmpty) pedido,
+    ];
     try {
       final agoraMs = agora().millisecondsSinceEpoch;
       final achados = [
