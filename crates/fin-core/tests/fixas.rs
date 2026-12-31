@@ -1281,7 +1281,7 @@ fn trocar_o_dia_logo_depois_do_cadastro_nao_perde_a_do_mes_nem_traz_o_historico(
     fn de_noite() -> i64 {
         fim_de_dezembro() - 10 * 86_400_000 + 13 * 3_600_000
     }
-    let casos: [TrocaDeDia; 4] = [
+    let casos: [TrocaDeDia; 5] = [
         // a deste mes ainda ia vencer: com o dia novo ela ja' venceu, e continua devida
         (15, 5, cadastro, "2026-12-10", &["2026-12-05", "2027-01-05"]),
         // a deste mes ja' estava paga: com o dia novo ela ainda vai vencer, e aparece para confirmar ou pular
@@ -1289,6 +1289,8 @@ fn trocar_o_dia_logo_depois_do_cadastro_nao_perde_a_do_mes_nem_traz_o_historico(
         // o dia novo e' o hoje de quem usa, que em UTC ja' e' ontem: nada de antes do cadastro volta
         (5, 20, de_noite, "2026-12-20", &["2026-12-20", "2027-01-20"]),
         (5, 18, de_noite, "2026-12-20", &["2027-01-18"]),
+        // de ontem: sem saber o fuso, na duvida aparece, e se pula
+        (5, 9, cadastro, "2026-12-10", &["2026-12-09", "2027-01-09"]),
     ];
     for (antes, novo, hora, hoje, esperadas) in casos {
         let mut b = bancada();

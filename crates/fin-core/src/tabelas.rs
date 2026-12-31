@@ -877,7 +877,7 @@ impl Tabela for Recorrencia {
     /// Mudada a repeticao (de mensal para semanal, de dois em dois meses para todo mes), as ocorrencias passam a ser
     /// outras, e as do passado nunca foram devidas: a conta fixa conta de novo a partir de agora, como a recem
     /// cadastrada. Mudar o dia do vencimento, o valor ou o fim nao mexe nisso: a atrasada continua devida, e a que ja'
-    /// estava paga antes do cadastro nao vira atrasada.
+    /// estava paga antes do cadastro nao volta, a nao ser que com o dia novo ela venca de ontem em diante.
     fn completar(
         mut campos: CamposRecorrencia,
         antes: Option<&Self>,

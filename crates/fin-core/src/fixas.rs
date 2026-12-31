@@ -312,7 +312,8 @@ fn dia_em_que_nasceu(recorrencia: &Recorrencia, hoje: Data) -> Data {
 /// O cadastro que a conta fixa passa a ter quando a mesma repeticao troca de dia (ou de mes, na anual), se o de agora
 /// nao servir mais. O corte do cadastro e' por dia, e o que e' devido e' por competencia: adiantado o vencimento, a
 /// primeira devida cairia antes do corte e sumiria; atrasado, a que ja' estava paga antes do cadastro viraria atrasada.
-/// A paga que com o dia novo ainda vai vencer aparece, como na conta fixa cadastrada agora: a de mais se pula.
+/// A paga que com o dia novo vence de ontem em diante aparece, como na conta fixa cadastrada agora: o nucleo nao sabe o
+/// fuso de quem usa, e na duvida uma a mais, que se pula, nunca uma a menos.
 pub(crate) fn cadastro_com_o_dia_novo(
     antes: &Recorrencia,
     nova: &Regra,
