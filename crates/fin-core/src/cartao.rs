@@ -16,6 +16,7 @@ use crate::tabelas::{listar, vivo_no_espaco};
 use crate::Erro;
 use fin_tipos::{
     Campos, CamposLancamento, Ciclo, Conta, Data, Dinheiro, Id, Invalido, Lancamento, Mes,
+    Transferencia,
 };
 use rusqlite::TransactionBehavior;
 use std::collections::BTreeMap;
@@ -66,13 +67,6 @@ pub struct Cartao {
     pub disponivel: Option<Dinheiro>,
     /// As faturas com lancamento e a fatura aberta do dia, da mais velha para a mais nova.
     pub faturas: Vec<Fatura>,
-}
-
-/// O que passou pelo cartao em transferencias.
-struct Transferido {
-    entrou: Dinheiro,
-    vai_entrar: Dinheiro,
-    saiu: Dinheiro,
 }
 
 impl Banco {
@@ -209,7 +203,8 @@ impl Banco {
     }
 
     /// O cartao com o que ainda vai entrar em cada fatura (`previsto`, positivo = a pagar): as contas fixas lancadas
-    /// nele. O credito e os pagamentos cobrem tambem o previsto, na ordem das faturas.
+    /// nele. O credito e os pagamentos cobrem tambem o previsto, na ordem das faturas. O que saiu do cartao por
+    /// transferencia (o saque) e' como uma compra: entra na fatura do dia dele.
     pub(crate) fn cartao_com(
         &self,
         conta: Id,
@@ -235,13 +230,15 @@ impl Banco {
             let total = por_fatura.entry(*mes).or_insert(Dinheiro::ZERO);
             *total = total.somar(*valor)?;
         }
-        let Transferido {
-            entrou,
-            vai_entrar,
-            saiu,
-        } = self.transferido(conta.id, hoje)?;
+        for (data, valor) in self.saidas_por_transferencia(conta.id)? {
+            let total = por_fatura
+                .entry(ciclo.fatura_da_compra(data)?)
+                .or_insert(Dinheiro::ZERO);
+            *total = total.somar(valor)?;
+        }
+        let (entrou, vai_entrar) = self.entradas_por_transferencia(conta.id, hoje)?;
         // o que cobre faturas: os pagamentos e o saldo inicial (negativo e' divida de antes do primeiro lancamento)
-        let credito = Dinheiro::soma([entrou, conta.saldo_inicial])?.subtrair(saiu)?;
+        let credito = Dinheiro::soma([entrou, conta.saldo_inicial])?;
         let pagos = cobrir(&por_fatura, credito)?;
         let cobertos = cobrir(&por_fatura, credito.somar(vai_entrar)?)?;
         let mut faturas = Vec::with_capacity(por_fatura.len());
@@ -310,23 +307,34 @@ impl Banco {
         Ok(da_fatura)
     }
 
-    /// O que entrou no cartao por transferencia (os pagamentos) e o que saiu dele, com o dia `hoje` separando o que ja'
-    /// aconteceu do que so' esta' marcado. Uma leitura so': a transferencia que outra janela muda de dia no meio nao se
-    /// conta duas vezes nem some. A saida marcada para depois ainda nao tirou nada do que esta' pago.
-    fn transferido(&self, conta: Id, hoje: Data) -> Result<Transferido, Erro> {
-        let (entrou, vai_entrar, saiu): (i64, i64, i64) = self.con.query_row(
-            "SELECT coalesce(sum(CASE WHEN destino_id = ?1 AND data <= ?2 THEN valor END), 0),
-                    coalesce(sum(CASE WHEN destino_id = ?1 AND data > ?2 THEN valor END), 0),
-                    coalesce(sum(CASE WHEN origem_id = ?1 AND data <= ?2 THEN valor END), 0)
-             FROM transferencia WHERE excluido = 0 AND (destino_id = ?1 OR origem_id = ?1)",
+    /// Os pagamentos do cartao feitos ate' o dia `hoje` e os marcados para depois. Uma leitura so': o pagamento que outra
+    /// janela muda de dia no meio nao se conta duas vezes nem some.
+    fn entradas_por_transferencia(
+        &self,
+        conta: Id,
+        hoje: Data,
+    ) -> Result<(Dinheiro, Dinheiro), Erro> {
+        let (feitas, marcadas): (i64, i64) = self.con.query_row(
+            "SELECT coalesce(sum(CASE WHEN data <= ?2 THEN valor END), 0),
+                    coalesce(sum(CASE WHEN data > ?2 THEN valor END), 0)
+             FROM transferencia WHERE destino_id = ?1 AND excluido = 0",
             (conta.to_string(), hoje.to_string()),
-            |l| Ok((l.get(0)?, l.get(1)?, l.get(2)?)),
+            |l| Ok((l.get(0)?, l.get(1)?)),
         )?;
-        Ok(Transferido {
-            entrou: Dinheiro::de_centavos(entrou),
-            vai_entrar: Dinheiro::de_centavos(vai_entrar),
-            saiu: Dinheiro::de_centavos(saiu),
-        })
+        Ok((
+            Dinheiro::de_centavos(feitas),
+            Dinheiro::de_centavos(marcadas),
+        ))
+    }
+
+    /// O dia e o valor de cada transferencia que sai do cartao.
+    fn saidas_por_transferencia(&self, conta: Id) -> Result<Vec<(Data, Dinheiro)>, Erro> {
+        let saidas: Vec<Transferencia> = listar(
+            &self.con,
+            "origem_id = ?1 ORDER BY data, id",
+            [conta.to_string()],
+        )?;
+        Ok(saidas.into_iter().map(|t| (t.data, t.valor)).collect())
     }
 }
 

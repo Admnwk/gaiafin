@@ -21,6 +21,8 @@ versão anterior; faça antes um backup.
 - Cada conta fixa atrasada fica na agenda até ser lançada ou pulada: resolver a mais nova não tira as de antes.
 - Extrato em outra moeda só entra depois de quem usa dizer que os valores valem como reais; o aplicativo não converte.
 - A fatura separa o que foi pago do pagamento marcado para depois: a vencida só aparece como paga quando ele acontece.
+- O dinheiro que sai do cartão por transferência (um saque) entra na fatura do dia dele, como uma compra; antes, desfazia
+  o pagamento de uma fatura já paga.
 - Banco na versão 10 do desenho das tabelas (a atualização é automática ao abrir). A versão anterior do aplicativo não
   abre o banco já atualizado.
 - A frase de recuperação nova só passa a valer depois de anotada e conferida; até lá, a antiga continua. Com a frase na

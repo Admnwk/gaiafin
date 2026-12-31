@@ -300,13 +300,17 @@ fn a_saida_marcada_do_cartao_volta_a_sair_do_caixa_na_fatura_dela() {
     let corrente = conta(&mut b.banco, casa, "Corrente").id;
     let visa = cartao(&mut b.banco, casa, 10, 20, None).id;
     transferencia(&mut b.banco, casa, visa, corrente, 3000, "2027-01-05");
-    let dias = b
-        .banco
-        .projecao(casa, dia("2026-12-31"), dia("2027-02-28"))
-        .expect("projecao");
-    assert_eq!(dias.last().map(|d| d.saldo), Some(c(0)));
-    assert_eq!(
-        saidas(&b, casa, "2026-12-31", "2027-02-28"),
-        [("2027-01-20".to_string(), -3000)]
-    );
+    // na vespera do saque, no dia e depois, o fim e' o mesmo: o que entrou sai na fatura
+    for hoje in ["2027-01-04", "2027-01-05", "2027-01-06"] {
+        let dias = b
+            .banco
+            .projecao(casa, dia(hoje), dia("2027-02-28"))
+            .expect("projecao");
+        assert_eq!(dias.last().map(|d| d.saldo), Some(c(0)), "{hoje}");
+        assert_eq!(
+            saidas(&b, casa, hoje, "2027-02-28"),
+            [("2027-01-20".to_string(), -3000)],
+            "{hoje}"
+        );
+    }
 }

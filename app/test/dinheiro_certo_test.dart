@@ -168,6 +168,44 @@ void main() {
       expect((salvo.valor, salvo.descricao), (-2500, 'uber 99'));
     });
 
+    testWidgets(
+      'trocar o valor no teclado nao troca a conta que a tela mostra',
+      (tester) async {
+        final banca = await _aberta(tester);
+        final nubank = await _novaConta(banca, 'Nubank', .corrente);
+        await tester.pumpAndSettle();
+        await _abrirLancar(tester);
+        await _linha(tester, 'mercado 50 nubank');
+        await tocar(tester, find.byKey(const Key('tecla_apagar')));
+        await _salvar(tester);
+        final salvo = (await _movimentos(banca)).single;
+        expect((salvo.conta, salvo.valor), (nubank.id, -500));
+        expect(salvo.descricao, contains('50'));
+      },
+    );
+
+    testWidgets('o valor apagado ate o fim nao volta da linha ao salvar', (
+      tester,
+    ) async {
+      final banca = await _aberta(tester);
+      await _abrirLancar(tester);
+      await _linha(tester, 'mercado 50');
+      for (final tecla in [
+        '1',
+        'apagar',
+        'apagar',
+        'apagar',
+        'apagar',
+        'apagar',
+      ]) {
+        await tocar(tester, find.byKey(Key('tecla_$tecla')));
+      }
+      expect(textoDe(tester, 'valor'), dinheiro(0));
+      await _salvar(tester);
+      expect(textoDe(tester, 'aviso_do_lancar'), 'Digite o valor.');
+      expect(await _movimentos(banca), isEmpty);
+    });
+
     testWidgets('a mudanca desfeita antes da pausa nao perde a pergunta', (
       tester,
     ) async {
@@ -259,6 +297,39 @@ void main() {
       banca.sessao.hoje,
     )).faturas.first;
     expect(fatura.situacao, SituacaoDaFatura.vencida);
+  });
+
+  testWidgets('o saque do cartao aparece na fatura do dia dele', (
+    tester,
+  ) async {
+    final banca = await _aberta(tester);
+    final visa = await _novaConta(banca, 'Visa', .cartao);
+    final carteira = banca.sessao.contas.firstWhere(
+      (c) => c.dados.nome == 'Carteira',
+    );
+    await banca.nucleo.salvarTransferencia(
+      banca.sessao.espaco,
+      null,
+      DadosDaTransferencia(
+        origem: visa.id,
+        destino: carteira.id,
+        valor: 3000,
+        data: banca.sessao.hoje,
+        descricao: 'saque',
+      ),
+    );
+    await banca.sessao.depoisDeGravar();
+    await tester.pumpAndSettle();
+    await tocar(tester, find.text('Contas').last);
+    await tocar(tester, find.byKey(const Key('conta_Visa')));
+    expect(textoDe(tester, 'restante'), dinheiro(3000));
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('transferido_do_cartao')),
+        matching: find.text(dinheiro(-3000)),
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets('o extrato em outra moeda so entra depois da pergunta', (

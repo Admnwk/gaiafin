@@ -457,7 +457,7 @@ class ItemDaCaixa {
   /// primeiro (ver [`juntar_ao_extrato`]).
   final List<ParNaCaixa> noExtrato;
 
-  /// O banco ja' mandou esta linha com outro valor.
+  /// O banco ja' mandou, com o mesmo numero, o que pode ser esta linha em outro dia ou com outro valor.
   final ValorDeAntes? outroValor;
 
   /// As transferencias ja' feitas que podem ser esta linha (esta conta do lado da linha, esse lado sem extrato,

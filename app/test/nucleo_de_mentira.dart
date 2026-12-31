@@ -844,8 +844,10 @@ class NucleoDeMentira with _Importacao, _Captura implements Nucleo {
         if (m.destino == conta) {
           m.data.compareTo(hoje) > 0 ? marcado += m.valor : credito += m.valor;
         }
-        if (m.conta == conta && m.data.compareTo(hoje) <= 0) {
-          credito -= m.valor;
+        if (m.conta == conta) {
+          // o saque e' como uma compra: entra na fatura do dia dele
+          final mes = ciclo.faturaDaCompra(m.data);
+          porFatura[mes] = (porFatura[mes] ?? 0) + m.valor;
         }
       } else if (m.conta == conta) {
         final mes = m.fatura ?? ciclo.faturaDaCompra(m.data);

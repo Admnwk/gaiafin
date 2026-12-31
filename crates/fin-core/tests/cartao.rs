@@ -545,7 +545,7 @@ fn pagamento_cobre_as_faturas_da_mais_velha_para_a_mais_nova() {
             ("2027-03".into(), 33_333, 0, 33_333, Aberta),
         ]
     );
-    // devolver dinheiro do cartao para a conta desfaz pagamento
+    // o dinheiro que sai do cartao para a conta e' divida nova, na fatura do dia dele: a que estava paga segue paga
     transferencia(
         &mut b.banco,
         casa.id,
@@ -554,8 +554,14 @@ fn pagamento_cobre_as_faturas_da_mais_velha_para_a_mais_nova() {
         1001,
         "2027-01-07",
     );
-    assert_eq!(resumo(&b.banco, visa.id, "2027-01-07")[0].2, 43_333);
-    assert_eq!(resumo(&b.banco, visa.id, "2027-01-07")[0].4, Vencida);
+    assert_eq!(
+        resumo(&b.banco, visa.id, "2027-01-07"),
+        [
+            ("2027-01".into(), 43_334, 43_334, 0, Paga),
+            ("2027-02".into(), 37_335, 1000, 36_335, Aberta),
+            ("2027-03".into(), 33_333, 0, 33_333, Aberta),
+        ]
+    );
 }
 
 #[test]
@@ -873,7 +879,7 @@ fn pagamento_marcado_para_depois_nao_paga_a_fatura_vencida() {
 }
 
 #[test]
-fn saida_do_cartao_marcada_para_depois_nao_desfaz_o_que_esta_pago() {
+fn o_que_sai_do_cartao_por_transferencia_entra_na_fatura_do_dia_dele() {
     let mut b = bancada();
     let casa = espaco(&mut b.banco, "Casa").id;
     let corrente = conta(&mut b.banco, casa, "Corrente").id;
@@ -881,16 +887,24 @@ fn saida_do_cartao_marcada_para_depois_nao_desfaz_o_que_esta_pago() {
     lancamento(&mut b.banco, casa, visa, -10_000, "2026-12-05");
     transferencia(&mut b.banco, casa, corrente, visa, 10_000, "2026-12-30");
     transferencia(&mut b.banco, casa, visa, corrente, 3000, "2027-01-01");
-    let primeira = |hoje: &str| {
-        let f = b.banco.cartao(visa, dia(hoje)).expect("cartao").faturas[0].clone();
-        (f.pago, f.agendado, f.restante, f.situacao)
-    };
-    assert_eq!(
-        primeira("2026-12-31"),
-        (c(10_000), c(0), c(0), SituacaoDaFatura::Paga)
-    );
-    assert_eq!(
-        primeira("2027-01-01"),
-        (c(7000), c(0), c(3000), SituacaoDaFatura::Vencida)
-    );
+    // na vespera do saque ou depois dele: dezembro segue paga, e janeiro deve o saque
+    for hoje in ["2026-12-31", "2027-01-01", "2027-01-25"] {
+        let faturas: Vec<_> = b
+            .banco
+            .cartao(visa, dia(hoje))
+            .expect("cartao")
+            .faturas
+            .iter()
+            .take(2)
+            .map(|f| (f.mes.to_string(), f.valor, f.pago, f.restante))
+            .collect();
+        assert_eq!(
+            faturas,
+            [
+                ("2026-12".to_string(), c(10_000), c(10_000), c(0)),
+                ("2027-01".to_string(), c(3000), c(0), c(3000))
+            ],
+            "{hoje}"
+        );
+    }
 }

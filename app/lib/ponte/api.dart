@@ -2048,7 +2048,7 @@ class ValorEmDuvida {
   /// O valor que ele seria, em centavos, ja' com o sinal.
   final PlatformInt64 valor;
 
-  /// A linha sem o numero: o que fica escrito se ele for o valor.
+  /// A linha com o numero escrito como dinheiro (`loja 24,00 horas`): o que fica escrito se ele for o valor.
   final String linha;
 
   const ValorEmDuvida({required this.valor, required this.linha});

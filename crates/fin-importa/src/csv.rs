@@ -7,7 +7,9 @@
 use crate::leitura::{
     aviso_de_corte, ContaDoArquivo, ErroDeLeitura, Leitura, Linha, Motivo, NaoLida, TipoNoArquivo,
 };
-use crate::molde::{fala_em_real, indice, ler_data, moeda_da_coluna, ColunaDeValor, Molde};
+use crate::molde::{
+    alguma_data, fala_em_real, indice, ler_data, moeda_da_coluna, ColunaDeValor, Molde,
+};
 use crate::texto::{decodificar, descricao};
 use crate::valor::de_planilha;
 use crate::ARQUIVO_MAXIMO;
@@ -105,8 +107,8 @@ fn quebras(texto: &str) -> u32 {
 
 /// Onde fecha a aspa aberta em `abre`; `None` se ela nao abre campo nenhum. Na mesma linha, a primeira aspa que nao e'
 /// dobrada fecha. Se antes dela houver quebra de linha, ela so' fecha quando o campo acaba ali (separador, fim de linha
-/// ou fim do texto) e as linhas atravessadas nao trazem separador: senao e' a aspa solta de outra linha (`"15 POL` numa
-/// e `TV 20"` noutra), e as linhas do meio sumiriam dentro do campo.
+/// ou fim do texto) e nenhum pedaco dele e' uma data: senao e' a aspa solta de outra linha (`"15 POL` numa e `TV 20"`
+/// noutra), e as linhas do meio sumiriam dentro do campo.
 fn fim_das_aspas(texto: &str, abre: usize, separador: char) -> Option<usize> {
     let mut pos = abre + 1;
     loop {
@@ -118,10 +120,15 @@ fn fim_das_aspas(texto: &str, abre: usize, separador: char) -> Option<usize> {
         }
         let acaba = depois.is_empty() || depois.starts_with([separador, '\n', '\r']);
         let dentro = &texto[abre..fim];
-        let Some(quebra) = dentro.find(['\n', '\r']) else {
+        if !dentro.contains(['\n', '\r']) {
             return Some(fim);
+        }
+        let engole_linha = || {
+            dentro
+                .split([separador, '\n', '\r'])
+                .any(|parte| alguma_data(parte.trim()))
         };
-        return (acaba && !dentro[quebra..].contains(separador)).then_some(fim);
+        return (acaba && !engole_linha()).then_some(fim);
     }
 }
 
@@ -239,13 +246,15 @@ fn moeda_da_celula(celula: &str) -> Option<String> {
     })
 }
 
-/// A moeda que uma linha de antes do cabecalho diz (`Moeda: USD`), se nao for o real.
+/// A moeda que uma linha de antes do cabecalho diz (`Moeda: USD`, ou `Moeda` numa celula e `USD` na outra), se nao for o
+/// real.
 fn moeda_do_preambulo(campos: &[String]) -> Option<String> {
-    let linha = dobrar(campos.join(" ").trim());
-    let resto = linha
-        .strip_prefix("moeda")
-        .or_else(|| linha.strip_prefix("currency"))?;
-    moeda_da_coluna(resto).map(str::to_string)
+    let linha = campos.join(":");
+    let (rotulo, moeda) = linha.split_once(':')?;
+    if !["moeda", "currency"].contains(&dobrar(rotulo.trim()).as_str()) {
+        return None;
+    }
+    moeda_da_celula(moeda.trim_matches([':', ' ']))
 }
 
 /// O campo da coluna, sem espacos nas pontas (a coluna existe: o chamador conferiu o tamanho).
@@ -395,12 +404,20 @@ mod testes {
         );
         // nem quando a segunda termina o campo da linha dela
         assert_eq!(
-            campos("1;\"15 POL TV;10\n2;B;20\n3;TV 20\";30", ';'),
+            campos(
+                "01/12/2026;\"15 POL TV;10\n02/12/2026;B;20\n03/12/2026;TV 20\";30",
+                ';'
+            ),
             vec![
-                (1, v(&["1", "\"15 POL TV", "10"])),
-                (2, v(&["2", "B", "20"])),
-                (3, v(&["3", "TV 20\"", "30"]))
+                (1, v(&["01/12/2026", "\"15 POL TV", "10"])),
+                (2, v(&["02/12/2026", "B", "20"])),
+                (3, v(&["03/12/2026", "TV 20\"", "30"]))
             ]
+        );
+        // o separador dentro do campo de varias linhas nao o parte
+        assert_eq!(
+            campos("01/12/2026,-5.00,\"Loja\nRua X, 10\"\n", ','),
+            vec![(1, v(&["01/12/2026", "-5.00", "Loja\nRua X, 10"]))]
         );
         // o campo de varias linhas de verdade fecha antes do separador, do fim de linha ou do fim do texto
         assert_eq!(

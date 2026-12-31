@@ -130,6 +130,9 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
   /// O texto que ja' foi lido (`null`: ler de novo, mesmo que igual) e a descricao que saiu dele.
   String? _lido = '';
   String _descricao = '';
+
+  /// A ultima leitura tirou o valor da linha: trocado no teclado, o numero volta para a descricao, ao salvar.
+  bool _valorSaiuDaLinha = false;
   Timer? _pausa;
   Habitos? _habitos;
   bool _contaEscolhida = false;
@@ -231,8 +234,6 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
     if (_centavos.toString().length >= digitosDoValor) return;
     setState(() {
       _centavos = _centavos * 10 + int.parse(digito);
-      // o valor que a linha dizia foi trocado: o numero dela volta para a descricao, como esta' escrito
-      if (!_valorEscolhido) _lido = null;
       _valorEscolhido = true;
       _duvida = null;
       _aviso = null;
@@ -281,6 +282,7 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
       return;
     }
     final comValor = _valorEscolhido;
+    _valorSaiuDaLinha = false;
     final Rascunho rascunho;
     try {
       rascunho = await _sessao.nucleo.interpretar(
@@ -304,6 +306,7 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
       _lido = texto;
       _descricao = rascunho.descricao;
       final valor = rascunho.valor;
+      _valorSaiuDaLinha = valor != null;
       if (!comValor) {
         // CALADO-OK: o numero que saiu da linha leva junto o valor que veio dele; a tela mostra zero e pede o valor
         _centavos = valor?.abs() ?? 0;
@@ -324,6 +327,22 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
         }
       }
     });
+  }
+
+  /// O valor lido da linha foi trocado no teclado: a descricao volta a ter o numero, como esta' escrita. So' ela: a
+  /// conta e a categoria que a tela mostra ficam.
+  Future<void> _devolverONumero() async {
+    if (!_valorSaiuDaLinha || !_valorEscolhido || _tipo == .transferencia) {
+      return;
+    }
+    final rascunho = await _sessao.nucleo.interpretar(
+      _sessao.espaco,
+      _linha.text,
+      comValor: true,
+      comConta: _contaEscolhida,
+    );
+    _valorSaiuDaLinha = false;
+    _descricao = rascunho.descricao;
   }
 
   /// Le o QR Code (Pix ou nota fiscal) de uma imagem e preenche a tela; nada e' salvo sozinho.
@@ -423,6 +442,7 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
       _centavos = preenchido.centavos ?? 0;
       _valorEscolhido = _centavos != 0;
       _tipoEscolhido = true;
+      _valorSaiuDaLinha = false;
       _duvida = null;
       _data = preenchido.data;
       _diaSuposto = preenchido.diaSuposto;
@@ -462,6 +482,8 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
 
   Future<void> _salvar() => umaVez(() async {
     await _lerLinha();
+    if (!mounted) return;
+    await _devolverONumero();
     if (!mounted) return;
     final conta = _conta;
     final destino = _destino;

@@ -191,8 +191,13 @@ pub fn adivinhar_molde(bytes: &[u8]) -> Option<Sugestao> {
         .copied()
         .filter(|&c| !e_de_cambio(&nomes[c]))
         .collect();
+    let sem_taxa: Vec<usize> = livres
+        .iter()
+        .copied()
+        .filter(|&c| !e_taxa(&nomes[c]))
+        .collect();
     let valor = valor_pelo_nome(&nomes, &em_real)
-        .or_else(|| valor_pelo_nome(&nomes, &livres))
+        .or_else(|| valor_pelo_nome(&nomes, &sem_taxa))
         .or_else(|| valor_pelo_conteudo(dados, &em_real, decimal))
         .or_else(|| valor_pelo_conteudo(dados, &livres, decimal))?;
     let mut usadas: Vec<usize> = match valor {
@@ -268,7 +273,7 @@ fn separador(texto: &str) -> Option<(char, usize)> {
     melhor.map(|(_, sep, campos)| (sep, campos))
 }
 
-fn alguma_data(celula: &str) -> bool {
+pub(crate) fn alguma_data(celula: &str) -> bool {
     [FormatoDeData::DiaMesAno, FormatoDeData::AnoMesDia]
         .into_iter()
         .any(|f| ler_data(celula, f).is_some())
@@ -337,7 +342,11 @@ fn contem(nome: &str, palavras: &[&str]) -> bool {
 
 /// Os codigos, os nomes e os simbolos das moedas que aparecem em extrato, ja' dobrados.
 const MOEDAS: [(&str, &[&str], &[&str]); 12] = [
-    ("USD", &["usd", "dolar", "dolares"], &["us$", "u$"]),
+    (
+        "USD",
+        &["usd", "dolar", "dolares", "dollar", "dollars"],
+        &["us$", "u$"],
+    ),
     ("EUR", &["eur", "euro", "euros"], &["€"]),
     ("GBP", &["gbp", "libra", "libras"], &["£"]),
     ("CHF", &["chf"], &[]),
@@ -378,7 +387,11 @@ pub(crate) fn moeda_da_coluna(nome: &str) -> Option<&'static str> {
 
 /// A coluna fala de cambio: a taxa ou o valor em outra moeda. Nunca e' o palpite do valor enquanto houver outra.
 fn e_de_cambio(nome: &str) -> bool {
-    moeda_da_coluna(nome).is_some() || contem(nome, &["cotacao", "cambio"])
+    moeda_da_coluna(nome).is_some() || e_taxa(nome)
+}
+
+fn e_taxa(nome: &str) -> bool {
+    contem(nome, &["cotacao", "cambio"])
 }
 
 fn e_numero(nome: &str) -> bool {
@@ -407,7 +420,11 @@ fn valor_pelo_nome(nomes: &[String], livres: &[usize]) -> Option<ColunaDeValor> 
         });
     }
     achar(&["valor", "quantia", "montante", "importancia"])
-        .or_else(|| achar(&["r$"]))
+        .or_else(|| {
+            livres.iter().copied().find(|&c| {
+                ["r$", "brl"].contains(&nomes[c].trim_matches(|l: char| "() ".contains(l)))
+            })
+        })
         .and_then(numero)
         .map(ColunaDeValor::Uma)
 }
@@ -821,6 +838,9 @@ mod testes {
         }
         let texto = "Data;Loja;Valor na moeda;R$\n01/12/2026;A;10,00;55,00\n";
         assert_eq!(valores(texto), (ColunaDeValor::Uma(3), vec![5500]));
+        // a cotacao fala em real e nao e' valor nenhum
+        let texto = "Data;Loja;US$;Cotação (R$);Total\n01/12/2026;A;10,00;5,50;55,00\n";
+        assert_eq!(valores(texto), (ColunaDeValor::Uma(4), vec![5500]));
     }
 
     #[test]
@@ -851,6 +871,10 @@ mod testes {
             ("Data;Loja;Moeda;Valor\n01/12/2026;A;R$;1,00\n02/12/2026;B;;1,00\n03/12/2026;C;986;1,00\n", None),
             ("Data;Loja;Moeda;Valor (R$)\n01/12/2026;A;USD;5,50\n", None),
             ("Moeda: USD\nData;Loja;Valor\n01/12/2026;A;1,00\n", Some("USD")),
+            ("Moeda: COP\nData;Loja;Valor\n01/12/2026;A;1,00\n", Some("COP")),
+            ("Currency: US Dollar\nData;Loja;Valor\n01/12/2026;A;1,00\n", Some("USD")),
+            ("Moeda;EUR\nData;Loja;Valor\n01/12/2026;A;1,00\n", Some("EUR")),
+            ("Moeda estrangeira em outro arquivo\nData;Loja;Valor\n01/12/2026;A;1,00\n", None),
             ("Moeda: Real\nData;Loja;Valor\n01/12/2026;A;1,00\n", None),
         ] {
             assert_eq!(le(texto).as_deref(), moeda, "{texto}");
