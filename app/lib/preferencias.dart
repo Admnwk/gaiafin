@@ -4,10 +4,11 @@
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
-import 'backup.dart' show sortearAparelho;
+import 'backup.dart' show inacabadosGuardados, sortearAparelho;
 
 /// Onde as preferencias ficam gravadas.
 abstract class ArmazemDePreferencias {
@@ -415,7 +416,14 @@ class Preferencias extends ChangeNotifier {
     final pedido = nomear(aparelho);
     await _mudarGosto(() {
       _aparelho = aparelho;
-      _inacabados = {..._inacabados, pedido: pasta};
+      // do mais velho para o mais novo; o que falha sempre nao faz a lista crescer sem fim
+      final todos = [
+        ..._semEstes({pedido}).entries,
+        MapEntry(pedido, pasta),
+      ];
+      _inacabados = Map.fromEntries(
+        todos.skip(max(0, todos.length - inacabadosGuardados)),
+      );
     }, 'do backup que vai comecar');
     return pedido;
   }
@@ -488,9 +496,11 @@ class Preferencias extends ChangeNotifier {
     _falhaDoBackupMs = null;
   }, 'do backup salvo em outro lugar');
 
-  /// O backup salvo em outro lugar falhou sem tela para dizer. Nao lanca: a falha dele e' a que sobe.
+  /// O backup salvo em outro lugar falhou sem tela para dizer. A falha do automatico que ja' esta' no aviso continua: so'
+  /// ele dando certo a tira. Nao lanca: a falha dele e' a que sobe.
   Future<void> backupAvulsoFalhou({required String codigo, required int ms}) =>
       _mudarGosto(() {
+        if (_falhaDoBackup != null && !_falhaDoAvulso) return;
         _falhaDoBackup = codigo;
         _falhaDoBackupMs = ms;
         _falhaDoAvulso = true;

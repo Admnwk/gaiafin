@@ -532,6 +532,52 @@ void main() {
     expect(arquivos, hasLength(backupsGuardados));
   });
 
+  test('o inacabado que so aparece depois nao toma a vaga de um bom', () async {
+    final banca = await _aberta();
+    await _comPasta(banca);
+    banca.agora = banca.agora.add(const Duration(days: 1));
+    // o prazo venceu, e o arquivo ainda nao esta' na pasta quando o seguinte se faz
+    banca.destino.falhaAoGravar = 'arquivo.falha';
+    expect(await _codigo(banca.sessao.fazerBackup), 'arquivo.falha');
+    final atrasado = banca.preferencias.inacabados.keys.single;
+    banca.agora = banca.agora.add(const Duration(days: 1));
+    await banca.sessao.fazerBackup();
+    expect(banca.preferencias.inacabados.keys, {atrasado});
+    final pasta = banca.destino.pastas[_pasta]!;
+    pasta[atrasado] = (
+      Uint8List.sublistView(pasta.values.first.$1, 0, 20),
+      banca.agora.millisecondsSinceEpoch,
+    );
+    banca.agora = banca.agora.add(const Duration(days: 1));
+    await banca.sessao.fazerBackup();
+    expect(_nomes(banca), isNot(contains(atrasado)));
+    expect(_nomes(banca), hasLength(3));
+
+    // o que falha sempre nao faz a lista crescer sem fim
+    for (var i = 0; i < inacabadosGuardados + 5; i++) {
+      await banca.preferencias.comecarBackup(_pasta, (_) => 'gaiafin_$i.gfbak');
+    }
+    expect(banca.preferencias.inacabados, hasLength(inacabadosGuardados));
+    expect(
+      banca.preferencias.inacabados.keys.last,
+      'gaiafin_${inacabadosGuardados + 4}.gfbak',
+    );
+  });
+
+  test('a falha do automatico nao sai com o salvo em outro lugar', () async {
+    final banca = await _aberta();
+    final preferencias = banca.preferencias;
+    await preferencias.backupFalhou(codigo: 'backup.pasta_perdida', ms: 1);
+    await preferencias.backupAvulsoFalhou(codigo: 'arquivo.falha', ms: 2);
+    await preferencias.backupAvulso(3);
+    expect(preferencias.falhaDoBackup, 'backup.pasta_perdida');
+    // e a que foi so' do salvo em outro lugar sai
+    await preferencias.backupFeito(ms: 4, marca: 1, nome: 'a', pedido: 'a');
+    await preferencias.backupAvulsoFalhou(codigo: 'arquivo.falha', ms: 5);
+    await preferencias.backupAvulso(6);
+    expect(preferencias.falhaDoBackup, isNull);
+  });
+
   testWidgets('Voltar durante a troca da senha do backup espera', (
     tester,
   ) async {

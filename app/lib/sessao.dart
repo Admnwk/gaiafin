@@ -1022,24 +1022,18 @@ class Sessao extends ChangeNotifier {
     };
     final pedidos = inacabados.keys.toSet().difference(semResposta);
     if (pedidos.isEmpty) return semResposta;
-    // o que nao esta' na pasta em que ficou nao existe mais
-    final resolvidos = {
-      for (final pedido in pedidos)
-        if (inacabados[pedido] == pasta) pedido,
-    };
+    // so' se esquece o que foi achado na pasta em que ficou: o que nao aparece ainda pode chegar (a pasta na nuvem que
+    // demora), e o achado em outra nao diz nada do original
+    final resolvidos = <String>{};
     try {
       for (final backup in await destino.listar(pasta)) {
         // o de outra pasta tambem se procura: a pasta que mudou de lugar tem outro endereco e os mesmos arquivos
         final deste = pedidos.where((p) => ehOPedido(backup.nome, p)).toSet();
         if (deste.isEmpty) continue;
-        switch (await _tirarSeNaoConfere(pasta, backup.nome)) {
-          // o que confere aqui nao diz nada do que ficou na outra pasta: esse segue anotado
-          case true:
-            break;
-          case false:
-            resolvidos.addAll(deste);
-          case null:
-            semResposta.addAll(deste);
+        if (await _tirarSeNaoConfere(pasta, backup.nome)) {
+          resolvidos.addAll(deste.where((p) => inacabados[p] == pasta));
+        } else {
+          semResposta.addAll(deste);
         }
       }
     } on Object catch (erro, pilha) {
@@ -1051,13 +1045,12 @@ class Sessao extends ChangeNotifier {
     return semResposta;
   }
 
-  /// `true`: o arquivo confere e fica. `false`: nao e' um backup inteiro, e saiu. `null`: nao deu para saber ou para tirar.
-  Future<bool?> _tirarSeNaoConfere(String pasta, String nome) async {
+  /// O arquivo confere e fica, ou nao e' um backup inteiro e sai. `false` se nao deu para saber ou para tirar.
+  Future<bool> _tirarSeNaoConfere(String pasta, String nome) async {
     try {
       final bytes = await destino.ler(pasta, nome);
       try {
         await nucleo.conferirBackup(bytes);
-        return true;
       } on Falha catch (falha) {
         // so' sai o que foi lido e nao e' um backup inteiro; outra falha (o banco) nao diz isso
         if (falha.codigo != 'backup.ilegivel' &&
@@ -1065,12 +1058,12 @@ class Sessao extends ChangeNotifier {
           rethrow;
         }
         await destino.apagar(pasta, nome);
-        return false;
       }
+      return true;
     } on Object catch (erro, pilha) {
       // CALADO-OK: segue anotado, fora da conta dos guardados, e o proximo backup tenta de novo
       if (erro is! Falha) _relatar(erro, pilha, 'ao tirar o backup inacabado');
-      return null;
+      return false;
     }
   }
 
@@ -1175,9 +1168,9 @@ class Sessao extends ChangeNotifier {
     final quando = agora().millisecondsSinceEpoch;
     final banco = _bancoDeAgora;
     final saidas = _saidas;
-    final bytes = await nucleo.fazerBackup();
-    await nucleo.conferirBackup(bytes);
     try {
+      final bytes = await nucleo.fazerBackup();
+      await nucleo.conferirBackup(bytes);
       if (!await destino.exportar(nomeDoBackupAvulso(agora()), bytes)) {
         return false;
       }

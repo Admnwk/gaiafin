@@ -14,6 +14,9 @@ import 'ponte/api.dart' show Falha;
 /// Quantos backups automaticos de cada aparelho ficam na pasta: os mais novos; os mais velhos que estes saem.
 const int backupsGuardados = 7;
 
+/// Quantos backups inacabados ficam anotados para conferir depois (`Preferencias.inacabados`).
+const int inacabadosGuardados = 30;
+
 /// O comeco e a extensao dos backups que o aplicativo grava. O traco baixo separa estes dos de antes, que comecam por
 /// [_prefixoSemAparelho]: a versao que gravava aqueles apaga os de qualquer aparelho, e nao enxerga estes.
 const String prefixoDoBackup = 'gaiafin_';

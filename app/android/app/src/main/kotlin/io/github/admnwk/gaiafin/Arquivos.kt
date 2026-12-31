@@ -44,8 +44,12 @@ class Arquivos(private val tela: ComponentActivity) {
         when (chamada.method) {
             "escolherPasta" -> escolherPasta(resposta)
             "pastaValida" -> foraDaTela(resposta) { pastaValida(pasta(chamada)) }
-            "gravar" -> foraDaTela(resposta, { apagar(pasta(chamada), it) }) {
-                gravar(pasta(chamada), nome(chamada), bytes(chamada))
+            "gravar" -> {
+                var novo: Uri? = null
+                // pelo endereco do que se criou, nao pelo nome: outro backup pode ter o mesmo
+                foraDaTela(resposta, { novo?.let { apagarSemFalhar(it) } }) {
+                    gravar(pasta(chamada), nome(chamada), bytes(chamada)) { novo = it }
+                }
             }
             "ler" -> foraDaTela(resposta) { ler(pasta(chamada), nome(chamada)) }
             "listar" -> foraDaTela(resposta) { listar(pasta(chamada)) }
@@ -193,9 +197,10 @@ class Arquivos(private val tela: ComponentActivity) {
     }
 
     /** Cria o arquivo (o sistema acrescenta " (1)" se o nome ja' existir) e devolve o nome com que ficou. */
-    private fun gravar(pasta: Uri, nome: String, bytes: ByteArray): String {
+    private fun gravar(pasta: Uri, nome: String, bytes: ByteArray, criado: (Uri) -> Unit): String {
         val novo = DocumentsContract.createDocument(tela.contentResolver, documentoDaPasta(pasta), TIPO, nome)
             ?: throw IOException()
+        criado(novo)
         try {
             escrever(novo, bytes)
         } catch (e: IOException) {
