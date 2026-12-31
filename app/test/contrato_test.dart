@@ -19,26 +19,33 @@ import 'package:gaiafin/ponte/frb_generated.dart';
 import 'contrato.dart';
 import 'nucleo_de_mentira.dart';
 
-const _pin = '28041793';
-
-void _oContrato(Nucleo Function() nucleo) {
+/// Os casos dos registros usam o mesmo [nucleo] (cada um cria o seu espaco); os da guarda, um [novo] cada.
+void _oContrato(Nucleo Function() nucleo, Nucleo Function() novo) {
   for (final caso in casos) {
     test(caso.nome, () async {
       expect(await caso.rodar(await Cena.nova(nucleo())), caso.espera);
     });
   }
+  for (final caso in casosDaGuarda) {
+    test(caso.nome, () async => expect(await caso.rodar(novo()), caso.espera));
+  }
 }
 
 void main() {
   test('cada caso tem um nome so dele', () {
-    final nomes = [for (final c in casos) c.nome];
+    final nomes = [
+      for (final c in casos) c.nome,
+      for (final c in casosDaGuarda) c.nome,
+    ];
     expect(nomes.toSet().length, nomes.length);
   });
 
   group('nucleo de mentira:', () {
-    final nucleo = NucleoDeMentira();
-    setUpAll(() => nucleo.criarGuarda(_pin, .pin));
-    _oContrato(() => nucleo);
+    // o relogio ligado: o cadastro da conta fixa e' de agora, como no de verdade
+    NucleoDeMentira novo() => NucleoDeMentira()..relogio = DateTime.now;
+    final nucleo = novo();
+    setUpAll(() => nucleo.criarGuarda(pin, .pin));
+    _oContrato(() => nucleo, novo);
   });
 
   final pedida = Platform.environment['GAIAFIN_BIBLIOTECA'] ?? '';
@@ -50,20 +57,25 @@ void main() {
   group(
     'nucleo de verdade:',
     () {
-      late Directory pasta;
+      late Directory raiz;
       late Nucleo nucleo;
+      Nucleo novo() {
+        final pasta = raiz.createTempSync().path;
+        return NucleoDaPonte(pasta: pasta, pastaTemporaria: pasta);
+      }
+
       setUpAll(() async {
         await RustLib.init(externalLibrary: ExternalLibrary.open(biblioteca));
-        pasta = Directory.systemTemp.createTempSync('gaiafin_contrato');
-        nucleo = NucleoDaPonte(pasta: pasta.path, pastaTemporaria: pasta.path);
-        await nucleo.criarGuarda(_pin, .pin);
+        raiz = Directory.systemTemp.createTempSync('gaiafin_contrato');
+        nucleo = novo();
+        await nucleo.criarGuarda(pin, .pin);
       });
       tearDownAll(() async {
         await nucleo.fechar();
         RustLib.dispose();
-        pasta.deleteSync(recursive: true);
+        raiz.deleteSync(recursive: true);
       });
-      _oContrato(() => nucleo);
+      _oContrato(() => nucleo, novo);
     },
     skip: falta
         ? 'sem a biblioteca em $biblioteca: cargo build --release -p fin-ffi'

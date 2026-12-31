@@ -40,6 +40,9 @@ class _Dados {
 
   /// O espaco de cada registro que nao o diz (conta fixa, teto, meta e regra).
   final espacoDe = <String, String>{};
+
+  /// O dia do cadastro de cada conta fixa, quando o relogio do nucleo esta' ligado.
+  final cadastros = <String, String>{};
 }
 
 String _dois(int n) => n.toString().padLeft(2, '0');
@@ -224,7 +227,9 @@ class NucleoDeMentira with _Regras, _Importacao, _Captura implements Nucleo {
 
   @override
   bool segredoAceito(String segredo, TipoDeSegredo tipo) {
-    if (tipo == TipoDeSegredo.senha) return segredo.length >= 8;
+    if (tipo == TipoDeSegredo.senha) {
+      return _Regras._tamanhoDaSenha(segredo, 8);
+    }
     if (!RegExp(r'^[0-9]{8,12}$').hasMatch(segredo)) return false;
     final d = segredo.codeUnits;
     bool passo(int p) {
@@ -244,11 +249,16 @@ class NucleoDeMentira with _Regras, _Importacao, _Captura implements Nucleo {
     if (this.segredo != null) {
       throw const Falha(codigo: 'guarda.ja_existe', esperaS: 0);
     }
+    _exigirForte(segredo, tipo);
     this.segredo = segredo;
     this.tipo = tipo;
     aberto = true;
     exemplo = false;
     return frase;
+  }
+
+  void _exigirForte(String segredo, TipoDeSegredo tipo) {
+    if (!segredoAceito(segredo, tipo)) throw _recusa('guarda.segredo_fraco');
   }
 
   void _conferir(String segredo) {
@@ -295,6 +305,8 @@ class NucleoDeMentira with _Regras, _Importacao, _Captura implements Nucleo {
     String segredo,
     TipoDeSegredo tipo,
   ) async {
+    _exigirForte(segredo, tipo);
+    if (this.segredo == null) throw _recusa('guarda.ausente');
     final dada = frase.trim().toLowerCase().split(RegExp(r'\s+')).join(' ');
     if (dada != this.frase) {
       throw const Falha(codigo: 'guarda.frase_errada', esperaS: 0);
@@ -315,6 +327,7 @@ class NucleoDeMentira with _Regras, _Importacao, _Captura implements Nucleo {
     String novo,
     TipoDeSegredo tipo,
   ) async {
+    _exigirForte(novo, tipo);
     _conferir(atual);
     await seguraTrocaDoSegredo?.future;
     segredo = novo;
@@ -346,6 +359,12 @@ class NucleoDeMentira with _Regras, _Importacao, _Captura implements Nucleo {
 
   @override
   Future<void> trocarFrase(String segredo, String frase) async {
+    // o de verdade confere tambem a soma da frase; aqui bastam as 24 palavras da lista
+    final palavras = frase.trim().split(RegExp(r'\s+'));
+    if (palavras.length != 24 ||
+        !palavras.every(fraseDeMentira.split(' ').contains)) {
+      throw _recusa('guarda.frase_errada');
+    }
     _conferir(segredo);
     await seguraTrocaDaFrase?.future;
     _lancar(() => excecaoAoTrocarFrase, () => excecaoAoTrocarFrase = null);
@@ -1213,6 +1232,12 @@ class NucleoDeMentira with _Regras, _Importacao, _Captura implements Nucleo {
       final nova = montar(_novoId(), dados);
       _confereFixa(espaco, nova.dados);
       _dados.espacoDe[nova.id] = espaco;
+      if (relogio case final agora?) {
+        final dia = agora().toUtc();
+        _dados.cadastros[nova.id] = _iso(
+          DateTime.utc(dia.year, dia.month, dia.day - 1),
+        );
+      }
       _dados.fixas.add(nova);
       return nova;
     }
@@ -1285,6 +1310,10 @@ class NucleoDeMentira with _Regras, _Importacao, _Captura implements Nucleo {
     return saida;
   }
 
+  /// O relogio do cadastro das contas fixas. O que venceu antes da vespera do cadastro nao vira prevista. Desligado
+  /// (`null`), a conta fixa vale desde o inicio dela: a data do teste nao depende do dia em que ele roda.
+  DateTime Function()? relogio;
+
   @override
   Future<List<Prevista>> previstas(
     String espaco,
@@ -1296,7 +1325,14 @@ class NucleoDeMentira with _Regras, _Importacao, _Captura implements Nucleo {
     if (falha != null) throw Falha(codigo: falha, esperaS: 0);
     final saida = <Prevista>[];
     for (final fixa in await contasFixas(espaco)) {
-      for (final (competencia, data) in _ocorrencias(fixa.dados, de, ate)) {
+      final nasceu = _dados.cadastros[fixa.id];
+      final desde =
+          nasceu != null &&
+              nasceu.compareTo(hoje) <= 0 &&
+              nasceu.compareTo(de) > 0
+          ? nasceu
+          : de;
+      for (final (competencia, data) in _ocorrencias(fixa.dados, desde, ate)) {
         if (_resolvida(fixa.id, competencia)) continue;
         saida.add(
           Prevista(
@@ -1857,7 +1893,7 @@ class NucleoDeMentira with _Regras, _Importacao, _Captura implements Nucleo {
   }
 
   @override
-  bool senhaDoBackupAceita(String senha) => senha.length >= 12;
+  bool senhaDoBackupAceita(String senha) => _Regras._tamanhoDaSenha(senha, 12);
 
   @override
   Future<Autoteste> autoteste() async => const Autoteste(
@@ -1893,6 +1929,7 @@ _Dados _copiar(_Dados d) => _Dados()
   ..metas.addAll(d.metas)
   ..resolucoes.addAll(d.resolucoes)
   ..espacoDe.addAll(d.espacoDe)
+  ..cadastros.addAll(d.cadastros)
   ..importados.tomar(d.importados);
 
 const _cabecaDoBackup = 'GAIAFIN-BACKUP\n';

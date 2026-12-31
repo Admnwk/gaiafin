@@ -56,6 +56,12 @@ mixin _Regras {
     return texto;
   }
 
+  /// A senha tem do [minimo] a 128 letras, sem caractere de controle.
+  static bool _tamanhoDaSenha(String senha, int minimo) =>
+      senha.runes.length >= minimo &&
+      senha.runes.length <= 128 &&
+      !_controle.hasMatch(senha);
+
   static String _dia(String iso) {
     final partes = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$').firstMatch(iso);
     if (partes == null || _iso(_data(iso)) != iso) {
