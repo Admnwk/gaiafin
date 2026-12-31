@@ -117,6 +117,28 @@ class _MorreGravando extends DestinoDeMentira {
   }
 }
 
+/// A gravacao na pasta so' responde quando completar.
+class _SeguraGravando extends DestinoDeMentira {
+  _SeguraGravando(super.agora);
+
+  Completer<void>? segura;
+
+  /// Roda uma vez, com o arquivo ja' na pasta.
+  Future<void> Function()? depois;
+
+  @override
+  Future<String> gravar(String pasta, String nome, Uint8List bytes) async {
+    final espera = segura;
+    segura = null;
+    await espera?.future;
+    final gravado = await super.gravar(pasta, nome, bytes);
+    final passo = depois;
+    depois = null;
+    await passo?.call();
+    return gravado;
+  }
+}
+
 void main() {
   group('restaurar por cima e os backups da pasta', () {
     test('tentativas recusadas nao gravam nem apagam nenhum', () async {
@@ -197,6 +219,42 @@ void main() {
         expect(await codigo, 'backup.mudou_no_meio');
         expect(banca.nucleo.lancados, hasLength(2));
         expect(banca.sessao.fase, Fase.aberta);
+      },
+    );
+
+    test(
+      'o que entra no banco com o backup de antes ja feito para a restauracao',
+      () async {
+        final banca = await _aberta();
+        final destino = _SeguraGravando(() => banca.agora);
+        final sessao = Sessao(
+          nucleo: banca.nucleo,
+          cofre: banca.cofre,
+          preferencias: banca.preferencias,
+          destino: destino,
+          avisos: banca.avisos,
+          agora: () => banca.agora,
+        );
+        await sessao.iniciar();
+        await sessao.abrir(pin);
+        destino.proximaPasta = _pasta;
+        await sessao.escolherPastaDoBackup();
+        await banca.preferencias.marcarFrase(conferida: true);
+        destino.depois = () => _lancar(banca);
+        final outro = banca.nucleo.backupDeOutroAparelho(
+          senha: 'uma senha longa',
+        );
+        Future<bool> restaurar() => sessao.restaurarPorCima(
+          outro,
+          AberturaDoBackup.senha,
+          'uma senha longa',
+          pin,
+        );
+        final primeira = _codigo(restaurar);
+        await expectLater(restaurar(), throwsStateError);
+        expect(await primeira, 'backup.mudou_no_meio');
+        expect(banca.nucleo.lancados, hasLength(1));
+        expect(banca.preferencias.fraseConferida, isTrue);
       },
     );
 
@@ -317,7 +375,7 @@ void main() {
       unawaited(primeira.fazerBackup());
       await pumpEventQueue();
       expect(_nomes(banca), hasLength(2));
-      final pedaco = banca.preferencias.inacabados.single;
+      final pedaco = banca.preferencias.inacabados.keys.single;
       expect(_nomes(banca), contains(pedaco));
 
       // outra abertura do programa, com o que ficou no disco
@@ -337,13 +395,13 @@ void main() {
     final banca = await _aberta();
     await _comPasta(banca);
     final bom = _nomes(banca).single;
-    await banca.preferencias.comecarBackup((_) => bom);
+    await banca.preferencias.comecarBackup(_pasta, (_) => bom);
     // a leitura falha: nao se sabe se e' um pedaco, e o backup de agora se faz do mesmo jeito
     banca.agora = banca.agora.add(const Duration(days: 1));
     banca.destino.falhaAoLer = 'arquivo.falha';
     await banca.sessao.fazerBackup();
     expect(_nomes(banca), hasLength(2));
-    expect(banca.preferencias.inacabados, {bom});
+    expect(banca.preferencias.inacabados.keys, {bom});
     // lido, confere: fica
     banca.agora = banca.agora.add(const Duration(days: 1));
     await banca.sessao.fazerBackup();
@@ -366,6 +424,7 @@ void main() {
       for (var i = 0; i < 2; i++) {
         banca.agora = banca.agora.add(const Duration(hours: 1));
         final pedaco = await banca.preferencias.comecarBackup(
+          _pasta,
           (aparelho) => nomeDoBackup(aparelho, banca.agora),
         );
         final inteiro = pasta[bons.first]!.$1;
@@ -381,7 +440,7 @@ void main() {
       await banca.sessao.fazerBackup();
       expect(_nomes(banca), contains(pedacos.first));
       expect(_nomes(banca), isNot(contains(pedacos.last)));
-      expect(banca.preferencias.inacabados, {pedacos.first});
+      expect(banca.preferencias.inacabados.keys, {pedacos.first});
       expect(_nomes(banca).intersection(bons), hasLength(backupsGuardados - 1));
 
       // desligar o automatico e voltar a' mesma pasta nao esquece o que falta tirar
@@ -389,6 +448,72 @@ void main() {
       banca.agora = banca.agora.add(const Duration(hours: 1));
       await _comPasta(banca);
       expect(_nomes(banca), isNot(contains(pedacos.first)));
+    },
+  );
+
+  test(
+    'o inacabado do banco que saiu fica, e nao toma a vaga de um bom',
+    () async {
+      final banca = await _aberta();
+      await _comPasta(banca);
+      final pasta = banca.destino.pastas[_pasta]!;
+      final pedaco = await banca.preferencias.comecarBackup(
+        _pasta,
+        (aparelho) =>
+            nomeDoBackup(aparelho, banca.agora.add(const Duration(hours: 1))),
+      );
+      pasta[pedaco] = (
+        Uint8List.sublistView(pasta.values.first.$1, 0, 20),
+        banca.agora.millisecondsSinceEpoch,
+      );
+      await banca.preferencias.esquecerUltimoBackup();
+      // outra abertura do programa: o que ficou anotado no disco vale
+      await banca.preferencias.carregar();
+      for (var i = 0; i < backupsGuardados + 1; i++) {
+        banca.agora = banca.agora.add(const Duration(days: 1));
+        await banca.sessao.fazerBackup();
+      }
+      expect(_nomes(banca), contains(pedaco));
+      expect(_nomes(banca), hasLength(backupsGuardados + 1));
+    },
+  );
+
+  test(
+    'a senha trocada com um backup no meio: o automatico grava outro',
+    () async {
+      final banca = await _aberta();
+      final destino = _SeguraGravando(() => banca.agora);
+      final sessao = Sessao(
+        nucleo: banca.nucleo,
+        cofre: banca.cofre,
+        preferencias: banca.preferencias,
+        destino: destino,
+        avisos: banca.avisos,
+        agora: () => banca.agora,
+      );
+      await sessao.iniciar();
+      await sessao.abrir(pin);
+      destino.proximaPasta = _pasta;
+      await sessao.escolherPastaDoBackup();
+      final segura = destino.segura = Completer<void>();
+      banca.agora = banca.agora.add(const Duration(days: 1));
+      final fazendo = sessao.fazerBackup();
+      await pumpEventQueue();
+      final trocando = sessao.definirSenhaDoBackup(pin, 'uma senha bem longa');
+      await pumpEventQueue();
+      segura.complete();
+      await fazendo;
+      await trocando;
+      expect(destino.pastas[_pasta], hasLength(2));
+      await sessao.backupAutomatico();
+      expect(destino.pastas[_pasta], hasLength(3));
+      // com o PIN errado nada mudou: o ultimo continua valendo
+      expect(
+        await _codigo(() => sessao.definirSenhaDoBackup('99999999', null)),
+        'guarda.segredo_errado',
+      );
+      await sessao.backupAutomatico();
+      expect(destino.pastas[_pasta], hasLength(3));
     },
   );
 
@@ -708,6 +833,15 @@ void main() {
         expect(fases.toSet(), {(Fase.carregando, false), (Fase.aberta, true)});
       },
     );
+
+    test('bloquear no meio da entrada: termina bloqueado', () async {
+      final banca = await _aberta();
+      final entrada = banca.sessao.entrarNaDemonstracao();
+      await banca.sessao.bloquear();
+      await entrada;
+      expect(banca.sessao.fase, Fase.bloqueada);
+      expect(banca.nucleo.aberto, isFalse);
+    });
 
     test('pedidos duas vezes ao mesmo tempo, so um entra', () async {
       final banca = Banca();

@@ -426,10 +426,10 @@ class Sessao extends ChangeNotifier {
   /// exemplos nao abrem, o banco deles fecha e o aplicativo volta para onde estava (dos dados de quem usa, ao bloqueio,
   /// que diz o que houve).
   Future<void> entrarNaDemonstracao() async {
-    if (_fase == Fase.carregando || _demonstracao || _entrandoNoExemplo) {
+    if (_fase == Fase.carregando || _demonstracao || _entrada != null) {
       throw StateError('dados de exemplo pedidos na fase $_fase');
     }
-    _entrandoNoExemplo = true;
+    final entrada = _entrada = Completer<void>();
     final dosDados = _fase == Fase.aberta;
     _deQuemUsa = false;
     _falhaDoExemplo = null;
@@ -450,12 +450,14 @@ class Sessao extends ChangeNotifier {
       }
       rethrow;
     } finally {
-      _entrandoNoExemplo = false;
+      _entrada = null;
+      entrada.complete();
     }
   }
 
-  /// Da primeira abertura e do bloqueio a fase so' muda no fim: a segunda entrada fecharia o banco da primeira.
-  bool _entrandoNoExemplo = false;
+  /// A entrada nos dados de exemplo que esta' no meio; o [bloquear] espera por ela. Da primeira abertura e do bloqueio a
+  /// fase so' muda no fim: uma segunda entrada fecharia o banco da primeira.
+  Completer<void>? _entrada;
 
   /// Os dados de exemplo nao abriram a partir dos dados de quem usa: o bloqueio diz. Sai na proxima abertura.
   Object? get falhaDoExemplo => _falhaDoExemplo;
@@ -495,6 +497,8 @@ class Sessao extends ChangeNotifier {
   /// Fecha o banco. Dos dados de exemplo, volta para onde o aparelho estava (primeira abertura ou bloqueio).
   /// Nao lanca: quem chama e' o ciclo de vida e o botao Sair, que nao esperam a resposta.
   Future<void> bloquear() async {
+    // fechar o banco no meio da entrada nos exemplos deixaria ela abrir depois do bloqueio
+    await _entrada?.future;
     final deQuemUsa = _fase == Fase.aberta && !_demonstracao;
     _sairDaTela();
     // com a tela ja' fechada, o automatico grava antes de o banco fechar (e o que estava gravando termina)
@@ -595,13 +599,28 @@ class Sessao extends ChangeNotifier {
   /// meio (voltou, bloqueou, o programa caiu) nao fica sem nenhuma.
   Future<String> sortearFrase(String segredo) => nucleo.sortearFrase(segredo);
 
+  /// Troca o que abre um backup. Na fila dele: um que ja' comecou, com o de antes, termina e so' entao a marca sai. E a
+  /// marca sai antes da troca: se o programa morrer no meio, o automatico ainda grava um que abre com o novo.
+  Future<void> _mudarAbertura(Future<void> Function() mudar) {
+    return _naFilaDoBackup(() async {
+      final marca = preferencias.marcaDoUltimoBackup;
+      await preferencias.aberturaDoBackupMudou();
+      try {
+        await mudar();
+      } on Object catch (erro) {
+        if (_recusadoAoConferir(erro)) {
+          await preferencias.aberturaDoBackupMudou(voltar: marca);
+        }
+        rethrow;
+      }
+    });
+  }
+
   /// A frase anotada e conferida passa a valer, e a de antes deixa de abrir.
   /// Com pasta do backup, ja' grava um backup que abre com a frase nova (os antigos seguem com a antiga); a falha
   /// desse backup fica no aviso do backup, nao impede a frase.
   Future<void> trocarFrase(String segredo, String frase) async {
-    // antes da troca: se o programa morrer no meio, o automatico ainda grava um que abre com a frase nova
-    await preferencias.aberturaDoBackupMudou();
-    await nucleo.trocarFrase(segredo, frase);
+    await _mudarAbertura(() => nucleo.trocarFrase(segredo, frase));
     // conferida nao lanca (`Preferencias.marcarFrase`)
     await preferencias.marcarFrase(conferida: true);
     if (preferencias.pastaDoBackup != null) {
@@ -941,6 +960,7 @@ class Sessao extends ChangeNotifier {
       final marca = await nucleo.marca();
       final bytes = await nucleo.fazerBackup();
       final pedido = await preferencias.comecarBackup(
+        pasta,
         (aparelho) => antesDeRestaurar
             ? nomeDoBackupDeAntes(aparelho, agora())
             : nomeDoBackup(aparelho, agora()),
@@ -987,7 +1007,11 @@ class Sessao extends ChangeNotifier {
   /// O backup que o programa nao terminou de gravar (morreu no meio) fica na pasta com nome de backup e contaria entre os
   /// [backupsGuardados], no lugar de um bom: sai o que nao confere. Nao lanca.
   Future<void> _tirarInacabados(String pasta) async {
-    final pedidos = preferencias.inacabados;
+    final pedidos = {
+      for (final MapEntry(key: pedido, value: onde)
+          in preferencias.inacabados.entries)
+        if (onde == pasta) pedido,
+    };
     if (pedidos.isEmpty) return;
     final semResposta = <String>{};
     try {
@@ -1036,7 +1060,7 @@ class Sessao extends ChangeNotifier {
   Future<void> _apagarOsVelhos(String pasta, String feito) async {
     final aparelho = preferencias.aparelho;
     if (aparelho == null) return;
-    final inacabados = preferencias.inacabados;
+    final inacabados = preferencias.inacabados.keys;
     try {
       final agoraMs = agora().millisecondsSinceEpoch;
       final achados = [
@@ -1193,6 +1217,24 @@ class Sessao extends ChangeNotifier {
     String segredo,
   ) async {
     _exigirDadosDeQuemUsa();
+    if (_restaurando) throw StateError('restauracao pedida no meio de outra');
+    _restaurando = true;
+    try {
+      return await _restaurarPorCima(bytes, abertura, texto, segredo);
+    } finally {
+      _restaurando = false;
+    }
+  }
+
+  /// O que se confere no comeco vale para o banco de agora: outra restauracao no meio o trocaria.
+  bool _restaurando = false;
+
+  Future<bool> _restaurarPorCima(
+    Uint8List bytes,
+    AberturaDoBackup abertura,
+    String texto,
+    String segredo,
+  ) async {
     final pelaFrase = abertura == AberturaDoBackup.frase;
     final conferidaAntes = preferencias.fraseConferida;
     final bool fraseDoBackup;
@@ -1216,14 +1258,18 @@ class Sessao extends ChangeNotifier {
       await _naFilaDoBackup(
         // dentro da fila dos avisos: nenhuma entrega grava entre o backup dos dados de agora e a troca do banco
         () => _naFilaDosAvisos(() async {
-          if (marcaSalva == null) {
+          var salva = marcaSalva;
+          if (salva == null) {
             await _guardarOsDeAgora();
-          } else if (await nucleo.marca() != marcaSalva) {
-            throw const Falha(codigo: 'backup.mudou_no_meio', esperaS: 0);
+            salva = preferencias.marcaDoUltimoBackup;
           }
           // pela senha do backup, a frase dele fica por conferir: gravado ANTES de trocar o banco (recusado, nada muda)
           if (fraseDoBackup && !pelaFrase) {
             await preferencias.marcarFrase(conferida: false);
+          }
+          // a ultima coisa antes da troca: o que entrou no banco depois do backup se perderia
+          if (await nucleo.marca() != salva) {
+            throw const Falha(codigo: 'backup.mudou_no_meio', esperaS: 0);
           }
           trocando = true;
           try {
@@ -1237,18 +1283,16 @@ class Sessao extends ChangeNotifier {
         }),
       );
     } on Object catch (erro) {
-      if (trocando) {
-        // recusado ao conferir, o banco nao trocou e a frase dele segue como estava; outra falha pode vir depois da
-        // troca (a ponte diz "a troca chegou a acontecer"): fica por conferir
-        if (_recusadoAoConferir(erro)) {
-          if (conferidaAntes && !preferencias.fraseConferida) {
-            await preferencias.marcarFrase(conferida: true);
-          }
-        } else {
-          // sem saber se o banco trocou, o backup de antes nao pode passar por backup do que ficou no lugar. A marca
-          // fica: por ela o automatico, sem esperar as 20 h, so' grava outro se o banco trocou mesmo
-          await _esquecerBackupDoBancoQueSaiu(manterAMarca: true);
+      if (!trocando || _recusadoAoConferir(erro)) {
+        // o banco nao trocou e a frase dele segue como estava; outra falha pode vir depois da troca (a ponte diz "a
+        // troca chegou a acontecer"): fica por conferir
+        if (conferidaAntes && !preferencias.fraseConferida) {
+          await preferencias.marcarFrase(conferida: true);
         }
+      } else {
+        // sem saber se o banco trocou, o backup de antes nao pode passar por backup do que ficou no lugar. A marca
+        // fica: por ela o automatico, sem esperar as 20 h, so' grava outro se o banco trocou mesmo
+        await _esquecerBackupDoBancoQueSaiu(manterAMarca: true);
       }
       await _dizerQueNaoRestaurou(erro);
       rethrow;
@@ -1318,10 +1362,8 @@ class Sessao extends ChangeNotifier {
 
   /// Define, troca ou (com `null`) tira a senha do backup. Os backups feitos antes seguem com a senha de antes.
   /// O proximo automatico ja' sai com a de agora.
-  Future<void> definirSenhaDoBackup(String segredo, String? senha) async {
-    await nucleo.definirSenhaDoBackup(segredo, senha);
-    await preferencias.aberturaDoBackupMudou();
-  }
+  Future<void> definirSenhaDoBackup(String segredo, String? senha) =>
+      _mudarAbertura(() => nucleo.definirSenhaDoBackup(segredo, senha));
 }
 
 /// Sem backup ha' este tempo, com lancamentos, o Inicio avisa.

@@ -15,6 +15,7 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.FileNotFoundException
 import java.io.IOException
+import kotlin.concurrent.thread
 
 /**
  * A pasta dos backups e o arquivo exportado, pelo seletor do sistema: sem pedir acesso aos arquivos do aparelho.
@@ -223,18 +224,28 @@ class Arquivos(private val tela: ComponentActivity) {
             resposta.success(false)
             return
         }
-        try {
-            escrever(destino, bytes)
-            // relido e comparado: o destino pode ser de um servico que aceita a escrita e guarda so' um pedaco
-            if (!lerTudo(destino).contentEquals(bytes)) throw IOException()
-            resposta.success(true)
-        } catch (e: IOException) {
-            apagarSemFalhar(destino)
-            resposta.error(FALHA, null, null)
-        } catch (e: SecurityException) {
-            resposta.error(FALHA, null, null)
+        // fora da linha da tela: o destino pode ser um servico na nuvem que demora a gravar e a devolver
+        thread(name = "exportar") {
+            val salvo = salvar(destino, bytes)
+            tela.runOnUiThread { if (salvo) resposta.success(true) else resposta.error(FALHA, null, null) }
         }
     }
+
+    /** Escreve no destino escolhido, rele e compara; o que nao ficou inteiro sai. */
+    private fun salvar(destino: Uri, bytes: ByteArray): Boolean =
+        try {
+            escrever(destino, bytes)
+            // o destino pode aceitar a escrita e guardar so' um pedaco
+            if (!lerTudo(destino).contentEquals(bytes)) throw IOException()
+            true
+        } catch (e: IOException) {
+            apagarSemFalhar(destino)
+            false
+        } catch (e: RuntimeException) {
+            // o servico recusou ou caiu no meio (SecurityException e parecidas): sem isto a falha derrubaria o aplicativo
+            apagarSemFalhar(destino)
+            false
+        }
 
     companion object {
         const val CANAL = "gaiafin/arquivos"
