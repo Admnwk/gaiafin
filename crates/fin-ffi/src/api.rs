@@ -262,8 +262,8 @@ pub fn criar_guarda(pasta: String, segredo: String, tipo: TipoDeSegredo) -> Resu
     segredo.zeroize();
     let (chave, frase) = criada?;
     if let Err(falha) = criar_sessao(&pasta, chave) {
-        // CALADO-OK: a falha do banco e' a que sobe; a guarda que nao saiu abre pelo segredo, e o aplicativo pede para
-        // anotar uma frase nova enquanto nenhuma foi conferida
+        // a guarda que nao saiu abre pelo segredo, e o aplicativo pede uma frase nova enquanto nenhuma foi conferida
+        // CALADO-OK: a falha do banco, logo abaixo, e' a que aparece
         let _ = guarda.desfazer_criacao();
         return Err(falha);
     }
