@@ -49,33 +49,40 @@ mixin UmaDeCadaVez<T extends StatefulWidget> on State<T> {
   bool _saindo = false;
 
   /// As acoes em curso de todas as telas: cada uma completa quando termina, bem ou mal.
-  static final _acoes = <UmaDeCadaVez<StatefulWidget>, Set<Future<void>>>{};
+  /// A que nao e' de tela nenhuma (o Desfazer de um aviso) tem a tela vazia.
+  static final _acoes = <Future<void>, UmaDeCadaVez<StatefulWidget>?>{};
 
-  Future<R> _emCurso<R>(Future<R> Function() acao) async {
+  /// Roda [acao] contando-a entre as que o fechar da janela espera.
+  static Future<R> contar<R>(
+    Future<R> Function() acao, [
+    UmaDeCadaVez<StatefulWidget>? tela,
+  ]) async {
     final fim = Completer<void>();
-    (_acoes[this] ??= {}).add(fim.future);
+    _acoes[fim.future] = tela;
     try {
       return await acao();
     } finally {
-      final minhas = _acoes[this]!..remove(fim.future);
-      if (minhas.isEmpty) _acoes.remove(this);
+      _acoes.remove(fim.future);
       fim.complete();
     }
   }
+
+  Future<R> _emCurso<R>(Future<R> Function() acao) => contar(acao, this);
 
   /// Uma pergunta aberta por cima, de dentro da acao, espera por quem usa: essa nao se espera.
   bool get _esperandoResposta =>
       mounted && !(ModalRoute.of(context)?.isCurrent ?? true);
 
   /// Espera o que as telas estao gravando (para o fechar da janela), ate' o [limite]: um lote sai inteiro, e so' depois
-  /// se sabe se o digitado ficou salvo.
+  /// se sabe se o digitado ficou salvo. Passado o limite, sai assim mesmo: o X nao pode ficar preso, cada gravacao e'
+  /// inteira, e o que faltou do lote continua na lista ao abrir de novo.
   static Future<void> terminarAcoes(Duration limite) async {
     final passou = Completer<void>();
     final relogio = Timer(limite, passou.complete);
     while (!passou.isCompleted) {
       final emCurso = [
-        for (final MapEntry(key: tela, value: acoes) in _acoes.entries)
-          if (!tela._esperandoResposta) ...acoes,
+        for (final MapEntry(key: acao, value: tela) in _acoes.entries)
+          if (tela == null || !tela._esperandoResposta) acao,
       ];
       if (emCurso.isEmpty) break;
       await Future.any([Future.wait(emCurso), passou.future]);

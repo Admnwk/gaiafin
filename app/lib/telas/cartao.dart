@@ -11,6 +11,7 @@ import '../sessao.dart';
 import '../tema.dart';
 import '../textos.dart';
 import '../uma_vez.dart';
+import 'desfazer.dart';
 import 'contas.dart';
 
 /// O cartao: a regua do ciclo (fechamento, vencimento e melhor dia), as faturas por mes, o que cada uma tem e o
@@ -136,33 +137,14 @@ class _EstadoDoCartao extends State<TelaCartao> with UmaDeCadaVez {
     await umaVezPor(grupo, () async {
       final excluidas = await _sessao.nucleo.excluirCompra(grupo);
       await _sessao.depoisDeGravar();
-      avisos
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            persist: false,
-            content: Text(
-              '${excluidas.length} parcelas de "${parcela.descricao}" excluídas.',
-            ),
-            action: SnackBarAction(
-              label: 'Desfazer',
-              onPressed: () async {
-                // todas numa transacao: uma que nao pode voltar (a conta saiu) nao deixa a compra pela metade
-                try {
-                  // uma vez: SnackBarAction, um toque so' (material_ui snack_bar.dart:148)
-                  await _sessao.nucleo.restaurarCompra(excluidas);
-                  await _sessao.depoisDeGravar();
-                } on Object catch (erro, pilha) {
-                  // o aviso vai pelo mensageiro guardado: quem saiu da tela do cartao tambem ve a falha
-                  relatarSeNaoFalha(erro, pilha);
-                  avisos
-                    ..hideCurrentSnackBar()
-                    ..showSnackBar(SnackBar(content: Text(textoDaFalha(erro))));
-                }
-              },
-            ),
-          ),
-        );
+      avisarComDesfazer(
+        avisos,
+        _sessao,
+        '${excluidas.length} parcelas de "${parcela.descricao}" excluídas.',
+        // todas numa transacao: uma que nao pode voltar (a conta saiu) nao deixa a compra pela metade
+        // uma vez: SnackBarAction, um toque so'
+        () => _sessao.nucleo.restaurarCompra(excluidas),
+      );
     });
   }
 

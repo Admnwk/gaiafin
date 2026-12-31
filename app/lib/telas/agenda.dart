@@ -184,31 +184,13 @@ Future<void> pularPrevista(
           prevista.competencia,
         );
         await sessao.depoisDeGravar();
-        avisos
-          ..hideCurrentSnackBar()
-          ..showSnackBar(
-            SnackBar(
-              persist: false,
-              content: const Text('Pulada desta vez.'),
-              action: SnackBarAction(
-                label: 'Desfazer',
-                onPressed: () async {
-                  try {
-                    // uma vez: SnackBarAction, um toque so' (material_ui snack_bar.dart:148)
-                    await sessao.nucleo.excluir(.pulo, pulo);
-                    await sessao.depoisDeGravar();
-                  } on Object catch (erro) {
-                    // a linha da pulada ja' saiu da tela (o context dela morreu): o aviso vai pelo messenger guardado
-                    avisos
-                      ..hideCurrentSnackBar()
-                      ..showSnackBar(
-                        SnackBar(content: Text(textoDaFalha(erro))),
-                      );
-                  }
-                },
-              ),
-            ),
-          );
+        avisarComDesfazer(
+          avisos,
+          sessao,
+          'Pulada desta vez.',
+          // uma vez: SnackBarAction, um toque so'
+          () => sessao.nucleo.excluir(.pulo, pulo),
+        );
       },
     );
   } on Object catch (erro, pilha) {
@@ -1025,13 +1007,43 @@ Future<void> resolverAtrasadas(
       ..showSnackBar(SnackBar(content: Text(texto)));
     return;
   }
-  avisarComDesfazer(avisos, sessao, texto, () async {
-    for (final pulo in pulos) {
+  avisarComDesfazer(
+    avisos,
+    sessao,
+    texto,
+    () => _desfazerPulos(avisos, sessao, pulos),
+    // as que foram lancadas antes ficam (sao lancamentos, cada um com o seu excluir)
+    rotulo: pulos.length < feitas ? 'Desfazer as puladas' : 'Desfazer',
+  );
+}
+
+/// Desfaz os [pulos]; a que falha nao impede as outras, e as que sobraram podem ser tentadas de novo.
+Future<void> _desfazerPulos(
+  ScaffoldMessengerState avisos,
+  Sessao sessao,
+  List<String> pulos,
+) async {
+  final sobraram = <String>[];
+  Object? falha;
+  for (final pulo in pulos) {
+    try {
       // uma vez: SnackBarAction, um toque so'
       await sessao.nucleo.excluir(.pulo, pulo);
+    } on Object catch (erro, pilha) {
+      relatarSeNaoFalha(erro, pilha);
+      falha = erro;
+      sobraram.add(pulo);
     }
-    // as que foram lancadas antes ficam (sao lancamentos, cada um com o seu excluir)
-  }, rotulo: pulos.length < feitas ? 'Desfazer as puladas' : 'Desfazer');
+  }
+  if (falha == null) return;
+  avisarComDesfazer(
+    avisos,
+    sessao,
+    '${sobraram.length == 1 ? '1 conta fixa segue pulada' : '${sobraram.length} contas fixas seguem puladas'}. '
+    '${textoDaFalha(falha)}',
+    () => _desfazerPulos(avisos, sessao, sobraram),
+    rotulo: 'Tentar de novo',
+  );
 }
 
 class _ResolverAtrasadas extends StatefulWidget {

@@ -29,7 +29,7 @@ void avisarComDesfazer(
         action: SnackBarAction(
           key: const Key('desfazer'),
           label: rotulo,
-          onPressed: () async {
+          onPressed: () => UmaDeCadaVez.contar(() async {
             try {
               await desfazer();
             } on Object catch (erro, pilha) {
@@ -40,7 +40,7 @@ void avisarComDesfazer(
             }
             // tambem depois da falha: de varias, as que ja' voltaram aparecem
             await sessao.depoisDeGravar();
-          },
+          }),
         ),
       ),
     );

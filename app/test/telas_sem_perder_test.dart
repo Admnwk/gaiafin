@@ -529,6 +529,29 @@ void main() {
       expect(find.byType(CheckboxListTile), findsNWidgets(meses.length - 2));
     });
 
+    testWidgets('uma que nao volta nao prende as outras, e se tenta de novo', (
+      tester,
+    ) async {
+      final banca = await _aberta(tester);
+      await _aluguelAtrasado(banca);
+      await tester.pumpAndSettle();
+      await tocar(tester, find.text('Agenda').last);
+      await tocar(tester, find.byKey(const Key('resolver_atrasadas')).last);
+      final antes = find.byType(CheckboxListTile).evaluate().length;
+      expect(antes, greaterThan(3));
+      await tocar(tester, find.byKey(const Key('pular_marcadas')));
+      // a segunda falha, uma vez
+      banca.nucleo.gravacoesAntesDeFalhar = 1;
+      await tocar(tester, find.text('Desfazer'));
+      expect(find.textContaining('1 conta fixa segue pulada'), findsOneWidget);
+      await tocar(tester, find.byKey(const Key('resolver_atrasadas')).last);
+      expect(find.byType(CheckboxListTile), findsNWidgets(antes - 1));
+      await _voltar(tester);
+      await tocar(tester, find.text('Tentar de novo'));
+      await tocar(tester, find.byKey(const Key('resolver_atrasadas')).last);
+      expect(find.byType(CheckboxListTile), findsNWidgets(antes));
+    });
+
     testWidgets('as puladas antes de uma falhar, com a folha fechada', (
       tester,
     ) async {
@@ -996,6 +1019,27 @@ void main() {
       expect(resposta, AppExitResponse.exit);
       await digitar(tester, pin);
       expect(find.byKey(const Key('aviso_atrasadas')), findsNothing);
+    });
+
+    testWidgets('no meio de um Desfazer, espera por ele', (tester) async {
+      final banca = await _aberta(tester);
+      await _importar(banca, const [_posto]);
+      await tester.pumpAndSettle();
+      await tocar(tester, find.byKey(const Key('caixa_no_inicio')));
+      await tester.drag(find.text('POSTO BOA VIAGEM'), const Offset(-600, 0));
+      await tester.pumpAndSettle();
+      final gravar = banca.nucleo.seguraDesfazerDescarte = Completer<void>();
+      await tester.tap(find.text('Desfazer'));
+      await tester.pump();
+      AppExitResponse? resposta;
+      unawaited(
+        tester.binding.handleRequestAppExit().then((r) => resposta = r),
+      );
+      await tester.pump(const Duration(seconds: 1));
+      expect(resposta, isNull);
+      gravar.complete();
+      await tester.pumpAndSettle();
+      expect(resposta, AppExitResponse.exit);
     });
 
     testWidgets('recuperando pela frase, espera e nao pergunta', (

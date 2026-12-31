@@ -16,6 +16,7 @@ import '../tema.dart';
 import '../textos.dart';
 import '../uma_vez.dart';
 import 'camera.dart';
+import 'desfazer.dart';
 import 'escolhas.dart';
 
 /// O que a tela de lancar fez com o movimento.
@@ -81,31 +82,13 @@ void avisarMovimento(
       null,
     ),
   };
-  avisos
-    ..hideCurrentSnackBar()
-    ..showSnackBar(
-      SnackBar(
-        content: Text(texto),
-        duration: const Duration(seconds: 6),
-        // aviso com acao, por padrao, fica ate' alguem fechar: este some sozinho
-        persist: false,
-        action: desfazer == null
-            ? null
-            : SnackBarAction(
-                label: 'Desfazer',
-                onPressed: () async {
-                  try {
-                    await desfazer();
-                    await sessao.depoisDeGravar();
-                  } on Object catch (erro) {
-                    avisos.showSnackBar(
-                      SnackBar(content: Text(textoDaFalha(erro))),
-                    );
-                  }
-                },
-              ),
-      ),
-    );
+  if (desfazer == null) {
+    avisos
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(texto)));
+    return;
+  }
+  avisarComDesfazer(avisos, sessao, texto, desfazer);
 }
 
 /// Lancar rapido: o valor no teclado do aplicativo, ou tudo numa linha (`mercado 84,90 carteira`), e salvar.

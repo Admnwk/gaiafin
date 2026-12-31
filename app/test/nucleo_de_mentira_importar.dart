@@ -725,7 +725,11 @@ mixin _Importacao on _Regras {
     _pendente(item).situacao = 'descartada';
   }
 
+  /// O desfazer do descarte espera ate' completar.
+  Completer<void>? seguraDesfazerDescarte;
+
   Future<void> desfazerDescarte(String item) async {
+    await seguraDesfazerDescarte?.future;
     _gravar();
     final descartado =
         _imp.caixa
