@@ -258,6 +258,33 @@ void main() {
       },
     );
 
+    test(
+      'a frase conferida com o seletor aberto segue conferida na recusa',
+      () async {
+        final banca = await _aberta();
+        final segura = banca.destino.seguraExportar = Completer<void>();
+        banca.nucleo.excecaoSemTrocar = const Falha(
+          codigo: 'backup.ilegivel',
+          esperaS: 0,
+        );
+        final codigo = _codigo(
+          () => banca.sessao.restaurarPorCima(
+            banca.nucleo.backupDeOutroAparelho(senha: 'uma senha longa'),
+            AberturaDoBackup.senha,
+            'uma senha longa',
+            pin,
+          ),
+        );
+        await pumpEventQueue();
+        final nova = await banca.sessao.sortearFrase(pin);
+        await banca.sessao.trocarFrase(pin, nova);
+        segura.complete();
+        expect(await codigo, 'backup.ilegivel');
+        expect(banca.nucleo.frase, nova);
+        expect(banca.preferencias.fraseConferida, isTrue);
+      },
+    );
+
     test('a restauracao que falha e se repete nao enche a pasta', () async {
       final banca = await _aberta();
       await _lancar(banca);

@@ -1242,7 +1242,8 @@ class Sessao extends ChangeNotifier {
     String segredo,
   ) async {
     final pelaFrase = abertura == AberturaDoBackup.frase;
-    final conferidaAntes = preferencias.fraseConferida;
+    // lida logo antes de mudar: a frase pode ter sido conferida com o seletor do backup de antes aberto
+    var conferidaAntes = false;
     final bool fraseDoBackup;
     var trocando = false;
     try {
@@ -1271,6 +1272,7 @@ class Sessao extends ChangeNotifier {
           }
           // pela senha do backup, a frase dele fica por conferir: gravado ANTES de trocar o banco (recusado, nada muda)
           if (fraseDoBackup && !pelaFrase) {
+            conferidaAntes = preferencias.fraseConferida;
             await preferencias.marcarFrase(conferida: false);
           }
           // a ultima coisa antes da troca: o que entrou no banco depois do backup se perderia
