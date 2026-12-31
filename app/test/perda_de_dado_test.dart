@@ -177,6 +177,29 @@ void main() {
       expect(_nomes(banca), hasLength(backupsGuardados + 1));
     });
 
+    test(
+      'os dados que mudam com o seletor do backup aberto nao se perdem',
+      () async {
+        final banca = await _aberta();
+        await _lancar(banca);
+        final segura = banca.destino.seguraExportar = Completer<void>();
+        final codigo = _codigo(
+          () => banca.sessao.restaurarPorCima(
+            banca.nucleo.backupDeOutroAparelho(),
+            AberturaDoBackup.frase,
+            fraseDeMentira,
+            pin,
+          ),
+        );
+        await pumpEventQueue();
+        await _lancar(banca);
+        segura.complete();
+        expect(await codigo, 'backup.mudou_no_meio');
+        expect(banca.nucleo.lancados, hasLength(2));
+        expect(banca.sessao.fase, Fase.aberta);
+      },
+    );
+
     test('a restauracao que falha e se repete nao enche a pasta', () async {
       final banca = await _aberta();
       await _lancar(banca);
@@ -329,6 +352,86 @@ void main() {
   });
 
   test(
+    'o inacabado que nao se le nao toma a vaga de um bom, e os outros saem',
+    () async {
+      final banca = await _aberta();
+      await _comPasta(banca);
+      for (var i = 1; i < backupsGuardados; i++) {
+        banca.agora = banca.agora.add(const Duration(days: 1));
+        await banca.sessao.fazerBackup();
+      }
+      final bons = _nomes(banca);
+      final pasta = banca.destino.pastas[_pasta]!;
+      final pedacos = <String>[];
+      for (var i = 0; i < 2; i++) {
+        banca.agora = banca.agora.add(const Duration(hours: 1));
+        final pedaco = await banca.preferencias.comecarBackup(
+          (aparelho) => nomeDoBackup(aparelho, banca.agora),
+        );
+        final inteiro = pasta[bons.first]!.$1;
+        pasta[pedaco] = (
+          Uint8List.sublistView(inteiro, 0, inteiro.length - 3),
+          banca.agora.millisecondsSinceEpoch,
+        );
+        pedacos.add(pedaco);
+      }
+      // a leitura do primeiro falha: fica para a proxima, sem contar; o segundo sai
+      banca.agora = banca.agora.add(const Duration(hours: 1));
+      banca.destino.falhaAoLer = 'arquivo.falha';
+      await banca.sessao.fazerBackup();
+      expect(_nomes(banca), contains(pedacos.first));
+      expect(_nomes(banca), isNot(contains(pedacos.last)));
+      expect(banca.preferencias.inacabados, {pedacos.first});
+      expect(_nomes(banca).intersection(bons), hasLength(backupsGuardados - 1));
+
+      // desligar o automatico e voltar a' mesma pasta nao esquece o que falta tirar
+      await banca.sessao.esquecerPastaDoBackup();
+      banca.agora = banca.agora.add(const Duration(hours: 1));
+      await _comPasta(banca);
+      expect(_nomes(banca), isNot(contains(pedacos.first)));
+    },
+  );
+
+  test('o de antes de restaurar de outro aparelho nao passa pelo daqui', () {
+    final quando = DateTime(2026, 3, 4, 5, 6);
+    expect(
+      ehOPedido(
+        nomeDoBackupDeAntes('0a1b2c3d', quando),
+        nomeDoBackupDeAntes('ffffffff', quando),
+      ),
+      isFalse,
+    );
+    expect(
+      nomeDoAparelho(nomeDoBackupDeAntes('0a1b2c3d', quando), '0a1b2c3d'),
+      isFalse,
+    );
+  });
+
+  test(
+    'a frase ou a senha mudou: o automatico grava outro sem esperar a hora',
+    () async {
+      final banca = await _aberta();
+      await _comPasta(banca);
+      final nova = await banca.sessao.sortearFrase(pin);
+      banca.destino.falhaAoGravar = 'arquivo.falha';
+      await banca.sessao.trocarFrase(pin, nova);
+      expect(banca.preferencias.falhaDoBackup, 'arquivo.falha');
+      expect(_nomes(banca), hasLength(1));
+
+      banca.agora = banca.agora.add(const Duration(minutes: 1));
+      await banca.sessao.backupAutomatico();
+      expect(_nomes(banca), hasLength(2));
+      banca.agora = banca.agora.add(const Duration(minutes: 1));
+      await banca.sessao.backupAutomatico();
+      expect(_nomes(banca), hasLength(2), reason: 'ja saiu com a de agora');
+
+      await banca.sessao.definirSenhaDoBackup(pin, 'uma senha bem longa');
+      await banca.sessao.backupAutomatico();
+      expect(_nomes(banca), hasLength(3));
+    },
+  );
+
+  test(
     'salvar em outro lugar no computador: relido, e o que havia so sai no fim',
     () async {
       final pasta = Directory.systemTemp.createTempSync('gaiafin_teste');
@@ -391,6 +494,30 @@ void main() {
       });
     }
 
+    testWidgets('o comeco do banco falhou: a frase ainda da para ver', (
+      tester,
+    ) async {
+      final banca = await montar(tester);
+      await tocar(tester, find.text('Começar'));
+      await digitar(tester, pin);
+      await digitar(tester, pin);
+      await _responder(tester);
+      banca.nucleo.falhaAoGravar = 'banco.falha';
+      await tocar(tester, find.text('Conferir'));
+      if (find.text('Agora não').evaluate().isNotEmpty) {
+        await tocar(tester, find.text('Agora não'));
+      }
+      expect(banca.sessao.fase, Fase.primeiraVez);
+      expect(find.byType(SnackBar), findsOneWidget, reason: 'a falha aparece');
+      await tester.pump(const Duration(seconds: 6));
+      await tester.pumpAndSettle();
+      await tocar(tester, find.text('Ver a frase de novo'));
+      expect(
+        tester.widget<Text>(find.byKey(const Key('palavra_1'))).data,
+        fraseDeMentira.split(' ').first,
+      );
+    });
+
     testWidgets('Voltar com a frase na tela pergunta antes de fechar', (
       tester,
     ) async {
@@ -426,6 +553,25 @@ void main() {
   });
 
   group('a frase nova', () {
+    testWidgets('Voltar durante o sorteio espera, sem perguntar nada', (
+      tester,
+    ) async {
+      final banca = await _naTela(tester);
+      await tocar(tester, find.text('Ajustes'));
+      await tocar(tester, find.byKey(const Key('nova_frase')));
+      final segura = banca.nucleo.seguraSorteio = Completer<void>();
+      await tester.enterText(find.byKey(const Key('segredo_atual')), pin);
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('confirmar_segredo')));
+      await tester.pump();
+      await tester.binding.handlePopRoute();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('Sair sem anotar?'), findsNothing);
+      segura.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Anote a frase de recuperação'), findsOneWidget);
+    });
+
     testWidgets('bloqueou antes de conferir: a antiga continua abrindo', (
       tester,
     ) async {
@@ -562,6 +708,17 @@ void main() {
         expect(fases.toSet(), {(Fase.carregando, false), (Fase.aberta, true)});
       },
     );
+
+    test('pedidos duas vezes ao mesmo tempo, so um entra', () async {
+      final banca = Banca();
+      await banca.sessao.iniciar();
+      final primeira = banca.sessao.entrarNaDemonstracao();
+      await expectLater(banca.sessao.entrarNaDemonstracao(), throwsStateError);
+      await primeira;
+      expect(banca.sessao.fase, Fase.aberta);
+      expect(banca.sessao.demonstracao, isTrue);
+      expect(banca.sessao.contas, isNotEmpty);
+    });
 
     test('da primeira abertura: fecha e continua nela', () async {
       final banca = Banca();

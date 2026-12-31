@@ -328,8 +328,8 @@ class _EstadoDeNovaFrase extends State<TelaNovaFrase> {
     return PopScope(
       canPop: frase == null,
       onPopInvokedWithResult: (saiu, _) async {
-        // com a troca em curso quem segura o Voltar e' a `ConferirFrase`
-        if (saiu || _trocando) return;
+        // com o sorteio ou a troca em curso quem segura o Voltar e' o `PedirSegredo` ou a `ConferirFrase`
+        if (saiu || _trocando || _frase == null) return;
         final sair = await querSairSemAnotar(
           context,
           'A frase antiga continua valendo. Esta, que ainda não foi conferida, se perde.',

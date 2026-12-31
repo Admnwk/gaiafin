@@ -320,12 +320,16 @@ class NucleoDeMentira with _Importacao, _Captura implements Nucleo {
   @override
   Future<String> sortearFrase(String segredo) async {
     _conferir(segredo);
+    await seguraSorteio?.future;
     final palavras = frase.split(' ');
     return [...palavras.skip(1), palavras.first].join(' ');
   }
 
   /// A troca do segredo so' responde quando completar.
   Completer<void>? seguraTrocaDoSegredo;
+
+  /// O sorteio da frase so' responde quando completar.
+  Completer<void>? seguraSorteio;
 
   /// Lancado (uma vez) pela proxima troca de frase, com a de antes ainda valendo.
   Object? excecaoAoTrocarFrase;

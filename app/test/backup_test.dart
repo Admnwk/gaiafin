@@ -72,8 +72,8 @@ void main() {
       'gaiafin_0a1b2c3d_2026-03-04-0506.gfbak',
     );
     expect(
-      nomeDoBackupDeAntes(DateTime(2026, 3, 4, 5, 6)),
-      'gaiafin_antes-de-restaurar_2026-03-04-0506.gfbak',
+      nomeDoBackupDeAntes('0a1b2c3d', DateTime(2026, 3, 4, 5, 6)),
+      'gaiafin_0a1b2c3d-antes-de-restaurar_2026-03-04-0506.gfbak',
     );
     expect(nomeDeBackup('gaiafin_0a1b2c3d_2026-03-04-0506 (1).gfbak'), isTrue);
     expect(nomeDeBackup('gaiafin-2026-03-04-0506.gfbak'), isTrue);
@@ -1375,30 +1375,33 @@ void main() {
       expect(banca.sessao.falhaQueFechou, isNotNull);
     });
 
-    test('bloqueou com o seletor aberto e a preferencia nao gravou: o bloqueio diz', () async {
-      final banca = await _aberta();
-      final seletor = banca.destino.seguraExportar = Completer<void>();
-      final restaurando = expectLater(
-        banca.sessao.restaurarPorCima(
-          banca.nucleo.backupDeOutroAparelho(
-            senha: 'uma senha longa do backup',
+    test(
+      'bloqueou com o seletor aberto: nada muda, e o bloqueio diz',
+      () async {
+        final banca = await _aberta();
+        await banca.preferencias.marcarFrase(conferida: true);
+        final seletor = banca.destino.seguraExportar = Completer<void>();
+        final restaurando = expectLater(
+          banca.sessao.restaurarPorCima(
+            banca.nucleo.backupDeOutroAparelho(
+              senha: 'uma senha longa do backup',
+            ),
+            AberturaDoBackup.senha,
+            'uma senha longa do backup',
+            pin,
           ),
-          AberturaDoBackup.senha,
-          'uma senha longa do backup',
-          pin,
-        ),
-        throwsA(isA<FileSystemException>()),
-      );
-      await pumpEventQueue();
-      await banca.sessao.bloquear();
-      banca.armazem
-        ..aceitasAntesDeRecusar = 1
-        ..excecaoAoGravar = const FileSystemException('disco');
-      seletor.complete();
-      await restaurando;
-      expect(banca.sessao.fase, Fase.bloqueada);
-      expect(banca.sessao.falhaQueFechou, isA<FileSystemException>());
-    });
+          throwsA(isA<Falha>()),
+        );
+        await pumpEventQueue();
+        await banca.sessao.bloquear();
+        seletor.complete();
+        await restaurando;
+        expect(banca.sessao.fase, Fase.bloqueada);
+        expect(banca.sessao.falhaQueFechou, isA<Falha>());
+        expect(banca.preferencias.fraseConferida, isTrue);
+        expect(banca.nucleo.chaveDoBanco, 7);
+      },
+    );
 
     test('bloqueou enquanto o banco respondia: o bloqueio diz', () async {
       final banca = await _aberta();

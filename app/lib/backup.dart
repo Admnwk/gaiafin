@@ -47,12 +47,12 @@ String nomeDoBackup(String aparelho, DateTime instante) =>
 /// O nome do backup que quem usa salva em outro lugar.
 String nomeDoBackupAvulso(DateTime instante) => _nome('avulso', instante);
 
-const String _antesDeRestaurar = 'antes-de-restaurar';
+const String _antesDeRestaurar = '-antes-de-restaurar_';
 
 /// O nome do backup dos dados que uma restauracao vai trocar. Nao entra na conta dos [backupsGuardados]: o aplicativo
-/// nunca apaga este.
-String nomeDoBackupDeAntes(DateTime instante) =>
-    _nome(_antesDeRestaurar, instante);
+/// nunca apaga um destes que esteja inteiro.
+String nomeDoBackupDeAntes(String aparelho, DateTime instante) =>
+    _nome('$aparelho-antes-de-restaurar', instante);
 
 /// O nome e' de um backup gravado pelo aplicativo (o seletor pode ter acrescentado " (1)" antes da extensao).
 bool nomeDeBackup(String nome) =>
@@ -67,7 +67,8 @@ bool nomeDoAparelho(String nome, String aparelho) =>
 
 /// O nome e' de um backup feito antes de uma restauracao.
 bool nomeDeAntesDeRestaurar(String nome) =>
-    nome.startsWith('$prefixoDoBackup${_antesDeRestaurar}_') &&
+    nome.startsWith(prefixoDoBackup) &&
+    nome.contains(_antesDeRestaurar) &&
     nome.endsWith(extensaoDoBackup);
 
 /// O [nome] achado na pasta e' o [pedido] ao destino, com ou sem o " (1)" que o sistema acrescenta.

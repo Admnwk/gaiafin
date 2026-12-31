@@ -320,7 +320,6 @@ class Preferencias extends ChangeNotifier {
       _marcaDoUltimoBackup,
       _falhaDoBackup,
       _falhaDoBackupMs,
-      _inacabados,
     );
     var esqueceuOUltimo = false;
     return _mudarOuVoltar(
@@ -329,7 +328,6 @@ class Preferencias extends ChangeNotifier {
           esqueceuOUltimo = true;
           _ultimoBackupMs = null;
           _marcaDoUltimoBackup = null;
-          _inacabados = {};
         }
         _pastaDoBackup = pasta;
         _falhaDoBackup = null;
@@ -343,7 +341,6 @@ class Preferencias extends ChangeNotifier {
         if (esqueceuOUltimo) {
           _ultimoBackupMs = antes.$2;
           _marcaDoUltimoBackup = antes.$3;
-          _inacabados = antes.$6;
         }
         _falhaDoBackup = antes.$4;
         _falhaDoBackupMs = antes.$5;
@@ -429,6 +426,13 @@ class Preferencias extends ChangeNotifier {
     _falhaDoBackup = null;
     _falhaDoBackupMs = null;
   });
+
+  /// O que abre um backup (a frase ou a senha dele) mudou: o ultimo da pasta abre com o de antes. Sem a marca dele, o
+  /// proximo automatico grava outro sem esperar as 20 h nem o banco mudar. Nao lanca.
+  Future<void> aberturaDoBackupMudou() => _mudarGosto(
+    () => _marcaDoUltimoBackup = null,
+    'do backup que abre com a frase ou a senha de antes',
+  );
 
   /// O backup tentado falhou: o Inicio e os Ajustes mostram o motivo ate' o proximo dar certo.
   Future<void> backupFalhou({required String codigo, required int ms}) =>

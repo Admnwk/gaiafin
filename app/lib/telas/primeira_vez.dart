@@ -49,7 +49,7 @@ class _EstadoDaPrimeiraVez extends State<PrimeiraVez>
   }
 
   Future<void> _conferida() async {
-    await _sessao.preferencias.marcarFrase(conferida: true);
+    await semVoltar(() => _sessao.preferencias.marcarFrase(conferida: true));
     if (!mounted) return;
     if (_sessao.biometriaDisponivel) {
       setState(() => _passo = .biometria);
@@ -65,8 +65,9 @@ class _EstadoDaPrimeiraVez extends State<PrimeiraVez>
       // a biometria que nao ligou nao impede de entrar: da' para ligar depois, nos ajustes
       if (mounted) mostrarFalha(context, erro);
     }
-    _frase = '';
+    // a frase so' sai da memoria com o aplicativo aberto: se o comeco do banco falhar, da' para ver de novo
     await _sessao.concluirPrimeiraVez();
+    _frase = '';
   });
 
   /// Na tela da frase o Voltar fecharia o aplicativo, e a frase, que so' aparece aqui, se perderia sem aviso.
