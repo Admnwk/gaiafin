@@ -1290,3 +1290,56 @@ fn so_a_linha_que_chegou_depois_pergunta_se_e_a_mesma() {
     b.banco.descartar_item(todas[1].0).expect("segunda");
     assert_eq!(de(&perguntas(&b)), [None]);
 }
+
+#[test]
+fn a_linha_repetida_pergunta_pela_ja_lancada_qualquer_que_seja_a_ordem_dos_numeros() {
+    let mut b = bancada();
+    let casa = espaco(&mut b.banco, "Casa").id;
+    let corrente = conta(&mut b.banco, casa, "Corrente").id;
+    let a = linha("2026-12-01", -500, "CAFE", Some("X"));
+    let livro = |dia: &str| linha(dia, -9000, "LIVRO", Some("X"));
+    let entradas = [vec![a.clone()], vec![livro("2026-12-01"), a]];
+    for (linhas, repetidas) in entradas.iter().zip([0, 1]) {
+        let feita = importar_ofx(&mut b, casa, corrente, linhas);
+        assert_eq!(feita, (1, repetidas, 0));
+    }
+    let do_livro = |b: &comum::Bancada| {
+        let caixa = b.banco.caixa(casa).expect("caixa");
+        caixa
+            .into_iter()
+            .find(|i| i.valor == c(-9000))
+            .expect("livro")
+    };
+    let primeiro = do_livro(&b).id;
+    b.banco
+        .confirmar_item(primeiro, Default::default())
+        .expect("confirmar");
+    assert_eq!(
+        importar_ofx(&mut b, casa, corrente, &[livro("2026-12-02")]),
+        (1, 0, 0)
+    );
+    assert_eq!(
+        do_livro(&b).outro_valor,
+        Some((comum::dia("2026-12-01"), c(-9000)))
+    );
+}
+
+#[test]
+fn a_linha_de_um_lancamento_que_veio_pronto_de_outro_aparelho_pergunta() {
+    let mut origem = bancada();
+    let casa = espaco(&mut origem.banco, "Casa").id;
+    let corrente = conta(&mut origem.banco, casa, "Corrente").id;
+    let cafe = |dia: &str| [linha(dia, -500, "CAFE", Some("F1"))];
+    importar_ofx(&mut origem, casa, corrente, &cafe("2026-12-01"));
+    let item = origem.banco.caixa(casa).expect("caixa")[0].id;
+    origem.banco.confirmar_itens(&[item]).expect("confirmar");
+    let mut destino = bancada();
+    let operacoes = origem.banco.operacoes().expect("operacoes");
+    destino.banco.receber(&operacoes).expect("receber");
+    let chegou = importar_ofx(&mut destino, casa, corrente, &cafe("2026-12-02"));
+    assert_eq!(chegou, (1, 0, 0));
+    assert_eq!(
+        destino.banco.caixa(casa).expect("caixa")[0].outro_valor,
+        Some((comum::dia("2026-12-01"), c(-500)))
+    );
+}

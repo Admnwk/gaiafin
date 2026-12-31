@@ -656,3 +656,34 @@ fn a_linha_mandada_de_novo_em_outro_dia_nao_toma_o_lugar_do_aviso_de_outra_compr
     // a linha pergunta, e a segunda compra continua esperando a decisao
     assert_eq!(itens_do_aviso(&b, casa).len(), 1);
 }
+
+#[test]
+fn os_avisos_saem_na_ordem_do_arquivo_sempre_os_mesmos() {
+    let compra = "Compra de R$ 10,00 em BANCA";
+    // a linha do dia 7 vem primeiro e fica com o aviso do dia 4; a do dia 4 fica com o do dia 1
+    for _ in 0..8 {
+        let mut b = bancada();
+        let casa = espaco(&mut b.banco, "Casa").id;
+        let corrente = conta(&mut b.banco, casa, "Corrente").id;
+        b.banco
+            .guardar_fonte(PACOTE, corrente, "Banco Exemplo", true)
+            .expect("ligar");
+        b.banco
+            .receber_avisos(&[
+                aviso("k1", "2026-12-01", compra),
+                aviso("k4", "2026-12-04", compra),
+            ])
+            .expect("avisos");
+        let feita = importar(
+            &mut b.banco,
+            casa,
+            corrente,
+            b"a",
+            &[
+                linha("2026-12-07", -1000, "BANCA", "1"),
+                linha("2026-12-04", -1000, "BANCA", "2"),
+            ],
+        );
+        assert_eq!(feita.substituidas, 2);
+    }
+}

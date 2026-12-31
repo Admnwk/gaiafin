@@ -223,7 +223,7 @@ impl Banco {
         let mut com_mais = false;
         // a partir de onde as palavras vem depois do valor; sem valor, nenhuma vem
         let mut depois_do_valor = palavras.len();
-        let achado = posicao_do_valor(&palavras).filter(|_| !escolhido.valor);
+        let achado = posicao_do_valor(&palavras);
         if let Some((i, (lido, mais))) =
             achado.and_then(|i| valor_da(palavras[i]).map(|lido| (i, lido)))
         {
@@ -231,7 +231,13 @@ impl Banco {
                 contas.iter().any(|c| parecido(p, &c.nome).is_some())
                     || categorias.iter().any(|c| parecido(p, &c.nome).is_some())
             };
-            if e_dinheiro(&palavras, i, e_nome) {
+            let certo = e_dinheiro(&palavras, i, e_nome);
+            if escolhido.valor {
+                // o numero fica na descricao, e a conta escrita depois dele continua valendo
+                if certo {
+                    depois_do_valor = i;
+                }
+            } else if certo {
                 valor = Some(lido);
                 com_mais = mais;
                 palavras.remove(i);

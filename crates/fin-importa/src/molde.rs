@@ -189,17 +189,17 @@ pub fn adivinhar_molde(bytes: &[u8]) -> Option<Sugestao> {
     let em_real: Vec<usize> = livres
         .iter()
         .copied()
-        .filter(|&c| !e_de_cambio(&nomes[c]))
+        .filter(|&c| !e_de_cambio(&nomes[c]) && !e_encargo(&nomes[c]))
         .collect();
-    let sem_taxa: Vec<usize> = livres
+    let compras: Vec<usize> = livres
         .iter()
         .copied()
-        .filter(|&c| !e_taxa(&nomes[c]))
+        .filter(|&c| !e_taxa(&nomes[c]) && !e_encargo(&nomes[c]))
         .collect();
     let valor = valor_pelo_nome(&nomes, &em_real)
         .or_else(|| {
             // o valor so' tem nome em outra moeda: o total em real ao lado ganha dele, e o IOF nao
-            let em_outra = valor_pelo_nome(&nomes, &sem_taxa)?;
+            let em_outra = valor_pelo_nome(&nomes, &compras)?;
             let total: Vec<usize> = em_real
                 .iter()
                 .copied()
@@ -208,6 +208,7 @@ pub fn adivinhar_molde(bytes: &[u8]) -> Option<Sugestao> {
             Some(valor_pelo_conteudo(dados, &total, decimal).unwrap_or(em_outra))
         })
         .or_else(|| valor_pelo_conteudo(dados, &em_real, decimal))
+        .or_else(|| valor_pelo_conteudo(dados, &compras, decimal))
         .or_else(|| valor_pelo_conteudo(dados, &livres, decimal))?;
     let mut usadas: Vec<usize> = match valor {
         ColunaDeValor::Uma(c) => vec![indice(c)],
@@ -406,9 +407,8 @@ fn e_taxa(nome: &str) -> bool {
 /// `total`, `total (r$)`, `reais`: o valor inteiro em real. Outra coluna que so' fala em real pode ser uma parte dele (o
 /// spread, o seguro), e entao fica o valor em outra moeda, que a leitura avisa.
 fn diz_o_total_em_real(nome: &str) -> bool {
-    !e_encargo(nome)
-        && (tem_a_palavra(nome, &["total", "convertido", "convertida"])
-            || ["real", "reais", "em real", "em reais"].contains(&nome))
+    tem_a_palavra(nome, &["total", "convertido", "convertida"])
+        || ["real", "reais", "em real", "em reais"].contains(&nome)
 }
 
 /// Uma parte cobrada junto da compra: nunca e' o valor dela.
@@ -447,13 +447,7 @@ fn valor_pelo_nome(nomes: &[String], livres: &[usize]) -> Option<ColunaDeValor> 
             credito: numero(credito)?,
         });
     }
-    livres
-        .iter()
-        .copied()
-        .find(|&c| {
-            contem(&nomes[c], &["valor", "quantia", "montante", "importancia"])
-                && !e_encargo(&nomes[c])
-        })
+    achar(&["valor", "quantia", "montante", "importancia"])
         .or_else(|| {
             livres.iter().copied().find(|&c| {
                 ["r$", "brl"].contains(&nomes[c].trim_matches(|l: char| "() ".contains(l)))
@@ -896,6 +890,11 @@ mod testes {
                 "{parte}"
             );
         }
+        // sem a palavra "valor" em coluna nenhuma, o encargo tambem nao entra pelo conteudo
+        let texto = "Data;Loja;US$;IOF (R$)\n01/12/2026;A;10,00;0,38\n";
+        assert_eq!(valores(texto), (ColunaDeValor::Uma(2), vec![1000]));
+        let texto = "Data;Loja;IOF;Total\n01/12/2026;A;0,38;55,00\n";
+        assert_eq!(valores(texto), (ColunaDeValor::Uma(3), vec![5500]));
         // a cotacao fala em real e nao e' valor nenhum
         let texto = "Data;Loja;US$;Cotação (R$);Total\n01/12/2026;A;10,00;5,50;55,00\n";
         assert_eq!(valores(texto), (ColunaDeValor::Uma(4), vec![5500]));

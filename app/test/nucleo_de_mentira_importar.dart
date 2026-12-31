@@ -349,14 +349,15 @@ mixin _Importacao {
     final fitid = item.planejada.fitid;
     if (fitid == null || semAOrdem(fitid) == fitid) return null;
     final base = semAOrdem(fitid);
-    int ordem(String f) =>
-        f == base ? 1 : int.parse(f.substring(base.length + 1));
+    // a ja' lancada sempre pergunta; de duas pendentes, so' a que chegou depois
+    final desta = _imp.caixa.indexOf(item);
     for (final outra in _imp.caixa.reversed) {
       // o que veio no mesmo arquivo e' outra linha, e nao a mesma mandada de novo; a descartada nao conta
       if (outra.conta != item.conta ||
           outra.importacao == null ||
           outra.importacao == item.importacao ||
-          outra.situacao == 'descartada') {
+          outra.situacao == 'descartada' ||
+          (outra.situacao == 'pendente' && _imp.caixa.indexOf(outra) > desta)) {
         continue;
       }
       final numero = outra.planejada.fitid;
@@ -364,7 +365,6 @@ mixin _Importacao {
       if (numero == null || partes == null) continue;
       final (data, valor, descricao) = partes;
       if (mesmaBase(numero, base) &&
-          ordem(numero) < ordem(fitid) &&
           (valor == item.linha.valor ||
               mesmaBase(descricao, dobrar(item.linha.descricao))) &&
           diasEntre(data, item.linha.data) <= janelaDoJaLancado) {

@@ -19,8 +19,8 @@ use crate::Erro;
 use blake2::{Blake2b256, Digest};
 use fin_importa::{Linha, Molde, NaoLida};
 use fin_tipos::importar::{
-    categoria_sugerida, ja_lancados, mais_perto, planejar, Destino, JaVista, LinhaDoExtrato, Opcao,
-    JANELA_DO_JA_LANCADO,
+    categoria_sugerida, ja_lancados, mais_perto, mesma_base, planejar, Destino, JaVista,
+    LinhaDoExtrato, Opcao, JANELA_DO_JA_LANCADO,
 };
 use fin_tipos::texto::dobrar;
 use fin_tipos::{
@@ -592,17 +592,13 @@ fn ofertas(
     Ok(por_item)
 }
 
-/// O dia e o valor das linhas que a importacao pos na caixa, menos as que podem ser a que o banco ja' tinha mandado: essas
-/// perguntam, e o aviso pendente do mesmo valor pode ser de outra compra.
-fn novas_de_verdade(con: &Connection, importacao: Id) -> Result<Vec<(Data, Dinheiro)>, Erro> {
-    let mut consulta = con.prepare(&format!(
-        "{SELECAO_DA_CAIXA} WHERE importacao_id = ?1 AND situacao = 'pendente' ORDER BY id"
-    ))?;
-    let chegaram = consulta
-        .query_map([importacao.to_string()], pendente_da_linha)?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    let mut novas = Vec::with_capacity(chegaram.len());
-    for item in chegaram {
+/// O dia e o valor das linhas que acabaram de entrar na caixa, na ordem do arquivo, menos as que podem ser a que o banco ja'
+/// tinha mandado: essas perguntam, e o aviso pendente do mesmo valor pode ser de outra compra.
+fn novas_de_verdade(con: &Connection, itens: &[Id]) -> Result<Vec<(Data, Dinheiro)>, Erro> {
+    let mut consulta = con.prepare(&format!("{SELECAO_DA_CAIXA} WHERE id = ?1"))?;
+    let mut novas = Vec::with_capacity(itens.len());
+    for id in itens {
+        let item = consulta.query_row([id.to_string()], pendente_da_linha)?;
         if outro_valor(con, &item)?.is_none() {
             novas.push((item.data, item.valor));
         }
@@ -637,45 +633,56 @@ fn substituidos(
 
 /// O dia e o valor com que o banco ja' tinha mandado, em outro arquivo, o que pode ser a linha do item: o mesmo numero a
 /// ate' [`JANELA_DO_JA_LANCADO`] dias, com o mesmo texto ou com o mesmo valor. O numero que o banco ja'
-/// tinha usado ganha `#N` na chegada (ver [`planejar`]): sem ele nao ha' o que procurar. So' conta a que chegou antes e
-/// nao foi descartada: a pergunta manda descartar esta, e nas duas ao mesmo tempo a compra sumiria.
+/// tinha usado ganha `#N` na chegada (ver [`planejar`]): sem ele nao ha' o que procurar.
+///
+/// A pergunta manda descartar esta: a descartada nao conta, e de duas pendentes so' uma pergunta. Nas duas ao mesmo tempo,
+/// a compra sumiria.
 fn outro_valor(con: &Connection, item: &Pendente) -> Result<Option<(Data, Dinheiro)>, Erro> {
     let Some((numero, _)) = item.fitid.as_deref().and_then(|f| f.rsplit_once('#')) else {
         return Ok(None);
     };
-    // o `N` e' a ordem de chegada, e nao depende do relogio do aparelho; o numero sem ele chegou primeiro
-    let ordem = |fitid: &str| match fitid.strip_prefix(numero)?.strip_prefix('#') {
-        Some(n) => n.parse::<u32>().ok(),
-        None => (fitid == numero).then_some(1),
-    };
-    let desta = item.fitid.as_deref().and_then(ordem);
-    // `$` e' o caractere seguinte ao `#`: a faixa do indice pega o numero e os `#N` dele
-    let mut consulta = con.prepare(&format!(
-        "{SELECAO_DA_CAIXA} WHERE conta_id = ?1 AND fitid >= ?2 AND fitid < ?2 || '$'
-         AND importacao_id <> ?3 AND situacao <> 'descartada' ORDER BY criado_em DESC, id DESC"
-    ))?;
+    // `$` e' o caractere seguinte ao `#`: a faixa do indice pega o numero e os `#N` dele. O lancamento sem item na caixa e'
+    // o que veio pronto, com o numero do banco
+    let mut consulta = con.prepare(
+        "SELECT fitid, data, valor, descricao, criado_em AS quando, id FROM caixa
+         WHERE conta_id = ?1 AND fitid >= ?2 AND fitid < ?2 || '$' AND importacao_id <> ?3
+           AND (situacao IN ('confirmada', 'casada')
+                OR (situacao = 'pendente'
+                    AND (criado_em, id) < (SELECT criado_em, id FROM caixa WHERE id = ?4)))
+         UNION ALL
+         SELECT fitid, data, valor, descricao, 0, id FROM lancamento
+         WHERE conta_id = ?1 AND fitid >= ?2 AND fitid < ?2 || '$' AND excluido = 0
+           AND id NOT IN (SELECT lancamento_id FROM caixa WHERE lancamento_id IS NOT NULL)
+         ORDER BY quando DESC, id DESC",
+    )?;
     let outras = consulta
         .query_map(
             (
                 item.conta.to_string(),
                 numero,
                 item.importacao.map(|i| i.to_string()),
+                item.id.to_string(),
             ),
-            pendente_da_linha,
+            |l| {
+                let data: String = l.get(1)?;
+                Ok((
+                    l.get::<_, String>(0)?,
+                    Data::de_iso(&data).map_err(|_| ilegivel(1))?,
+                    Dinheiro::de_centavos(l.get(2)?),
+                    l.get::<_, String>(3)?,
+                ))
+            },
         )?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let texto = dobrar(&item.descricao);
     Ok(outras
         .into_iter()
-        .find(|o| {
-            o.fitid
-                .as_deref()
-                .and_then(ordem)
-                .is_some_and(|n| Some(n) < desta)
-                && o.data.dias_ate(item.data).abs() <= JANELA_DO_JA_LANCADO
-                && (o.valor == item.valor || dobrar(&o.descricao) == texto)
+        .find(|(fitid, data, valor, descricao)| {
+            mesma_base(fitid, numero)
+                && data.dias_ate(item.data).abs() <= JANELA_DO_JA_LANCADO
+                && (*valor == item.valor || dobrar(descricao) == texto)
         })
-        .map(|o| (o.data, o.valor)))
+        .map(|(_, data, valor, _)| (data, valor)))
 }
 
 /// Os itens pendentes da caixa do espaco com as sugestoes de agora, do dia mais novo para o mais antigo.
@@ -835,6 +842,7 @@ impl Banco {
                 serde_json::to_string(&importacao.nao_lidas).map_err(|_| Erro::OperacaoIlegivel)?,
             ),
         )?;
+        let mut na_caixa: Vec<Id> = Vec::new();
         for (linha, planejada) in do_extrato.iter().zip(&plano) {
             if planejada.destino != Destino::Nova {
                 continue;
@@ -843,12 +851,13 @@ impl Banco {
             if linha.valor == Dinheiro::ZERO {
                 return Err(fin_tipos::Invalido::ValorZero.into());
             }
+            let id = novo_id(Relogio::novo(agora, 0))?;
             tx.execute(
                 "INSERT INTO caixa (id, espaco_id, conta_id, importacao_id, valor, data, descricao, fitid,
                                     chave, candidatos, situacao, criado_em)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, '[]', 'pendente', ?10)",
                 (
-                    novo_id(Relogio::novo(agora, 0))?.to_string(),
+                    id.to_string(),
                     espaco.to_string(),
                     conta.id.to_string(),
                     importacao.id.to_string(),
@@ -860,8 +869,9 @@ impl Banco {
                     agora,
                 ),
             )?;
+            na_caixa.push(id);
         }
-        let novas = novas_de_verdade(&tx, importacao.id)?;
+        let novas = novas_de_verdade(&tx, &na_caixa)?;
         let substituidas = substituir_avisos(&tx, conta.id, &novas, agora)?;
         tx.execute(
             "UPDATE importacao SET substituidas = ?2 WHERE id = ?1",

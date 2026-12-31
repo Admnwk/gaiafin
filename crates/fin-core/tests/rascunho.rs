@@ -700,6 +700,27 @@ fn o_que_ja_foi_escolhido_fora_da_linha_nao_e_procurado_nela() {
         ),
         Ok(r(0, None, None, "99 taxi"))
     );
+    // com o valor trocado na tela, o numero volta para a descricao, e a conta escrita pela metade depois dele nao
+    let nubank = conta(&mut b.banco, k.id, "Nubank").id;
+    let com_valor = Escolhido {
+        valor: true,
+        conta: false,
+    };
+    for (linha, descricao) in [
+        ("50 mercado nuba", "50 mercado"),
+        ("nuba 24 horas", "nuba 24 horas"),
+    ] {
+        let lido = b
+            .banco
+            .interpretar_com(k.id, linha, com_valor)
+            .expect("ler");
+        assert_eq!((lido.valor, lido.descricao.as_str()), (None, descricao));
+        assert_eq!(
+            lido.conta == Some(nubank),
+            descricao == "50 mercado",
+            "{linha}"
+        );
+    }
 }
 
 #[test]
