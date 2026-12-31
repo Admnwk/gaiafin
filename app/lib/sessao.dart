@@ -1177,11 +1177,14 @@ class Sessao extends ChangeNotifier {
       }
     } on Object catch (erro) {
       // a tela que pediu ja' saiu (bloqueou no meio, mesmo que ja' tenha aberto de novo): quem conta e' o aviso do Inicio
-      if (saidas != _saidas && identical(banco, _bancoDeAgora)) {
-        await preferencias.backupAvulsoFalhou(
-          codigo: erro is Falha ? erro.codigo : 'arquivo.falha',
-          ms: quando,
-        );
+      if (saidas != _saidas) {
+        await _naFilaDoBackup(() async {
+          if (!identical(banco, _bancoDeAgora)) return;
+          await preferencias.backupAvulsoFalhou(
+            codigo: erro is Falha ? erro.codigo : 'arquivo.falha',
+            ms: quando,
+          );
+        });
       }
       rethrow;
     }
