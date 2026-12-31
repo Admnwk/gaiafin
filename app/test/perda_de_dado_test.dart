@@ -630,6 +630,9 @@ void main() {
     await preferencias.backupAvulsoFalhou(codigo: 'arquivo.falha', ms: 5);
     await preferencias.backupAvulso(6);
     expect(preferencias.falhaDoBackup, isNull);
+    // a falha que demorou a chegar, de um pedido antes do que deu certo
+    await preferencias.backupAvulsoFalhou(codigo: 'arquivo.falha', ms: 5);
+    expect(preferencias.falhaDoBackup, isNull);
   });
 
   testWidgets('Voltar durante a troca da senha do backup espera', (
@@ -732,11 +735,13 @@ void main() {
       await pumpEventQueue();
       final trocando = sessao.definirSenhaDoBackup(pin, 'uma senha bem longa');
       await pumpEventQueue();
+      // pedido com os dois na fila: decide depois deles
+      final automatico = sessao.backupAutomatico();
+      await pumpEventQueue();
       segura.complete();
       await fazendo;
       await trocando;
-      expect(destino.pastas[_pasta], hasLength(2));
-      await sessao.backupAutomatico();
+      await automatico;
       expect(destino.pastas[_pasta], hasLength(3));
       // com o PIN errado nada mudou: o ultimo continua valendo
       expect(

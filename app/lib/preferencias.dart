@@ -501,6 +501,9 @@ class Preferencias extends ChangeNotifier {
   Future<void> backupAvulsoFalhou({required String codigo, required int ms}) =>
       _mudarGosto(() {
         if (_falhaDoBackup != null && !_falhaDoAvulso) return;
+        // outro, pedido depois deste, ja' deu certo
+        final certo = _backupAvulsoMs;
+        if (certo != null && certo > ms) return;
         _falhaDoBackup = codigo;
         _falhaDoBackupMs = ms;
         _falhaDoAvulso = true;

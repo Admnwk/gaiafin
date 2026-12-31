@@ -1116,17 +1116,19 @@ class Sessao extends ChangeNotifier {
 
   Future<void> _backupAutomatico() async {
     if (preferencias.pastaDoBackup == null) return;
-    final ultimo = preferencias.ultimoBackupMs;
-    if (ultimo != null &&
-        // sem a marca, o ultimo abre com a frase ou a senha de antes ([Preferencias.aberturaDoBackupMudou])
-        preferencias.marcaDoUltimoBackup != null &&
-        agora().millisecondsSinceEpoch - ultimo < intervaloDoAutomaticoMs &&
-        // relogio do aparelho recuado: grava (melhor um a mais que nenhum)
-        agora().millisecondsSinceEpoch >= ultimo) {
-      return;
-    }
     try {
       await _naFilaDoBackup(() async {
+        // na fila: o backup ou a troca da frase que esta' no meio termina antes de se olhar o ultimo
+        final ultimoMs = preferencias.ultimoBackupMs;
+        if (ultimoMs != null &&
+            // sem a marca, o ultimo abre com a frase ou a senha de antes ([Preferencias.aberturaDoBackupMudou])
+            preferencias.marcaDoUltimoBackup != null &&
+            agora().millisecondsSinceEpoch - ultimoMs <
+                intervaloDoAutomaticoMs &&
+            // relogio do aparelho recuado: grava (melhor um a mais que nenhum)
+            agora().millisecondsSinceEpoch >= ultimoMs) {
+          return;
+        }
         if (await nucleo.marca() == preferencias.marcaDoUltimoBackup) {
           final agoraMs = agora().millisecondsSinceEpoch;
           final ultimo = preferencias.ultimoBackupMs;
