@@ -687,3 +687,41 @@ fn os_avisos_saem_na_ordem_do_arquivo_sempre_os_mesmos() {
         assert_eq!(feita.substituidas, 2);
     }
 }
+
+#[test]
+fn a_linha_que_o_outro_aparelho_casou_com_o_lancamento_do_aviso_pergunta_ao_voltar() {
+    let mut b = bancada();
+    let casa = espaco(&mut b.banco, "Casa").id;
+    let corrente = conta(&mut b.banco, casa, "Corrente").id;
+    b.banco
+        .guardar_fonte(PACOTE, corrente, "Banco Exemplo", true)
+        .expect("ligar");
+    b.banco
+        .receber_avisos(&[aviso("k1", "2026-12-01", "Compra de R$ 10,00 em BANCA")])
+        .expect("aviso");
+    let do_aviso = b.banco.caixa(casa).expect("caixa")[0].id;
+    let lancado = b
+        .banco
+        .confirmar_itens(&[do_aviso])
+        .expect("confirmar")
+        .remove(0);
+    let banca = |dia: &str| [linha(dia, -1000, "BANCA", "1")];
+
+    let mut outro = bancada();
+    let daqui = b.banco.operacoes().expect("operacoes");
+    outro.banco.receber(&daqui).expect("receber");
+    importar(&mut outro.banco, casa, corrente, b"a", &banca("2026-12-01"));
+    let do_extrato = outro.banco.caixa(casa).expect("caixa")[0].id;
+    outro
+        .banco
+        .casar_item(do_extrato, lancado.id)
+        .expect("casar");
+    let de_la = outro.banco.operacoes().expect("operacoes");
+    b.banco.receber(&de_la).expect("receber");
+
+    importar(&mut b.banco, casa, corrente, b"b", &banca("2026-12-02"));
+    assert_eq!(
+        b.banco.caixa(casa).expect("caixa")[0].outro_valor,
+        Some((dia("2026-12-01"), c(-1000)))
+    );
+}

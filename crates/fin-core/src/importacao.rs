@@ -642,7 +642,7 @@ fn outro_valor(con: &Connection, item: &Pendente) -> Result<Option<(Data, Dinhei
         return Ok(None);
     };
     // `$` e' o caractere seguinte ao `#`: a faixa do indice pega o numero e os `#N` dele. O lancamento e a
-    // transferencia sem item na caixa sao os que vieram prontos, com o numero do banco
+    // transferencia sem item do extrato na caixa sao os que vieram prontos, com o numero do banco
     let mut consulta = con.prepare(
         "SELECT fitid, data, valor, descricao, criado_em AS quando, id FROM caixa
          WHERE conta_id = ?1 AND fitid >= ?2 AND fitid < ?2 || '$' AND importacao_id <> ?3
@@ -652,17 +652,20 @@ fn outro_valor(con: &Connection, item: &Pendente) -> Result<Option<(Data, Dinhei
          UNION ALL
          SELECT fitid, data, valor, descricao, 0, id FROM lancamento
          WHERE conta_id = ?1 AND fitid >= ?2 AND fitid < ?2 || '$' AND excluido = 0
-           AND id NOT IN (SELECT lancamento_id FROM caixa WHERE lancamento_id IS NOT NULL)
+           AND id NOT IN (SELECT lancamento_id FROM caixa
+                          WHERE lancamento_id IS NOT NULL AND importacao_id IS NOT NULL)
          UNION ALL
          SELECT fitid_origem, data, -valor, descricao, 0, id FROM transferencia
          WHERE origem_id = ?1 AND fitid_origem >= ?2 AND fitid_origem < ?2 || '$' AND excluido = 0
            AND id NOT IN (SELECT transferencia_id FROM caixa
-                          WHERE transferencia_id IS NOT NULL AND conta_id = ?1)
+                          WHERE transferencia_id IS NOT NULL AND importacao_id IS NOT NULL
+                            AND conta_id = ?1)
          UNION ALL
          SELECT fitid_destino, data, valor, descricao, 0, id FROM transferencia
          WHERE destino_id = ?1 AND fitid_destino >= ?2 AND fitid_destino < ?2 || '$' AND excluido = 0
            AND id NOT IN (SELECT transferencia_id FROM caixa
-                          WHERE transferencia_id IS NOT NULL AND conta_id = ?1)
+                          WHERE transferencia_id IS NOT NULL AND importacao_id IS NOT NULL
+                            AND conta_id = ?1)
          ORDER BY quando DESC, id DESC",
     )?;
     let outras = consulta
