@@ -101,6 +101,12 @@ pub enum Erro {
     /// O lancamento escolhido nao pode ser a linha do extrato: outra conta, outro valor ou ja' veio de extrato.
     #[error("o lancamento nao pode ser esta linha do extrato")]
     NaoCasa,
+    /// Um item do lote parece ja' lancado, parece transferencia ou teve o valor mudado pelo banco: pede decisao.
+    #[error("um item da caixa pede decisao")]
+    TemDuvida,
+    /// O registro foi alterado em outro lugar depois de lido: gravar por cima desfaria a outra mudanca.
+    #[error("o registro mudou depois de lido")]
+    MudouDepoisDeLido,
     /// O molde da planilha nao e' um molde que o leitor aceita, ou ja' ha' outro para o mesmo cabecalho.
     #[error("molde de planilha recusado")]
     MoldeInvalido,
@@ -157,6 +163,8 @@ impl Erro {
             Self::JaResolvida => "recorrencia.ja_resolvida",
             Self::JaImportada => "importar.ja_importada",
             Self::NaoCasa => "importar.nao_casa",
+            Self::TemDuvida => "importar.tem_duvida",
+            Self::MudouDepoisDeLido => "registro.mudou",
             Self::MoldeInvalido => "importar.molde",
             Self::NaoECopia => "backup.nao_e_backup",
             Self::CopiaIlegivel => "backup.ilegivel",

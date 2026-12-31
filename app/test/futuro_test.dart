@@ -412,6 +412,7 @@ void main() {
         descricao: 'Internet',
         valor: -9990,
         dia: 10,
+        ultima: '2026-12-10',
         meses: 3,
       ),
       SugestaoDeFixa(
@@ -419,6 +420,7 @@ void main() {
         descricao: 'Academia',
         valor: -12000,
         dia: 5,
+        ultima: '2026-12-05',
         meses: 4,
       ),
     ];
@@ -441,6 +443,8 @@ void main() {
         .single;
     expect(internet.dados.dia, 10);
     expect(internet.dados.valor, -9990);
+    // o mes do ultimo pagamento ja' foi: comeca no seguinte
+    expect(internet.dados.inicio, '2027-01-10');
 
     await tocar(tester, find.byKey(const Key('dispensar_Academia')));
     expect(find.byKey(const Key('sugestao_Academia')), findsNothing);
@@ -518,7 +522,7 @@ void main() {
       );
       await banca.nucleo.salvarConta(
         banca.sessao.espaco,
-        carteira.id,
+        carteira,
         DadosDaConta(
           nome: carteira.dados.nome,
           tipo: carteira.dados.tipo,
@@ -632,15 +636,22 @@ void main() {
         lancados.where((m) => m.recorrencia == aluguel.id).map((m) => m.data),
         containsAll(['2026-09-05', '2026-10-05', '2026-11-05']),
       );
-      // o salario de setembro, desmarcado, ficou antes do de novembro, lancado: saiu junto; o aviso sumiu
-      expect(find.byKey(const Key('aviso_atrasadas')), findsNothing);
+      // o salario de setembro, desmarcado, continua a' espera: lancar o de novembro nao o tira da agenda
       final restam = await banca.nucleo.previstas(
         banca.sessao.espaco,
         '1900-01-01',
         '2026-12-14',
         '2026-12-14',
       );
-      expect(restam.map((p) => p.data), ['2026-12-01', '2026-12-05']);
+      expect(restam.map((p) => p.data), [
+        '2026-09-01',
+        '2026-12-01',
+        '2026-12-05',
+      ]);
+      expect(
+        await ver(tester, find.byKey(const Key('agenda_Salario_2026-09-01'))),
+        findsOneWidget,
+      );
     },
   );
 }

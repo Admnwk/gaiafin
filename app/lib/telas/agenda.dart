@@ -78,7 +78,7 @@ Future<List<ItemDaAgenda>> lerAgenda(
   final espaco = sessao.espaco;
   final mesDeHoje = DateTime(hoje.year, hoje.month);
   // no mes de hoje, todas as atrasadas aparecem, de qualquer mes: ficam ate' serem lancadas ou puladas
-  // (o nucleo ja' nao devolve o que caiu antes do cadastro nem antes da ultima resolvida)
+  // (o nucleo nao devolve o que caiu antes do cadastro; resolver a mais nova nao tira as de antes)
   final de = primeiroDia == mesDeHoje ? desdeSempre : paraIso(primeiroDia);
   final previstas = await sessao.nucleo.previstas(
     espaco,

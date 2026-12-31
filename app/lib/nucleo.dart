@@ -59,7 +59,8 @@ export 'ponte/api.dart'
         TipoDeEspaco,
         TipoDeRegistro,
         TipoDeSegredo,
-        Totais;
+        Totais,
+        ValorEmDuvida;
 export 'ponte/api/captura.dart'
     show AvisoDoAparelho, FonteDeCaptura, ResumoDosAvisos;
 export 'ponte/api/copia.dart' show AberturaDoBackup, ResumoDoBackup;
@@ -84,7 +85,8 @@ export 'ponte/api/importacao.dart'
         Regra,
         ResumoDaImportacao,
         TipoDeAviso,
-        TipoNoArquivo;
+        TipoNoArquivo,
+        ValorDeAntes;
 
 /// O que as telas pedem ao nucleo. As telas so' conhecem esta lista: quem responde e' a ponte ([NucleoDaPonte]) ou,
 /// nos testes de tela, um nucleo de mentira.
@@ -124,21 +126,24 @@ abstract class Nucleo {
     List<CategoriaDeComeco> categorias,
   );
   Future<List<Conta>> contas(String espaco);
-  Future<Conta> salvarConta(String espaco, String? id, DadosDaConta dados);
+
+  /// Os `salvar...`: sem [antes] cria; com [antes] (o registro como a tela o leu) grava so' o que mudou em relacao a
+  /// ele. O mesmo campo mudado em outra janela depois de lido volta `registro.mudou`.
+  Future<Conta> salvarConta(String espaco, Conta? antes, DadosDaConta dados);
   Future<List<Categoria>> categorias(String espaco);
   Future<Categoria> salvarCategoria(
     String espaco,
-    String? id,
+    Categoria? antes,
     DadosDaCategoria dados,
   );
   Future<Movimento> salvarLancamento(
     String espaco,
-    String? id,
+    Movimento? antes,
     DadosDoLancamento dados,
   );
   Future<Movimento> salvarTransferencia(
     String espaco,
-    String? id,
+    Movimento? antes,
     DadosDaTransferencia dados,
   );
   Future<void> excluir(TipoDeRegistro tipo, String id);
@@ -148,7 +153,14 @@ abstract class Nucleo {
   Future<Posicao> posicao(String espaco, {String? ate});
   Future<Totais> totais(String espaco, String de, String ate);
   Future<Habitos> habitos(String espaco);
-  Future<Rascunho> interpretar(String espaco, String linha);
+
+  /// Le a linha digitada. Com [comValor] ou [comConta] (ja' escolhidos fora dela), o valor ou a conta nao se procuram.
+  Future<Rascunho> interpretar(
+    String espaco,
+    String linha, {
+    bool comValor = false,
+    bool comConta = false,
+  });
 
   Future<Cartao> cartao(String conta, String hoje);
   Future<List<Movimento>> lancamentosDaFatura(String conta, String mes);
@@ -165,7 +177,7 @@ abstract class Nucleo {
   Future<List<ContaFixa>> contasFixas(String espaco);
   Future<ContaFixa> salvarContaFixa(
     String espaco,
-    String? id,
+    ContaFixa? antes,
     DadosDaContaFixa dados,
   );
   Future<List<Prevista>> previstas(
@@ -192,7 +204,7 @@ abstract class Nucleo {
     String desde,
   );
   Future<List<Meta>> metas(String espaco);
-  Future<Meta> salvarMeta(String espaco, String? id, DadosDaMeta dados);
+  Future<Meta> salvarMeta(String espaco, Meta? antes, DadosDaMeta dados);
 
   /// Le o arquivo do banco sem gravar: as contas, o que nao leu, o molde da planilha e se ja' entrou.
   Future<ArquivoLido> lerArquivo(
@@ -215,6 +227,9 @@ abstract class Nucleo {
   Future<void> descartarItem(String item);
   Future<Movimento> casarItem(String item, String lancamento);
 
+  /// O [aviso] e a linha [doExtrato], os dois na caixa, sao o mesmo gasto: o aviso sai e a linha fica.
+  Future<void> juntarAoExtrato(String aviso, String doExtrato);
+
   /// A linha vira transferencia com [outra] conta (saida: esta conta e' a origem; entrada: o destino).
   Future<Movimento> transferirItem(
     String item,
@@ -231,7 +246,7 @@ abstract class Nucleo {
   Future<List<Regra>> regras(String espaco);
   Future<Regra> salvarRegra(
     String espaco,
-    String? id,
+    Regra? antes,
     String contem,
     String categoria,
   );
@@ -413,8 +428,8 @@ class NucleoDaPonte implements Nucleo {
   Future<List<Conta>> contas(String espaco) => ponte.contas(espaco: espaco);
 
   @override
-  Future<Conta> salvarConta(String espaco, String? id, DadosDaConta dados) =>
-      ponte.salvarConta(espaco: espaco, id: id, dados: dados);
+  Future<Conta> salvarConta(String espaco, Conta? antes, DadosDaConta dados) =>
+      ponte.salvarConta(espaco: espaco, antes: antes, dados: dados);
 
   @override
   Future<List<Categoria>> categorias(String espaco) =>
@@ -423,23 +438,23 @@ class NucleoDaPonte implements Nucleo {
   @override
   Future<Categoria> salvarCategoria(
     String espaco,
-    String? id,
+    Categoria? antes,
     DadosDaCategoria dados,
-  ) => ponte.salvarCategoria(espaco: espaco, id: id, dados: dados);
+  ) => ponte.salvarCategoria(espaco: espaco, antes: antes, dados: dados);
 
   @override
   Future<Movimento> salvarLancamento(
     String espaco,
-    String? id,
+    Movimento? antes,
     DadosDoLancamento dados,
-  ) => ponte.salvarLancamento(espaco: espaco, id: id, dados: dados);
+  ) => ponte.salvarLancamento(espaco: espaco, antes: antes, dados: dados);
 
   @override
   Future<Movimento> salvarTransferencia(
     String espaco,
-    String? id,
+    Movimento? antes,
     DadosDaTransferencia dados,
-  ) => ponte.salvarTransferencia(espaco: espaco, id: id, dados: dados);
+  ) => ponte.salvarTransferencia(espaco: espaco, antes: antes, dados: dados);
 
   @override
   Future<void> excluir(TipoDeRegistro tipo, String id) =>
@@ -467,8 +482,17 @@ class NucleoDaPonte implements Nucleo {
   Future<Habitos> habitos(String espaco) => ponte.habitos(espaco: espaco);
 
   @override
-  Future<Rascunho> interpretar(String espaco, String linha) =>
-      ponte.interpretar(espaco: espaco, linha: linha);
+  Future<Rascunho> interpretar(
+    String espaco,
+    String linha, {
+    bool comValor = false,
+    bool comConta = false,
+  }) => ponte.interpretar(
+    espaco: espaco,
+    linha: linha,
+    comValor: comValor,
+    comConta: comConta,
+  );
 
   @override
   Future<Cartao> cartao(String conta, String hoje) =>
@@ -500,9 +524,9 @@ class NucleoDaPonte implements Nucleo {
   @override
   Future<ContaFixa> salvarContaFixa(
     String espaco,
-    String? id,
+    ContaFixa? antes,
     DadosDaContaFixa dados,
-  ) => ponte.salvarContaFixa(espaco: espaco, id: id, dados: dados);
+  ) => ponte.salvarContaFixa(espaco: espaco, antes: antes, dados: dados);
 
   @override
   Future<List<Prevista>> previstas(
@@ -555,8 +579,8 @@ class NucleoDaPonte implements Nucleo {
   Future<List<Meta>> metas(String espaco) => ponte.metas(espaco: espaco);
 
   @override
-  Future<Meta> salvarMeta(String espaco, String? id, DadosDaMeta dados) =>
-      ponte.salvarMeta(espaco: espaco, id: id, dados: dados);
+  Future<Meta> salvarMeta(String espaco, Meta? antes, DadosDaMeta dados) =>
+      ponte.salvarMeta(espaco: espaco, antes: antes, dados: dados);
 
   @override
   Future<ArquivoLido> lerArquivo(
@@ -603,6 +627,10 @@ class NucleoDaPonte implements Nucleo {
       importacao.casarItem(item: item, lancamento: lancamento);
 
   @override
+  Future<void> juntarAoExtrato(String aviso, String doExtrato) =>
+      importacao.juntarAoExtrato(aviso: aviso, doExtrato: doExtrato);
+
+  @override
   Future<Movimento> transferirItem(
     String item,
     String outra, {
@@ -630,12 +658,12 @@ class NucleoDaPonte implements Nucleo {
   @override
   Future<Regra> salvarRegra(
     String espaco,
-    String? id,
+    Regra? antes,
     String contem,
     String categoria,
   ) => importacao.salvarRegra(
     espaco: espaco,
-    id: id,
+    antes: antes,
     contem: contem,
     categoria: categoria,
   );

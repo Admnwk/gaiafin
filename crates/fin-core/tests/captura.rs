@@ -443,3 +443,247 @@ fn aviso_sem_loja_nem_titulo_ganha_a_descricao_padrao() {
         "Aviso do banco"
     );
 }
+
+const PADARIA: &str = "Compra de R$ 12,90 em PADARIA EXEMPLO";
+
+/// Um aviso de R$ 12,90 em cada chave, do mesmo aplicativo, cada um num momento.
+fn comprar(b: &mut comum::Bancada, pacote: &str, chaves: &[(&str, &str)]) {
+    let avisos: Vec<Aviso> = chaves
+        .iter()
+        .map(|(chave, data)| Aviso {
+            pacote: pacote.to_string(),
+            ..aviso(chave, data, PADARIA)
+        })
+        .collect();
+    let esperado = u32::try_from(chaves.len()).expect("poucos");
+    assert_eq!(
+        b.banco.receber_avisos(&avisos),
+        Ok(resumo(esperado, 0, 0, 0))
+    );
+}
+
+fn com_aplicativo() -> (comum::Bancada, Id, Id) {
+    let mut b = bancada();
+    let casa = espaco(&mut b.banco, "Casa").id;
+    let corrente = conta(&mut b.banco, casa, "Corrente").id;
+    b.banco
+        .guardar_fonte(PACOTE, corrente, "Banco", true)
+        .expect("fonte");
+    (b, casa, corrente)
+}
+
+fn itens_do_aviso(b: &comum::Bancada, casa: Id) -> Vec<fin_core::ItemDaCaixa> {
+    let caixa = b.banco.caixa(casa).expect("caixa");
+    caixa.into_iter().filter(|i| i.captura.is_some()).collect()
+}
+
+#[test]
+fn aviso_que_chega_depois_do_extrato_pendente_pergunta_se_e_o_mesmo_gasto() {
+    let (mut b, casa, corrente) = com_aplicativo();
+    let compra = [linha("2026-12-10", -1290, "PADARIA", "F1")];
+    importar(&mut b.banco, casa, corrente, b"x", &compra);
+    let do_extrato = b.banco.caixa(casa).expect("caixa")[0].id;
+    comprar(&mut b, PACOTE, &[("k", "2026-12-11")]);
+
+    let do_aviso = itens_do_aviso(&b, casa).remove(0);
+    assert_eq!(do_aviso.no_extrato, [do_extrato]);
+    assert!(do_aviso.candidatos.is_empty());
+    assert!(do_aviso.tem_duvida());
+    // a linha do extrato nao pergunta nada: e' ela que fica
+    let caixa = b.banco.caixa(casa).expect("caixa");
+    assert!(caixa.iter().any(|i| i.id == do_extrato && !i.tem_duvida()));
+    // o lote com a duvida nao entra, nem a parte sem duvida
+    assert_eq!(
+        b.banco.confirmar_itens(&[do_extrato, do_aviso.id]),
+        Err(Erro::TemDuvida)
+    );
+    assert_eq!(b.banco.saldo(corrente, None), Ok(c(0)));
+
+    // trocados, ou com item que nao e' par, nao juntam
+    for (aviso, extrato) in [
+        (do_extrato, do_aviso.id),
+        (do_aviso.id, do_aviso.id),
+        (do_extrato, do_extrato),
+    ] {
+        assert_eq!(
+            b.banco.juntar_ao_extrato(aviso, extrato),
+            Err(Erro::NaoCasa)
+        );
+    }
+    assert_eq!(b.banco.juntar_ao_extrato(do_aviso.id, do_extrato), Ok(()));
+    assert_eq!(
+        b.banco.juntar_ao_extrato(do_aviso.id, do_extrato),
+        Err(Erro::NaoEncontrado)
+    );
+    b.banco.confirmar_itens(&[do_extrato]).expect("confirmar");
+    assert_eq!(b.banco.saldo(corrente, None), Ok(c(-1290)));
+    assert_eq!(b.banco.itens_na_caixa(casa), Ok(0));
+}
+
+#[test]
+fn juntar_ao_extrato_so_com_a_mesma_conta_e_o_mesmo_valor() {
+    let (mut b, casa, corrente) = com_aplicativo();
+    let outra = conta(&mut b.banco, casa, "Outra").id;
+    let centavo = [linha("2026-12-10", -1291, "PADARIA", "F1")];
+    importar(&mut b.banco, casa, corrente, b"x", &centavo);
+    let igual = [linha("2026-12-10", -1290, "PADARIA", "F1")];
+    importar(&mut b.banco, casa, outra, b"y", &igual);
+    let do_extrato: Vec<Id> = b
+        .banco
+        .caixa(casa)
+        .expect("caixa")
+        .iter()
+        .map(|i| i.id)
+        .collect();
+    comprar(&mut b, PACOTE, &[("k", "2026-12-10")]);
+    let do_aviso = itens_do_aviso(&b, casa).remove(0);
+    assert!(do_aviso.no_extrato.is_empty());
+    for item in do_extrato {
+        assert_eq!(
+            b.banco.juntar_ao_extrato(do_aviso.id, item),
+            Err(Erro::NaoCasa)
+        );
+    }
+}
+
+#[test]
+fn aviso_que_chega_depois_do_extrato_confirmado_casa_com_o_lancamento() {
+    let (mut b, casa, corrente) = com_aplicativo();
+    let compra = [linha("2026-12-10", -1290, "PADARIA", "F1")];
+    importar(&mut b.banco, casa, corrente, b"x", &compra);
+    let item = b.banco.caixa(casa).expect("caixa")[0].id;
+    let lancado = b
+        .banco
+        .confirmar_item(item, Default::default())
+        .expect("confirmar");
+    comprar(&mut b, PACOTE, &[("k", "2026-12-10")]);
+    let do_aviso = itens_do_aviso(&b, casa).remove(0);
+    assert_eq!(do_aviso.candidatos, [lancado.id]);
+    let casado = b.banco.casar_item(do_aviso.id, lancado.id).expect("casar");
+    assert_eq!(casado, lancado, "a identidade do extrato fica");
+    assert_eq!(b.banco.saldo(corrente, None), Ok(c(-1290)));
+
+    // a segunda compra do mesmo valor: a que ja' teve aviso nao e' oferecida, nem aceita
+    comprar(&mut b, PACOTE, &[("k2", "2026-12-10")]);
+    let segundo = itens_do_aviso(&b, casa).remove(0);
+    assert!(!segundo.tem_duvida(), "{segundo:?}");
+    assert_eq!(
+        b.banco.casar_item(segundo.id, lancado.id),
+        Err(Erro::NaoCasa)
+    );
+}
+
+#[test]
+fn dois_avisos_do_mesmo_valor_nao_casam_com_o_mesmo_digitado() {
+    let (mut b, casa, corrente) = com_aplicativo();
+    let almoco = lancamento(&mut b.banco, casa, corrente, -1290, "2026-12-10").id;
+    comprar(
+        &mut b,
+        PACOTE,
+        &[("k1", "2026-12-10"), ("k2", "2026-12-10")],
+    );
+    let itens = itens_do_aviso(&b, casa);
+    // o digitado e' oferecido a um so'
+    let com: Vec<_> = itens.iter().filter(|i| i.tem_duvida()).collect();
+    assert_eq!(com.len(), 1);
+    assert_eq!(com[0].candidatos, [almoco]);
+    b.banco.casar_item(com[0].id, almoco).expect("o primeiro");
+    let outro = itens.iter().find(|i| !i.tem_duvida()).expect("o outro").id;
+    assert_eq!(b.banco.casar_item(outro, almoco), Err(Erro::NaoCasa));
+    b.banco.confirmar_itens(&[outro]).expect("confirmar");
+    assert_eq!(b.banco.saldo(corrente, None), Ok(c(-2580)));
+
+    // outro aplicativo avisando a mesma compra ainda casa com ela
+    b.banco
+        .guardar_fonte("com.exemplo.carteira", corrente, "Carteira", true)
+        .expect("fonte");
+    comprar(&mut b, "com.exemplo.carteira", &[("c", "2026-12-10")]);
+    let da_carteira = itens_do_aviso(&b, casa).remove(0);
+    assert_eq!(da_carteira.candidatos.len(), 2);
+    assert!(da_carteira.candidatos.contains(&almoco));
+    assert!(b.banco.casar_item(da_carteira.id, almoco).is_ok());
+}
+
+#[test]
+fn dois_avisos_do_mesmo_valor_nao_casam_com_a_mesma_transferencia() {
+    let (mut b, casa, corrente) = com_aplicativo();
+    let reserva = conta(&mut b.banco, casa, "Reserva").id;
+    let feita = comum::transferencia(&mut b.banco, casa, corrente, reserva, 1290, "2026-12-10").id;
+    comprar(&mut b, PACOTE, &[("k1", "2026-12-10")]);
+    let primeiro = itens_do_aviso(&b, casa).remove(0);
+    assert_eq!(primeiro.transferencias, [feita]);
+    b.banco
+        .casar_transferencia(primeiro.id, feita)
+        .expect("casar");
+    comprar(&mut b, PACOTE, &[("k2", "2026-12-10")]);
+    let segundo = itens_do_aviso(&b, casa).remove(0);
+    assert!(!segundo.tem_duvida(), "{segundo:?}");
+    assert_eq!(
+        b.banco.casar_transferencia(segundo.id, feita),
+        Err(Erro::NaoCasa)
+    );
+}
+
+#[test]
+fn a_linha_que_ja_substituiu_um_aviso_nao_e_oferecida_ao_da_compra_seguinte() {
+    let (mut b, casa, corrente) = com_aplicativo();
+    comprar(&mut b, PACOTE, &[("k1", "2026-12-10")]);
+    let compra = [linha("2026-12-10", -1290, "PADARIA", "F1")];
+    let feita = importar(&mut b.banco, casa, corrente, b"x", &compra);
+    assert_eq!(feita.substituidas, 1);
+    comprar(&mut b, PACOTE, &[("k2", "2026-12-10")]);
+    let segundo = itens_do_aviso(&b, casa).remove(0);
+    assert!(!segundo.tem_duvida(), "{segundo:?}");
+}
+
+#[test]
+fn a_linha_mandada_de_novo_em_outro_dia_nao_toma_o_lugar_do_aviso_de_outra_compra() {
+    let mut b = bancada();
+    let casa = espaco(&mut b.banco, "Casa").id;
+    let corrente = conta(&mut b.banco, casa, "Corrente").id;
+    b.banco
+        .guardar_fonte(PACOTE, corrente, "Banco Exemplo", true)
+        .expect("ligar");
+    let padaria = |dia: &str| [linha(dia, -1000, "PADARIA", "X")];
+    importar(&mut b.banco, casa, corrente, b"a", &padaria("2026-12-01"));
+    let primeira = b.banco.caixa(casa).expect("caixa")[0].id;
+    b.banco.confirmar_itens(&[primeira]).expect("confirmar");
+    b.banco
+        .receber_avisos(&[aviso("k1", "2026-12-02", "Compra de R$ 10,00 em BANCA")])
+        .expect("aviso");
+    let de_novo = importar(&mut b.banco, casa, corrente, b"b", &padaria("2026-12-02"));
+    assert_eq!((de_novo.novas, de_novo.substituidas), (1, 0));
+    // a linha pergunta, e a segunda compra continua esperando a decisao
+    assert_eq!(itens_do_aviso(&b, casa).len(), 1);
+}
+
+#[test]
+fn os_avisos_saem_na_ordem_do_arquivo_sempre_os_mesmos() {
+    let compra = "Compra de R$ 10,00 em BANCA";
+    // a linha do dia 7 vem primeiro e fica com o aviso do dia 4; a do dia 4 fica com o do dia 1
+    for _ in 0..8 {
+        let mut b = bancada();
+        let casa = espaco(&mut b.banco, "Casa").id;
+        let corrente = conta(&mut b.banco, casa, "Corrente").id;
+        b.banco
+            .guardar_fonte(PACOTE, corrente, "Banco Exemplo", true)
+            .expect("ligar");
+        b.banco
+            .receber_avisos(&[
+                aviso("k1", "2026-12-01", compra),
+                aviso("k4", "2026-12-04", compra),
+            ])
+            .expect("avisos");
+        let feita = importar(
+            &mut b.banco,
+            casa,
+            corrente,
+            b"a",
+            &[
+                linha("2026-12-07", -1000, "BANCA", "1"),
+                linha("2026-12-04", -1000, "BANCA", "2"),
+            ],
+        );
+        assert_eq!(feita.substituidas, 2);
+    }
+}

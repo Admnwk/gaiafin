@@ -50,6 +50,31 @@ impl Banco {
         self.mudar(Some(id), None, campos)
     }
 
+    /// Altera o registro com os campos que `decidir` tira dele como esta' agora. A leitura e a gravacao ficam na mesma
+    /// transacao: outro programa no mesmo banco nao grava no meio. `None` nao grava nada e devolve o registro.
+    ///
+    /// # Errors
+    /// Os de [`Banco::alterar`] e os de `decidir`.
+    pub fn alterar_com<T: Guardado>(
+        &mut self,
+        id: Id,
+        decidir: impl FnOnce(&T) -> Result<Option<T::Campos>, Erro>,
+    ) -> Result<T, Erro> {
+        let agora = (self.relogio)();
+        let tx = self
+            .con
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let atual = ler::<T>(&tx, id)?
+            .filter(|registro| !registro.excluido())
+            .ok_or(Erro::NaoEncontrado)?;
+        let Some(campos) = decidir(&atual)? else {
+            return Ok(atual);
+        };
+        let gravado = mudar_na(&tx, agora, Some(id), None, campos)?;
+        tx.commit()?;
+        Ok(gravado)
+    }
+
     /// Exclui o registro: ele ganha a marca de exclusao e some das listas e das somas.
     ///
     /// # Errors

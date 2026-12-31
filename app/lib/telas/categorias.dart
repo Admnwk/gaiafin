@@ -166,7 +166,7 @@ class _EstadoDaCategoria extends State<TelaCategoria> with UmaDeCadaVez {
   Future<void> _salvar() => _fazer(
     () => widget.sessao.nucleo.salvarCategoria(
       widget.sessao.espaco,
-      widget.categoria?.id,
+      widget.categoria,
       DadosDaCategoria(
         nome: _nome.text,
         natureza: _natureza,

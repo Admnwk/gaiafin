@@ -19,15 +19,17 @@ use crate::Erro;
 use blake2::{Blake2b256, Digest};
 use fin_importa::{Linha, Molde, NaoLida};
 use fin_tipos::importar::{
-    categoria_sugerida, mais_perto, planejar, Destino, JaVista, LinhaDoExtrato, Manual, Opcao,
-    JANELA_DO_JA_LANCADO,
+    categoria_sugerida, ja_lancados, mais_perto, mesma_base, planejar, Destino, JaVista,
+    LinhaDoExtrato, Opcao, JANELA_DO_JA_LANCADO,
 };
+use fin_tipos::texto::dobrar;
 use fin_tipos::{
     Campos, CamposConta, CamposLancamento, CamposMoldePlanilha, CamposTransferencia, Conta, Data,
     Dinheiro, Id, Instante, Lancamento, MoldePlanilha, RegraDeCategoria, Relogio, Transferencia,
 };
 use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior};
 use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// De que leitor vieram as linhas.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -106,9 +108,17 @@ pub struct ItemDaCaixa {
     pub descricao: String,
     /// A categoria que as regras sugerem agora (a regra aprendida depois da importacao ja' vale).
     pub categoria: Option<Id>,
-    /// Os lancamentos digitados que podem ser esta linha ("ja' lancado?"), o oferecido primeiro. So' os que
-    /// ainda servem: vivos, sem identidade de extrato, na mesma conta e com o mesmo valor.
+    /// Os lancamentos que podem ser esta linha ("ja' lancado?"), o oferecido primeiro, conferidos agora (o que foi
+    /// digitado depois de o extrato chegar tambem aparece). Para a linha do extrato, os vivos da conta sem identidade
+    /// de extrato; para o aviso do banco, os vivos da conta que nenhum aviso do mesmo aplicativo ja' trouxe. Mesmo
+    /// valor, a ate' [`JANELA_DO_JA_LANCADO`] dias; cada um e' oferecido a uma linha so'.
     pub candidatos: Vec<Id>,
+    /// So' no aviso do banco: os itens pendentes do extrato da mesma conta que podem ser o mesmo gasto (o extrato
+    /// chegou antes do aviso), o oferecido primeiro.
+    pub no_extrato: Vec<Id>,
+    /// O banco ja' mandou, com o mesmo numero, o que pode ser esta linha em outro dia ou com outro valor: o dia e o valor
+    /// de antes.
+    pub outro_valor: Option<(Data, Dinheiro)>,
     /// As transferencias que podem ser esta linha: vivas, com esta conta do lado certo (a origem numa saida, o
     /// destino numa entrada) e esse lado sem identidade de extrato, com o valor da linha (sem sinal) a ate'
     /// [`JANELA_DO_JA_LANCADO`] dias; da mais perto para a mais longe.
@@ -118,6 +128,19 @@ pub struct ItemDaCaixa {
     pub pares: Vec<Id>,
     /// Quando entrou na caixa.
     pub criado_em: Instante,
+}
+
+impl ItemDaCaixa {
+    /// A linha pede decisao de quem usa: parece ja' lancada, parece transferencia ou o banco mudou o valor dela. Ela
+    /// nao entra na confirmacao em lote.
+    #[must_use]
+    pub fn tem_duvida(&self) -> bool {
+        !(self.candidatos.is_empty()
+            && self.no_extrato.is_empty()
+            && self.transferencias.is_empty()
+            && self.pares.is_empty())
+            || self.outro_valor.is_some()
+    }
 }
 
 /// A identidade de um arquivo: BLAKE2b-256 dos bytes, em hexadecimal minusculo.
@@ -154,24 +177,6 @@ fn vistas(con: &Connection, conta: Id) -> Result<Vec<JaVista>, Erro> {
         })
     })?;
     Ok(linhas.collect::<rusqlite::Result<Vec<_>>>()?)
-}
-
-/// Os lancamentos vivos da conta digitados (sem identidade de extrato) entre os dois dias.
-fn manuais(con: &Connection, conta: Id, de: Data, ate: Data) -> Result<Vec<Manual>, Erro> {
-    let lancamentos: Vec<Lancamento> = listar(
-        con,
-        "conta_id = ?1 AND fitid IS NULL AND chave IS NULL AND data BETWEEN ?2 AND ?3
-         ORDER BY data, id",
-        (conta.to_string(), de.to_string(), ate.to_string()),
-    )?;
-    Ok(lancamentos
-        .into_iter()
-        .map(|l| Manual {
-            id: l.id,
-            data: l.data,
-            valor: l.valor,
-        })
-        .collect())
 }
 
 /// As regras vivas do espaco cuja categoria ainda esta' viva.
@@ -237,7 +242,7 @@ fn importacao_da_linha(l: &Row<'_>) -> rusqlite::Result<Importacao> {
     })
 }
 
-/// Um item pendente da caixa, cru (sem a categoria nem o filtro dos candidatos).
+/// Um item pendente da caixa, cru (sem a categoria nem as sugestoes).
 struct Pendente {
     id: Id,
     espaco: Id,
@@ -249,17 +254,18 @@ struct Pendente {
     descricao: String,
     fitid: Option<String>,
     chave: String,
-    candidatos: Vec<Id>,
+    /// O aplicativo do aviso de onde veio, se veio de um.
+    pacote: Option<String>,
     criado_em: Instante,
 }
 
+// a coluna `candidatos` (a sugestao guardada na chegada) nao e' mais lida: a conta e' feita a cada leitura
 const SELECAO_DA_CAIXA: &str = "SELECT id, espaco_id, conta_id, importacao_id, data, valor, \
-     descricao, fitid, chave, candidatos, criado_em, captura_id FROM caixa";
+     descricao, fitid, chave, (SELECT pacote FROM captura WHERE captura.id = caixa.captura_id), \
+     criado_em, captura_id FROM caixa";
 
 fn pendente_da_linha(l: &Row<'_>) -> rusqlite::Result<Pendente> {
     let data: String = l.get(4)?;
-    let candidatos: String = l.get(9)?;
-    let candidatos: Vec<String> = serde_json::from_str(&candidatos).map_err(|_| ilegivel(9))?;
     Ok(Pendente {
         id: ler_id(l, 0)?,
         espaco: ler_id(l, 1)?,
@@ -271,11 +277,7 @@ fn pendente_da_linha(l: &Row<'_>) -> rusqlite::Result<Pendente> {
         descricao: l.get(6)?,
         fitid: l.get(7)?,
         chave: l.get(8)?,
-        candidatos: candidatos
-            .iter()
-            .map(|c| Id::de_texto(c))
-            .collect::<Result<_, _>>()
-            .map_err(|_| ilegivel(9))?,
+        pacote: l.get(9)?,
         criado_em: Instante::de_ms(l.get(10)?),
     })
 }
@@ -308,13 +310,54 @@ fn pendente(con: &Connection, item: Id) -> Result<Pendente, Erro> {
     .ok_or(Erro::NaoEncontrado)
 }
 
-/// O digitado ainda serve para a linha: vivo, na mesma conta, com o mesmo valor e sem identidade de extrato.
-fn serve(lancamento: &Lancamento, conta: Id, valor: Dinheiro) -> bool {
+/// O que os avisos do banco ja' resolvidos viraram (ou com que casaram): cada compra avisa uma vez por aplicativo, e o
+/// segundo aviso do mesmo valor e' outra compra. Dois aplicativos podem avisar a mesma compra.
+#[derive(Default)]
+struct Avisados {
+    /// (aplicativo, lancamento)
+    lancamentos: HashSet<(String, Id)>,
+    /// (aplicativo, transferencia, conta do lado avisado)
+    transferencias: HashSet<(String, Id, Id)>,
+}
+
+fn avisados(con: &Connection, espaco: Id) -> Result<Avisados, Erro> {
+    let mut consulta = con.prepare(
+        "SELECT captura.pacote, caixa.lancamento_id, caixa.transferencia_id, caixa.conta_id
+         FROM caixa JOIN captura ON captura.id = caixa.captura_id
+         WHERE caixa.espaco_id = ?1 AND caixa.situacao IN ('confirmada', 'casada')",
+    )?;
+    let mut linhas = consulta.query([espaco.to_string()])?;
+    let mut avisados = Avisados::default();
+    while let Some(l) = linhas.next()? {
+        let pacote: String = l.get(0)?;
+        if let Some(lancamento) = ler_id_opcional(l, 1)? {
+            avisados.lancamentos.insert((pacote.clone(), lancamento));
+        }
+        if let Some(transferencia) = ler_id_opcional(l, 2)? {
+            avisados
+                .transferencias
+                .insert((pacote, transferencia, ler_id(l, 3)?));
+        }
+    }
+    Ok(avisados)
+}
+
+/// O lancamento pode ser a linha: vivo, na mesma conta e com o mesmo valor. Para a linha do extrato, sem identidade de
+/// extrato; para o aviso, sem outro aviso do mesmo aplicativo.
+fn serve(lancamento: &Lancamento, item: &Pendente, avisados: &Avisados) -> bool {
     !lancamento.excluido
-        && lancamento.conta == conta
-        && lancamento.valor == valor
-        && lancamento.fitid.is_none()
-        && lancamento.chave.is_none()
+        && lancamento.conta == item.conta
+        && lancamento.valor == item.valor
+        && livre_para(lancamento, item.pacote.as_deref(), avisados)
+}
+
+fn livre_para(lancamento: &Lancamento, pacote: Option<&str>, avisados: &Avisados) -> bool {
+    match pacote {
+        Some(pacote) => !avisados
+            .lancamentos
+            .contains(&(pacote.to_string(), lancamento.id)),
+        None => lancamento.fitid.is_none() && lancamento.chave.is_none(),
+    }
 }
 
 /// O lado da transferencia que esta linha seria: a origem numa saida, o destino numa entrada.
@@ -339,16 +382,27 @@ fn sem_sinal(valor: Dinheiro) -> Result<Dinheiro, fin_tipos::Invalido> {
     Ok(valor.oposto()?.max(valor))
 }
 
-/// A transferencia ainda serve para a linha: viva, com a conta do item no lado da linha, esse lado sem identidade
-/// de extrato, e o valor da linha sem o sinal.
-fn serve_a_transferencia(t: &Transferencia, conta: Id, valor: Dinheiro) -> bool {
-    let livre = match Lado::da_linha(valor) {
-        Lado::Origem => t.origem == conta && t.chave_origem.is_none() && t.fitid_origem.is_none(),
-        Lado::Destino => {
-            t.destino == conta && t.chave_destino.is_none() && t.fitid_destino.is_none()
-        }
+/// A transferencia ainda serve para a linha: viva, com a conta do item no lado da linha e o valor da linha sem o
+/// sinal. Para a linha do extrato, esse lado sem identidade de extrato; para o aviso, sem outro aviso do mesmo
+/// aplicativo.
+fn serve_a_transferencia(t: &Transferencia, item: &Pendente, avisados: &Avisados) -> bool {
+    let (conta, sem_extrato) = match Lado::da_linha(item.valor) {
+        Lado::Origem => (
+            t.origem,
+            t.chave_origem.is_none() && t.fitid_origem.is_none(),
+        ),
+        Lado::Destino => (
+            t.destino,
+            t.chave_destino.is_none() && t.fitid_destino.is_none(),
+        ),
     };
-    !t.excluido && livre && sem_sinal(valor).is_ok_and(|v| t.valor == v)
+    let livre = match &item.pacote {
+        Some(pacote) => !avisados
+            .transferencias
+            .contains(&(pacote.clone(), t.id, item.conta)),
+        None => sem_extrato,
+    };
+    !t.excluido && conta == item.conta && livre && sem_sinal(item.valor).is_ok_and(|v| t.valor == v)
 }
 
 /// Os campos que dao a identidade da linha ao lado dela na transferencia.
@@ -469,19 +523,246 @@ fn substituir_avisos(
     Ok(saiu)
 }
 
-/// As transferencias vivas do espaco com algum lado sem identidade de extrato entre os dois dias.
-fn transferencias_livres(
+/// Os lancamentos e os itens do extrato oferecidos a um item, cada lista com o mais provavel primeiro.
+type Oferta = (Vec<Id>, Vec<Id>);
+
+/// Os lancamentos (e, no aviso, os itens do extrato) que podem ser cada item pendente, por item: a lista de
+/// lancamentos e a de itens, cada uma com o oferecido primeiro. A oferta e' por grupo, a conta e a origem: a mesma
+/// compra pode vir no extrato e no aviso, e os dois perguntam.
+fn ofertas(
     con: &Connection,
-    espaco: Id,
+    pendentes: &[Pendente],
+    avisados: &Avisados,
+) -> Result<HashMap<Id, Oferta>, Erro> {
+    let mut grupos: BTreeMap<(Id, Option<&str>), Vec<&Pendente>> = BTreeMap::new();
+    for p in pendentes {
+        grupos
+            .entry((p.conta, p.pacote.as_deref()))
+            .or_default()
+            .push(p);
+    }
+    let mut por_item = HashMap::new();
+    for ((conta, pacote), itens) in grupos {
+        let (Some(primeira), Some(ultima)) = (
+            itens.iter().map(|p| p.data).min(),
+            itens.iter().map(|p| p.data).max(),
+        ) else {
+            continue;
+        };
+        let de = primeira.somar_dias(-JANELA_DO_JA_LANCADO)?;
+        let ate = ultima.somar_dias(JANELA_DO_JA_LANCADO)?;
+        let da_conta: Vec<Lancamento> = listar(
+            con,
+            "conta_id = ?1 AND data BETWEEN ?2 AND ?3 ORDER BY data, id",
+            (conta.to_string(), de.to_string(), ate.to_string()),
+        )?;
+        let mut registros: Vec<Opcao> = da_conta
+            .iter()
+            .filter(|l| livre_para(l, pacote, avisados))
+            .map(|l| Opcao {
+                id: l.id,
+                data: l.data,
+                valor: l.valor,
+            })
+            .collect();
+        let mut linhas: Vec<(Data, Dinheiro)> = Vec::new();
+        let mut do_extrato: HashSet<Id> = HashSet::new();
+        if let Some(pacote) = pacote {
+            for p in pendentes {
+                if p.conta == conta && p.do_extrato() {
+                    do_extrato.insert(p.id);
+                    registros.push(Opcao {
+                        id: p.id,
+                        data: p.data,
+                        valor: p.valor,
+                    });
+                }
+            }
+            // o aviso que o extrato ja' substituiu ocupa a linha dele: ela nao e' oferecida ao aviso da compra seguinte
+            linhas = substituidos(con, conta, pacote, de, ate)?;
+        }
+        let ja_resolvidos = linhas.len();
+        linhas.extend(itens.iter().map(|p| (p.data, p.valor)));
+        let listas = ja_lancados(&linhas, &registros);
+        for (item, lista) in itens.iter().zip(listas.into_iter().skip(ja_resolvidos)) {
+            let (no_extrato, lancados) = lista.into_iter().partition(|id| do_extrato.contains(id));
+            por_item.insert(item.id, (lancados, no_extrato));
+        }
+    }
+    Ok(por_item)
+}
+
+/// O dia e o valor das linhas que acabaram de entrar na caixa, na ordem do arquivo, menos as que podem ser a que o banco ja'
+/// tinha mandado: essas perguntam, e o aviso pendente do mesmo valor pode ser de outra compra.
+fn novas_de_verdade(con: &Connection, itens: &[Id]) -> Result<Vec<(Data, Dinheiro)>, Erro> {
+    let mut consulta = con.prepare(&format!("{SELECAO_DA_CAIXA} WHERE id = ?1"))?;
+    let mut novas = Vec::with_capacity(itens.len());
+    for id in itens {
+        let item = consulta.query_row([id.to_string()], pendente_da_linha)?;
+        if outro_valor(con, &item)?.is_none() {
+            novas.push((item.data, item.valor));
+        }
+    }
+    Ok(novas)
+}
+
+/// O dia e o valor dos avisos do aplicativo na conta que uma linha do extrato substituiu, entre os dois dias.
+fn substituidos(
+    con: &Connection,
+    conta: Id,
+    pacote: &str,
     de: Data,
     ate: Data,
-) -> Result<Vec<Transferencia>, Erro> {
-    listar(
+) -> Result<Vec<(Data, Dinheiro)>, Erro> {
+    let mut consulta = con.prepare(&format!(
+        "{SELECAO_DA_CAIXA} WHERE conta_id = ?1 AND situacao = 'substituida' AND data BETWEEN ?2 AND ?3
+         ORDER BY data, id"
+    ))?;
+    let avisos = consulta
+        .query_map(
+            (conta.to_string(), de.to_string(), ate.to_string()),
+            pendente_da_linha,
+        )?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(avisos
+        .into_iter()
+        .filter(|a| a.pacote.as_deref() == Some(pacote))
+        .map(|a| (a.data, a.valor))
+        .collect())
+}
+
+/// O dia e o valor com que o banco ja' tinha mandado, em outro arquivo, o que pode ser a linha do item: o mesmo numero a
+/// ate' [`JANELA_DO_JA_LANCADO`] dias, com o mesmo texto ou com o mesmo valor. O numero que o banco ja'
+/// tinha usado ganha `#N` na chegada (ver [`planejar`]): sem ele nao ha' o que procurar.
+///
+/// A pergunta manda descartar esta: a descartada nao conta, e de duas pendentes so' uma pergunta. Nas duas ao mesmo tempo,
+/// a compra sumiria.
+fn outro_valor(con: &Connection, item: &Pendente) -> Result<Option<(Data, Dinheiro)>, Erro> {
+    let Some((numero, _)) = item.fitid.as_deref().and_then(|f| f.rsplit_once('#')) else {
+        return Ok(None);
+    };
+    // `$` e' o caractere seguinte ao `#`: a faixa do indice pega o numero e os `#N` dele. O lancamento e a
+    // transferencia sem item na caixa sao os que vieram prontos, com o numero do banco
+    let mut consulta = con.prepare(
+        "SELECT fitid, data, valor, descricao, criado_em AS quando, id FROM caixa
+         WHERE conta_id = ?1 AND fitid >= ?2 AND fitid < ?2 || '$' AND importacao_id <> ?3
+           AND (situacao IN ('confirmada', 'casada')
+                OR (situacao = 'pendente'
+                    AND (criado_em, id) < (SELECT criado_em, id FROM caixa WHERE id = ?4)))
+         UNION ALL
+         SELECT fitid, data, valor, descricao, 0, id FROM lancamento
+         WHERE conta_id = ?1 AND fitid >= ?2 AND fitid < ?2 || '$' AND excluido = 0
+           AND id NOT IN (SELECT lancamento_id FROM caixa WHERE lancamento_id IS NOT NULL)
+         UNION ALL
+         SELECT fitid_origem, data, -valor, descricao, 0, id FROM transferencia
+         WHERE origem_id = ?1 AND fitid_origem >= ?2 AND fitid_origem < ?2 || '$' AND excluido = 0
+           AND id NOT IN (SELECT transferencia_id FROM caixa
+                          WHERE transferencia_id IS NOT NULL AND conta_id = ?1)
+         UNION ALL
+         SELECT fitid_destino, data, valor, descricao, 0, id FROM transferencia
+         WHERE destino_id = ?1 AND fitid_destino >= ?2 AND fitid_destino < ?2 || '$' AND excluido = 0
+           AND id NOT IN (SELECT transferencia_id FROM caixa
+                          WHERE transferencia_id IS NOT NULL AND conta_id = ?1)
+         ORDER BY quando DESC, id DESC",
+    )?;
+    let outras = consulta
+        .query_map(
+            (
+                item.conta.to_string(),
+                numero,
+                item.importacao.map(|i| i.to_string()),
+                item.id.to_string(),
+            ),
+            |l| {
+                let data: String = l.get(1)?;
+                Ok((
+                    l.get::<_, String>(0)?,
+                    Data::de_iso(&data).map_err(|_| ilegivel(1))?,
+                    Dinheiro::de_centavos(l.get(2)?),
+                    l.get::<_, String>(3)?,
+                ))
+            },
+        )?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let texto = dobrar(&item.descricao);
+    Ok(outras
+        .into_iter()
+        .find(|(fitid, data, valor, descricao)| {
+            mesma_base(fitid, numero)
+                && data.dias_ate(item.data).abs() <= JANELA_DO_JA_LANCADO
+                && (*valor == item.valor || dobrar(descricao) == texto)
+        })
+        .map(|(_, data, valor, _)| (data, valor)))
+}
+
+/// Os itens pendentes da caixa do espaco com as sugestoes de agora, do dia mais novo para o mais antigo.
+fn itens_pendentes(con: &Connection, espaco: Id) -> Result<Vec<ItemDaCaixa>, Erro> {
+    let mut consulta = con.prepare(&format!(
+        "{SELECAO_DA_CAIXA} WHERE espaco_id = ?1 AND situacao = 'pendente'
+         ORDER BY data DESC, criado_em, id"
+    ))?;
+    let pendentes = consulta
+        .query_map([espaco.to_string()], pendente_da_linha)?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let (Some(primeira), Some(ultima)) = (
+        pendentes.iter().map(|p| p.data).min(),
+        pendentes.iter().map(|p| p.data).max(),
+    ) else {
+        return Ok(Vec::new());
+    };
+    let regras = regras_vivas(con, espaco)?;
+    let avisados = avisados(con, espaco)?;
+    let feitas: Vec<Transferencia> = listar(
         con,
-        "espaco_id = ?1 AND excluido = 0 AND (chave_origem IS NULL OR chave_destino IS NULL)
-         AND data BETWEEN ?2 AND ?3",
-        (espaco.to_string(), de.to_string(), ate.to_string()),
-    )
+        "espaco_id = ?1 AND data BETWEEN ?2 AND ?3",
+        (
+            espaco.to_string(),
+            primeira.somar_dias(-JANELA_DO_JA_LANCADO)?.to_string(),
+            ultima.somar_dias(JANELA_DO_JA_LANCADO)?.to_string(),
+        ),
+    )?;
+    let mut ofertas = ofertas(con, &pendentes, &avisados)?;
+    pendentes
+        .iter()
+        .map(|p| {
+            let transferencias: Vec<Opcao> = feitas
+                .iter()
+                .filter(|t| serve_a_transferencia(t, p, &avisados))
+                .map(|t| Opcao {
+                    id: t.id,
+                    data: t.data,
+                    valor: t.valor,
+                })
+                .collect();
+            let pares: Vec<Opcao> = pendentes
+                .iter()
+                .filter(|o| o.conta != p.conta)
+                .map(|o| Opcao {
+                    id: o.id,
+                    data: o.data,
+                    valor: o.valor,
+                })
+                .collect();
+            let (candidatos, no_extrato) = ofertas.remove(&p.id).unwrap_or_default(); // CALADO-OK: todo pendente esta' num grupo; sem oferta a linha so' nao pergunta
+            Ok(ItemDaCaixa {
+                id: p.id,
+                espaco: p.espaco,
+                conta: p.conta,
+                importacao: p.importacao,
+                captura: p.captura,
+                data: p.data,
+                valor: p.valor,
+                descricao: p.descricao.clone(),
+                categoria: categoria_sugerida(&p.descricao, &regras),
+                candidatos,
+                no_extrato,
+                outro_valor: outro_valor(con, p)?,
+                transferencias: mais_perto(p.data, sem_sinal(p.valor)?, &transferencias),
+                pares: mais_perto(p.data, p.valor.oposto()?, &pares),
+                criado_em: p.criado_em,
+            })
+        })
+        .collect()
 }
 
 impl Banco {
@@ -537,19 +818,7 @@ impl Banco {
                 fitid: l.fitid.clone(),
             })
             .collect();
-        let manuais = match (
-            linhas.iter().map(|l| l.data).min(),
-            linhas.iter().map(|l| l.data).max(),
-        ) {
-            (Some(primeira), Some(ultima)) => manuais(
-                &tx,
-                conta.id,
-                primeira.somar_dias(-JANELA_DO_JA_LANCADO)?,
-                ultima.somar_dias(JANELA_DO_JA_LANCADO)?,
-            )?,
-            _ => Vec::new(),
-        };
-        let plano = planejar(&do_extrato, &vistas(&tx, conta.id)?, &manuais);
+        let plano = planejar(&do_extrato, &vistas(&tx, conta.id)?);
         let conte = |d: Destino| contagem(plano.iter().filter(|p| p.destino == d).count());
         let importacao = Importacao {
             id: novo_id(Relogio::novo(agora, 0))?,
@@ -583,6 +852,7 @@ impl Banco {
                 serde_json::to_string(&importacao.nao_lidas).map_err(|_| Erro::OperacaoIlegivel)?,
             ),
         )?;
+        let mut na_caixa: Vec<Id> = Vec::new();
         for (linha, planejada) in do_extrato.iter().zip(&plano) {
             if planejada.destino != Destino::Nova {
                 continue;
@@ -591,17 +861,13 @@ impl Banco {
             if linha.valor == Dinheiro::ZERO {
                 return Err(fin_tipos::Invalido::ValorZero.into());
             }
-            let candidatos: Vec<String> = planejada
-                .candidatos
-                .iter()
-                .map(ToString::to_string)
-                .collect();
+            let id = novo_id(Relogio::novo(agora, 0))?;
             tx.execute(
                 "INSERT INTO caixa (id, espaco_id, conta_id, importacao_id, valor, data, descricao, fitid,
                                     chave, candidatos, situacao, criado_em)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 'pendente', ?11)",
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, '[]', 'pendente', ?10)",
                 (
-                    novo_id(Relogio::novo(agora, 0))?.to_string(),
+                    id.to_string(),
                     espaco.to_string(),
                     conta.id.to_string(),
                     importacao.id.to_string(),
@@ -610,17 +876,12 @@ impl Banco {
                     descricao,
                     &planejada.fitid,
                     &planejada.chave,
-                    serde_json::to_string(&candidatos).map_err(|_| Erro::OperacaoIlegivel)?,
                     agora,
                 ),
             )?;
+            na_caixa.push(id);
         }
-        let novas: Vec<(Data, Dinheiro)> = do_extrato
-            .iter()
-            .zip(&plano)
-            .filter(|(_, p)| p.destino == Destino::Nova)
-            .map(|(l, _)| (l.data, l.valor))
-            .collect();
+        let novas = novas_de_verdade(&tx, &na_caixa)?;
         let substituidas = substituir_avisos(&tx, conta.id, &novas, agora)?;
         tx.execute(
             "UPDATE importacao SET substituidas = ?2 WHERE id = ?1",
@@ -638,82 +899,7 @@ impl Banco {
     /// # Errors
     /// [`Erro::Banco`] se a leitura falhar.
     pub fn caixa(&self, espaco: Id) -> Result<Vec<ItemDaCaixa>, Erro> {
-        let mut consulta = self.con.prepare(&format!(
-            "{SELECAO_DA_CAIXA} WHERE espaco_id = ?1 AND situacao = 'pendente'
-             ORDER BY data DESC, criado_em, id"
-        ))?;
-        let pendentes = consulta
-            .query_map([espaco.to_string()], pendente_da_linha)?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        let regras = regras_vivas(&self.con, espaco)?;
-        let livres = match (
-            pendentes.iter().map(|p| p.data).min(),
-            pendentes.iter().map(|p| p.data).max(),
-        ) {
-            (Some(primeira), Some(ultima)) => transferencias_livres(
-                &self.con,
-                espaco,
-                primeira.somar_dias(-JANELA_DO_JA_LANCADO)?,
-                ultima.somar_dias(JANELA_DO_JA_LANCADO)?,
-            )?,
-            _ => Vec::new(),
-        };
-        let sugestoes: Vec<(Vec<Id>, Vec<Id>)> = pendentes
-            .iter()
-            .map(|p| {
-                let transferencias: Vec<Opcao> = livres
-                    .iter()
-                    .filter(|t| serve_a_transferencia(t, p.conta, p.valor))
-                    .map(|t| Opcao {
-                        id: t.id,
-                        data: t.data,
-                        valor: t.valor,
-                    })
-                    .collect();
-                let pares: Vec<Opcao> = pendentes
-                    .iter()
-                    .filter(|o| o.conta != p.conta)
-                    .map(|o| Opcao {
-                        id: o.id,
-                        data: o.data,
-                        valor: o.valor,
-                    })
-                    .collect();
-                Ok((
-                    mais_perto(p.data, sem_sinal(p.valor)?, &transferencias),
-                    mais_perto(p.data, p.valor.oposto()?, &pares),
-                ))
-            })
-            .collect::<Result<_, Erro>>()?;
-        pendentes
-            .into_iter()
-            .zip(sugestoes)
-            .map(|(p, (transferencias, pares))| {
-                let mut candidatos = Vec::new();
-                for id in &p.candidatos {
-                    if ler::<Lancamento>(&self.con, *id)?
-                        .is_some_and(|l| serve(&l, p.conta, p.valor))
-                    {
-                        candidatos.push(*id);
-                    }
-                }
-                Ok(ItemDaCaixa {
-                    categoria: categoria_sugerida(&p.descricao, &regras),
-                    id: p.id,
-                    espaco: p.espaco,
-                    conta: p.conta,
-                    importacao: p.importacao,
-                    captura: p.captura,
-                    data: p.data,
-                    valor: p.valor,
-                    descricao: p.descricao,
-                    candidatos,
-                    transferencias,
-                    pares,
-                    criado_em: p.criado_em,
-                })
-            })
-            .collect()
+        itens_pendentes(&self.con, espaco)
     }
 
     /// Quantos itens pendentes a caixa do espaco tem.
@@ -750,17 +936,33 @@ impl Banco {
         Ok(lancamento)
     }
 
-    /// Confirma os itens de uma vez, cada um com a categoria sugerida: todos entram, ou nenhum.
+    /// Confirma os itens de uma vez, cada um com a categoria sugerida: todos entram, ou nenhum. O item que pede decisao
+    /// ([`ItemDaCaixa::tem_duvida`]) so' se confirma sozinho: a duvida e' conferida de novo aqui, porque pode ter
+    /// aparecido depois de a lista ser lida.
     ///
     /// # Errors
-    /// Os de [`Banco::confirmar_item`], do primeiro item que falhar.
+    /// [`Erro::TemDuvida`] se algum pedir decisao; os de [`Banco::confirmar_item`], do primeiro item que falhar.
     pub fn confirmar_itens(&mut self, itens: &[Id]) -> Result<Vec<Lancamento>, Erro> {
         let agora = (self.relogio)();
         let tx = self
             .con
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let pedidos = itens
+            .iter()
+            .map(|item| pendente(&tx, *item))
+            .collect::<Result<Vec<_>, _>>()?;
+        let espacos: HashSet<Id> = pedidos.iter().map(|p| p.espaco).collect();
+        for espaco in espacos {
+            let com_duvida = itens_pendentes(&tx, espaco)?
+                .iter()
+                .any(|i| i.tem_duvida() && itens.contains(&i.id));
+            if com_duvida {
+                return Err(Erro::TemDuvida);
+            }
+        }
         let mut lancamentos = Vec::with_capacity(itens.len());
         for item in itens {
+            // lido de novo: o mesmo item duas vezes no pedido ja' estaria resolvido
             let item = pendente(&tx, *item)?;
             lancamentos.push(confirmar_na(
                 &tx,
@@ -782,12 +984,38 @@ impl Banco {
         resolver(&self.con, item, "descartada", Virou::Nada, agora)
     }
 
-    /// Casa o item com um lancamento ja' digitado: o lancamento fica como esta' e ganha a identidade da linha.
+    /// O aviso do banco e a linha do extrato, os dois pendentes, sao o mesmo gasto: o aviso sai da caixa e a linha do
+    /// extrato fica para confirmar (o mesmo que acontece quando o extrato chega depois do aviso).
+    ///
+    /// # Errors
+    /// [`Erro::NaoEncontrado`] se um dos itens nao existir ou ja' tiver sido resolvido; [`Erro::NaoCasa`] se o
+    /// primeiro nao for aviso, o segundo nao for do extrato, ou a conta ou o valor nao forem os mesmos.
+    pub fn juntar_ao_extrato(&mut self, aviso: Id, do_extrato: Id) -> Result<(), Erro> {
+        let agora = (self.relogio)();
+        let tx = self
+            .con
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let aviso = pendente(&tx, aviso)?;
+        let linha = pendente(&tx, do_extrato)?;
+        if aviso.do_extrato()
+            || !linha.do_extrato()
+            || aviso.conta != linha.conta
+            || aviso.valor != linha.valor
+        {
+            return Err(Erro::NaoCasa);
+        }
+        resolver(&tx, aviso.id, "substituida", Virou::Nada, agora)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Casa o item com um lancamento ja' feito: o lancamento fica como esta' e ganha a identidade da linha (o aviso do
+    /// banco nao da' identidade, e por isso casa tambem com o que veio do extrato).
     ///
     /// # Errors
     /// [`Erro::NaoEncontrado`] se o item nao existir ou ja' tiver sido resolvido, ou se o lancamento nao existir;
-    /// [`Erro::NaoCasa`] se o lancamento estiver excluido, for de outra conta, tiver outro valor ou ja' tiver vindo
-    /// de extrato.
+    /// [`Erro::NaoCasa`] se o lancamento estiver excluido, for de outra conta, tiver outro valor, ja' tiver vindo
+    /// de extrato (na linha do extrato) ou ja' tiver outro aviso do mesmo aplicativo (no aviso).
     pub fn casar_item(&mut self, item: Id, lancamento: Id) -> Result<Lancamento, Erro> {
         let agora = (self.relogio)();
         let tx = self
@@ -795,7 +1023,7 @@ impl Banco {
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let item = pendente(&tx, item)?;
         let digitado = ler::<Lancamento>(&tx, lancamento)?.ok_or(Erro::NaoEncontrado)?;
-        if !serve(&digitado, item.conta, item.valor) {
+        if !serve(&digitado, &item, &avisados(&tx, item.espaco)?) {
             return Err(Erro::NaoCasa);
         }
         let casado: Lancamento = if item.do_extrato() {
@@ -866,7 +1094,7 @@ impl Banco {
     /// # Errors
     /// [`Erro::NaoEncontrado`] se o item nao existir ou ja' tiver sido resolvido, ou se a transferencia nao
     /// existir; [`Erro::NaoCasa`] se ela estiver excluida, nao tiver a conta do item no lado da linha, esse lado
-    /// ja' tiver vindo de extrato ou o valor for outro; [`Erro::JaImportada`] se outro registro vivo da conta ja'
+    /// ja' tiver vindo de extrato (no aviso, ja' tiver outro aviso do mesmo aplicativo) ou o valor for outro; [`Erro::JaImportada`] se outro registro vivo da conta ja'
     /// tiver a identidade da linha.
     pub fn casar_transferencia(
         &mut self,
@@ -879,7 +1107,7 @@ impl Banco {
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let item = pendente(&tx, item)?;
         let feita = ler::<Transferencia>(&tx, transferencia)?.ok_or(Erro::NaoEncontrado)?;
-        if !serve_a_transferencia(&feita, item.conta, item.valor) {
+        if !serve_a_transferencia(&feita, &item, &avisados(&tx, item.espaco)?) {
             return Err(Erro::NaoCasa);
         }
         let casada: Transferencia = if item.do_extrato() {

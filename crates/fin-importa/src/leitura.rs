@@ -56,6 +56,10 @@ pub struct ContaDoArquivo {
     pub conta: Option<String>,
     /// O tipo da conta.
     pub tipo: TipoNoArquivo,
+    /// A moeda dos valores, quando o arquivo diz que nao e' o real (`USD`): o aplicativo so' soma reais, e quem usa
+    /// decide antes de importar.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub moeda: Option<String>,
     /// O saldo informado, quando o arquivo traz.
     pub saldo: Option<Saldo>,
     /// As linhas lidas, na ordem do arquivo.
@@ -76,6 +80,8 @@ pub enum Motivo {
     Saldo,
     /// A linha nao tem as colunas que o molde pede.
     Colunas,
+    /// O valor da linha esta' em outra moeda que nao a da conta.
+    Moeda,
 }
 
 /// Uma linha que ficou de fora, com o texto como veio no arquivo.

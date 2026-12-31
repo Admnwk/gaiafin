@@ -236,7 +236,18 @@ class _EstadoDoCartao extends State<TelaCartao> with UmaDeCadaVez {
               aoPagar: fatura.restante > 0 ? () => _pagar(fatura) : null,
             ),
           ),
-          if (_lancamentos.isEmpty)
+          if (fatura.transferido != 0)
+            ListTile(
+              key: const Key('transferido_do_cartao'),
+              leading: const Marca(dado: Icons.swap_horiz),
+              title: const Text('Saído do cartão por transferência'),
+              trailing: Valor(
+                -fatura.transferido,
+                comCor: true,
+                oculto: oculto,
+              ),
+            )
+          else if (_lancamentos.isEmpty)
             Padding(
               padding: const .all(24),
               child: Text(
@@ -509,8 +520,9 @@ class _ResumoDaFatura extends StatelessWidget {
             crossAxisAlignment: .start,
             children: [
               Text('Falta pagar', style: suave),
+              // o pagamento marcado ainda nao saiu: ate' la' o valor continua devido
               Valor(
-                fatura.restante,
+                fatura.restante + fatura.agendado,
                 key: const Key('restante'),
                 oculto: oculto,
                 estilo: tema.textTheme.headlineSmall,
@@ -523,6 +535,15 @@ class _ResumoDaFatura extends StatelessWidget {
                     Valor(fatura.pago, oculto: oculto, estilo: suave),
                     Text(' de ', style: suave),
                     Valor(fatura.valor, oculto: oculto, estilo: suave),
+                  ],
+                ),
+              if (fatura.agendado > 0)
+                Wrap(
+                  key: const Key('agendado'),
+                  crossAxisAlignment: .center,
+                  children: [
+                    Text('Com pagamento marcado: ', style: suave),
+                    Valor(fatura.agendado, oculto: oculto, estilo: suave),
                   ],
                 ),
             ],

@@ -6,7 +6,10 @@
 //!
 //! A leitura e' feita por regra fixa, sempre a mesma para o mesmo texto e o mesmo banco:
 //!
-//! 1. o valor e' a ultima palavra que e' um valor em dinheiro, com preferencia para a que traz centavos;
+//! 1. o valor e' a ultima palavra que e' um valor em dinheiro, com preferencia para a que traz centavos. O numero sem
+//!    centavos, sinal nem `R$` so' vale sozinho, no fim da linha (`cinema 30`) ou antes de nomes de conta e de
+//!    categoria (`mercado 50 carteira`). Em outro lugar (`loja 24 horas`, `99 taxi`, `posto km 32`) ele pode ser parte do
+//!    nome: fica na descricao e volta como duvida, para quem usa dizer se e' o valor;
 //! 2. cada outra palavra e' comparada com os nomes das contas e das categorias em uso no espaco; a mais parecida
 //!    com uma conta escolhe a conta e sai da descricao, a mais parecida com uma categoria escolhe a categoria e
 //!    fica na descricao. Antes do valor, a palavra so' escolhe a conta se for o nome inteiro dela (`conta de luz
@@ -28,11 +31,41 @@ use rusqlite::OptionalExtension;
 /// O menor trecho que vale como comeco do nome de uma conta ou de uma categoria.
 const COMECO_MINIMO: usize = 4;
 
+/// As palavras que pedem um numero que nao e' dinheiro (`km 32`, `dia 15`, `loja 24`).
+const ROTULOS: [&str; 24] = [
+    "andar", "ap", "apto", "bloco", "box", "dia", "km", "linha", "loja", "lote", "mesa", "n", "n.",
+    "num", "numero", "nº", "n°", "parcela", "quadra", "sala", "senha", "tam", "tamanho", "vaga",
+];
+
+/// O numero sozinho que parece ano (`ipva 2026`), em reais.
+const ANOS: std::ops::RangeInclusive<i64> = 2020..=2039;
+
+/// O que quem usa ja' escolheu fora da linha: a leitura nao procura de novo, e a palavra fica na descricao.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Escolhido {
+    /// O valor foi digitado no teclado (ou veio do QR Code).
+    pub valor: bool,
+    /// A conta foi escolhida.
+    pub conta: bool,
+}
+
+/// Um numero da linha que pode ser o valor ou parte do nome.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ValorEmDuvida {
+    /// O valor que ele seria, ja' com o sinal.
+    pub valor: Dinheiro,
+    /// A linha com o numero escrito como dinheiro (`loja 24,00 horas`): lida de novo, ele e' o valor com certeza, e o que
+    /// vem depois dele segue valendo como nome de conta.
+    pub linha: String,
+}
+
 /// O que foi entendido de uma linha digitada. O que nao foi entendido fica vazio.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rascunho {
     /// O valor, ja' com o sinal: negativo e' despesa. `None` se a linha nao traz valor (ou traz zero).
     pub valor: Option<Dinheiro>,
+    /// O numero que pode ser o valor, quando nao da' para ter certeza (e ai' `valor` vem vazio).
+    pub duvida: Option<ValorEmDuvida>,
     /// A conta sugerida.
     pub conta: Option<Id>,
     /// A categoria sugerida.
@@ -81,16 +114,77 @@ fn parecido(palavra: &str, nome: &str) -> Option<Parecido> {
 /// O valor escrito na palavra e se ela trouxe o sinal de mais; `None` se a palavra nao for um valor.
 fn valor_da(palavra: &str) -> Option<(Dinheiro, bool)> {
     let texto = palavra.replace('r', "R");
-    let valor = Dinheiro::de_texto(&texto).ok()?;
+    let valor = Dinheiro::de_texto(&texto)
+        .ok()
+        .filter(|v| v.dentro_do_limite())?;
     Some((valor, palavra.starts_with('+')))
 }
 
-/// Onde esta' o valor na linha: a ultima palavra de valor com centavos ou, se nenhuma tiver, a ultima de valor.
+/// Onde esta' o valor na linha: a ultima palavra de valor com centavos; se nenhuma tiver, a ultima escrita como dinheiro
+/// (`R$ 50`, `+30`); se nenhuma, a ultima de valor.
 fn posicao_do_valor(palavras: &[&str]) -> Option<usize> {
     let de_valor = |i: &usize| valor_da(palavras[*i]).is_some();
     let com_centavos = |i: &usize| palavras[*i].contains([',', '.']);
     let indices = || (0..palavras.len()).rev().filter(de_valor);
-    indices().find(com_centavos).or_else(|| indices().next())
+    indices()
+        .find(com_centavos)
+        .or_else(|| indices().find(|&i| escrito_como_dinheiro(palavras, i)))
+        .or_else(|| indices().next())
+}
+
+/// A palavra traz centavos, sinal ou o simbolo da moeda (que tambem pode vir solto antes dela).
+fn escrito_como_dinheiro(palavras: &[&str], i: usize) -> bool {
+    palavras[i].contains([',', '.', '+', '-', '$'])
+        || i.checked_sub(1).is_some_and(|a| e_cifrao(palavras[a]))
+}
+
+/// O simbolo da moeda escrito solto.
+fn e_cifrao(palavra: &str) -> bool {
+    palavra.eq_ignore_ascii_case("r$")
+}
+
+/// O numero na posicao `i` e' dinheiro com certeza (ver o comeco do arquivo). `e_nome` diz se a palavra, ja' dobrada, e'
+/// de uma conta ou de uma categoria.
+fn e_dinheiro(palavras: &[&str], i: usize, e_nome: impl Fn(&str) -> bool) -> bool {
+    let palavra = palavras[i];
+    if escrito_como_dinheiro(palavras, i) {
+        return true;
+    }
+    let antes = i.checked_sub(1).map(|a| para_busca(palavras[a]));
+    if antes.is_some_and(|a| ROTULOS.contains(&a.as_str())) {
+        return false;
+    }
+    let outro_numero = palavras
+        .iter()
+        .enumerate()
+        .any(|(j, p)| j != i && valor_da(p).is_some());
+    if outro_numero || valor_da(palavra).is_some_and(|(v, _)| ANOS.contains(&(v.centavos() / 100)))
+    {
+        return false;
+    }
+    palavras[i + 1..].iter().all(|p| {
+        let p = para_busca(p);
+        LIGACOES.contains(&p.as_str()) || e_nome(&p)
+    })
+}
+
+/// As palavras que sobram, sem as das posicoes tiradas, no tamanho de uma descricao.
+fn juntar(palavras: &[&str], tiradas: &[Option<usize>]) -> String {
+    let ficam: Vec<&str> = palavras
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| !tiradas.contains(&Some(*i)))
+        .map(|(_, p)| *p)
+        .collect();
+    ficam.join(" ").chars().take(DESCRICAO_MAXIMA).collect()
+}
+
+/// A linha com `,00` no numero da posicao `i` (que so' tem digitos: o resto ja' e' dinheiro com certeza).
+fn com_centavos(palavras: &[&str], i: usize) -> String {
+    let numero = format!("{},00", palavras[i]);
+    let mut escritas = palavras.to_vec();
+    escritas[i] = &numero;
+    escritas.join(" ")
 }
 
 impl Banco {
@@ -99,25 +193,20 @@ impl Banco {
     /// # Errors
     /// [`Erro::Banco`] se a leitura das contas, das categorias ou dos lancamentos falhar.
     pub fn interpretar(&self, espaco: Id, linha: &str) -> Result<Rascunho, Erro> {
-        let mut palavras: Vec<&str> = linha.split_whitespace().collect();
-        let mut valor = None;
-        let mut com_mais = false;
-        // a partir de onde as palavras vem depois do valor; sem valor, nenhuma vem
-        let mut depois_do_valor = palavras.len();
-        if let Some(i) = posicao_do_valor(&palavras) {
-            if let Some((lido, mais)) = valor_da(palavras[i]) {
-                valor = Some(lido);
-                com_mais = mais;
-            }
-            palavras.remove(i);
-            depois_do_valor = i;
-            // o simbolo da moeda escrito solto antes do valor
-            if i > 0 && palavras[i - 1].eq_ignore_ascii_case("r$") {
-                palavras.remove(i - 1);
-                depois_do_valor = i - 1;
-            }
-        }
+        self.interpretar_com(espaco, linha, Escolhido::default())
+    }
 
+    /// O mesmo que [`Banco::interpretar`], sem procurar na linha o que quem usa ja' escolheu fora dela.
+    ///
+    /// # Errors
+    /// Os de [`Banco::interpretar`].
+    pub fn interpretar_com(
+        &self,
+        espaco: Id,
+        linha: &str,
+        escolhido: Escolhido,
+    ) -> Result<Rascunho, Erro> {
+        let mut palavras: Vec<&str> = linha.split_whitespace().collect();
         let contas: Vec<Conta> = self
             .contas(espaco)?
             .into_iter()
@@ -128,6 +217,40 @@ impl Banco {
             .into_iter()
             .filter(|c| !c.arquivada)
             .collect();
+
+        let mut valor = None;
+        let mut em_duvida = None;
+        let mut com_mais = false;
+        // a partir de onde as palavras vem depois do valor; sem valor, nenhuma vem
+        let mut depois_do_valor = palavras.len();
+        let achado = posicao_do_valor(&palavras);
+        if let Some((i, (lido, mais))) =
+            achado.and_then(|i| valor_da(palavras[i]).map(|lido| (i, lido)))
+        {
+            let e_nome = |p: &str| {
+                contas.iter().any(|c| parecido(p, &c.nome).is_some())
+                    || categorias.iter().any(|c| parecido(p, &c.nome).is_some())
+            };
+            let certo = e_dinheiro(&palavras, i, e_nome);
+            if escolhido.valor {
+                // o numero fica na descricao, e a conta escrita depois dele continua valendo
+                if certo {
+                    depois_do_valor = i;
+                }
+            } else if certo {
+                valor = Some(lido);
+                com_mais = mais;
+                palavras.remove(i);
+                depois_do_valor = i;
+                // o simbolo da moeda escrito solto antes do valor
+                if i > 0 && e_cifrao(palavras[i - 1]) {
+                    palavras.remove(i - 1);
+                    depois_do_valor = i - 1;
+                }
+            } else {
+                em_duvida = Some((i, lido));
+            }
+        }
         let dobradas: Vec<String> = palavras.iter().map(|p| para_busca(p)).collect();
 
         let mut da_conta: Option<(Parecido, usize, Id)> = None;
@@ -136,6 +259,7 @@ impl Banco {
             // antes do valor a palavra fala do que foi comprado: so' escolhe a conta se for o nome inteiro dela
             let conta = self
                 .mais_parecida(palavra, &contas, |c| (c.id, c.nome.as_str()), "conta_id")?
+                .filter(|_| !escolhido.conta)
                 .filter(|(quanto, _)| i >= depois_do_valor || *quanto == Parecido::Nome);
             let categoria = self.mais_parecida(
                 palavra,
@@ -164,10 +288,7 @@ impl Banco {
 
         let mut conta = da_conta.map(|(_, _, id)| id);
         let mut categoria = da_categoria.map(|(_, id)| id);
-        if let Some((_, i, _)) = da_conta {
-            palavras.remove(i);
-        }
-        let descricao: String = palavras.join(" ").chars().take(DESCRICAO_MAXIMA).collect();
+        let descricao = juntar(&palavras, &[da_conta.map(|(_, i, _)| i)]);
 
         if categoria.is_none() && !descricao.is_empty() {
             if let Some((conta_antiga, categoria_antiga)) =
@@ -188,20 +309,31 @@ impl Banco {
                 .iter()
                 .any(|c| c.id == id && c.natureza == Natureza::Receita)
         });
+        let com_sinal = |v: Dinheiro| {
+            let positivo = Dinheiro::de_centavos(v.centavos().saturating_abs());
+            if com_mais || (de_receita && v.centavos().is_positive()) {
+                Ok(positivo)
+            } else {
+                positivo.oposto()
+            }
+        };
+        let duvida = em_duvida
+            .filter(|(_, v)| *v != Dinheiro::ZERO)
+            .map(|(i, v)| {
+                Ok::<_, Erro>(ValorEmDuvida {
+                    valor: com_sinal(v)?,
+                    linha: com_centavos(&palavras, i),
+                })
+            })
+            .transpose()?;
         let valor = valor
             .filter(|v| *v != Dinheiro::ZERO)
-            .map(|v| {
-                let positivo = Dinheiro::de_centavos(v.centavos().saturating_abs());
-                if com_mais || (de_receita && v.centavos().is_positive()) {
-                    Ok(positivo)
-                } else {
-                    positivo.oposto()
-                }
-            })
+            .map(com_sinal)
             .transpose()?;
 
         Ok(Rascunho {
             valor,
+            duvida,
             conta,
             categoria,
             descricao,

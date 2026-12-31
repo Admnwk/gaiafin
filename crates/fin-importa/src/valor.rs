@@ -72,14 +72,15 @@ fn tirar_sinal(texto: &str) -> (bool, &str) {
     }
 }
 
-/// O inteiro sem o separador de milhar, conferindo os grupos: o primeiro com 1 a 3 digitos, os outros com 3.
+/// O inteiro sem o separador de milhar, conferindo os grupos: o primeiro com 1 a 3 digitos e sem zero na frente
+/// (`0.500` nao e' quinhentos), os outros com 3.
 fn sem_milhar(inteiro: &str, milhar: char) -> Option<String> {
     if !inteiro.contains(milhar) {
         return Some(inteiro.to_string());
     }
     let mut grupos = inteiro.split(milhar);
     let primeiro = grupos.next()?;
-    if !(1..=3).contains(&primeiro.len()) {
+    if !(1..=3).contains(&primeiro.len()) || primeiro.starts_with('0') {
         return None;
     }
     let mut junto = primeiro.to_string();
@@ -165,6 +166,8 @@ mod testes {
             "1.23,00",
             "1234.567,00",
             ".123,00",
+            "0.500",
+            "00.500,00",
             "",
             "abc",
             "-10,00 D",

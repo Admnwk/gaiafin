@@ -50,6 +50,7 @@ const escritasDoNucleo = {
   'transferirItem',
   'casarTransferencia',
   'parearItens',
+  'juntarAoExtrato',
   'salvarRegra',
   'fazerBackup',
   'restaurarNaPrimeiraVez',

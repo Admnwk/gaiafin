@@ -39,6 +39,7 @@ const Map<String, String> _erros = {
       'Ainda há lançamentos usando isto. Arquive em vez de excluir.',
   'registro.referencia': 'A conta ou a categoria escolhida não existe mais.',
   'registro.incompleto': 'Falta preencher um campo.',
+  'registro.mudou': 'Isso foi mudado em outra janela enquanto você editava. Feche e abra de novo para ver como ficou.',
   'categoria.nivel':
       'Uma categoria que já é parte de outra não pode ter partes.',
   'categoria.natureza':
@@ -90,6 +91,8 @@ const Map<String, String> _erros = {
   'importar.ja_importada': 'Essa linha do extrato já foi lançada nesta conta.',
   'importar.nao_casa':
       'Esse lançamento não pode ser esta linha: confira a conta e o valor.',
+  'importar.tem_duvida': 'Uma dessas linhas agora pede a sua decisão. Confira a lista e confirme de novo.',
+  'importar.moeda': 'Esse extrato não está em reais. Toque na conta dele e diga se os valores entram como reais.',
   'cofre.cancelado': 'A biometria foi cancelada.',
   'cofre.indisponivel': 'Este aparelho não tem biometria pronta para usar.',
   'cofre.invalidado':

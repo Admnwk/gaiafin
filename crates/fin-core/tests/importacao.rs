@@ -1131,3 +1131,259 @@ fn importar_e_descartar_mudam_a_marca_sem_operacao_nova() {
     assert_ne!(descartado, de_novo);
     assert_eq!(b.banco.marca(), Ok(descartado), "ler nao muda");
 }
+
+fn importar_ofx(b: &mut comum::Bancada, casa: Id, conta: Id, linhas: &[Linha]) -> (u32, u32, u32) {
+    let feita = b
+        .banco
+        .importar(casa, conta, Formato::Ofx, b"arquivo", linhas, &[])
+        .expect("importar");
+    (feita.novas, feita.repetidas, feita.instaveis)
+}
+
+#[test]
+fn o_digitado_depois_de_o_extrato_chegar_tambem_pergunta_e_o_lote_nao_duplica() {
+    let mut b = bancada();
+    let casa = espaco(&mut b.banco, "Casa").id;
+    let corrente = conta(&mut b.banco, casa, "Corrente").id;
+    let mercado = [linha("2026-12-10", -5000, "MERCADO", Some("F1"))];
+    importar_ofx(&mut b, casa, corrente, &mercado);
+    let item = b.banco.caixa(casa).expect("caixa").remove(0);
+    assert!(!item.tem_duvida());
+    let digitado = lancamento(&mut b.banco, casa, corrente, -5000, "2026-12-12").id;
+    // a lista antiga ainda diz "sem duvida": o lote confere de novo e nao grava
+    assert_eq!(b.banco.confirmar_itens(&[item.id]), Err(Erro::TemDuvida));
+    assert_eq!(b.banco.saldo(corrente, None), Ok(c(-5000)));
+    assert_eq!(
+        b.banco.caixa(casa).expect("caixa")[0].candidatos,
+        [digitado]
+    );
+    b.banco.casar_item(item.id, digitado).expect("casar");
+    assert_eq!(b.banco.saldo(corrente, None), Ok(c(-5000)));
+}
+
+#[test]
+fn numero_do_banco_reaproveitado_no_outro_mes_nao_some_com_a_compra() {
+    let mut b = bancada();
+    let casa = espaco(&mut b.banco, "Casa").id;
+    let corrente = conta(&mut b.banco, casa, "Corrente").id;
+    let novembro = [linha("2026-11-05", -1000, "PADARIA", Some("1"))];
+    let dezembro = [linha("2026-12-05", -50_000, "GELADEIRA", Some("1"))];
+    assert_eq!(importar_ofx(&mut b, casa, corrente, &novembro), (1, 0, 0));
+    let da_padaria = b.banco.caixa(casa).expect("caixa")[0].id;
+    b.banco.confirmar_itens(&[da_padaria]).expect("novembro");
+    assert_eq!(importar_ofx(&mut b, casa, corrente, &dezembro), (1, 0, 0));
+    let caixa = b.banco.caixa(casa).expect("caixa");
+    assert!(!caixa[0].tem_duvida());
+    let lancado = b
+        .banco
+        .confirmar_itens(&[caixa[0].id])
+        .expect("dezembro")
+        .remove(0);
+    assert_eq!(lancado.fitid.as_deref(), Some("1#2"));
+    // os dois arquivos de novo: nada novo
+    for linhas in [&novembro, &dezembro] {
+        assert_eq!(importar_ofx(&mut b, casa, corrente, linhas), (0, 1, 0));
+    }
+    assert_eq!(b.banco.saldo(corrente, None), Ok(c(-51_000)));
+}
+
+#[test]
+fn a_linha_que_o_banco_mandou_de_novo_com_outro_valor_pede_decisao() {
+    let mut b = bancada();
+    let casa = espaco(&mut b.banco, "Casa").id;
+    let corrente = conta(&mut b.banco, casa, "Corrente").id;
+    let hotel = |centavos: i64, dia: &str, texto: &str| [linha(dia, centavos, texto, Some("H"))];
+    let importar = |b: &mut comum::Bancada, l: &[Linha]| {
+        assert_eq!(importar_ofx(b, casa, corrente, l), (1, 0, 0));
+        let caixa = b.banco.caixa(casa).expect("caixa");
+        let valor = l[0].valor;
+        caixa.into_iter().find(|i| i.valor == valor).expect("item")
+    };
+    let reserva = importar(&mut b, &hotel(-10_000, "2026-12-10", "Hotel"));
+    assert_eq!(reserva.outro_valor, None);
+    b.banco.confirmar_itens(&[reserva.id]).expect("confirmar");
+    let final_ = importar(&mut b, &hotel(-10_500, "2026-12-13", "HOTEL"));
+    assert_eq!(
+        final_.outro_valor,
+        Some((comum::dia("2026-12-10"), c(-10_000)))
+    );
+    assert_eq!(b.banco.confirmar_itens(&[final_.id]), Err(Erro::TemDuvida));
+    // o mesmo valor com outro texto em outro dia, ou o mesmo texto em outro dia, tambem pode ser ela
+    let mudou_o_texto = importar(&mut b, &hotel(-10_500, "2026-12-14", "Hotel Centro"));
+    assert!(mudou_o_texto.outro_valor.is_some());
+    b.banco
+        .descartar_item(mudou_o_texto.id)
+        .expect("e' a mesma");
+    // outro texto e outro valor, ou mais de 3 dias depois: e' outra compra
+    let bar = importar(&mut b, &hotel(-300, "2026-12-13", "Bar"));
+    assert_eq!(bar.outro_valor, None);
+    let depois = importar(&mut b, &hotel(-400, "2026-12-18", "Hotel"));
+    assert_eq!(depois.outro_valor, None);
+    // sozinho, com a decisao de quem usa, entra
+    assert!(b
+        .banco
+        .confirmar_item(final_.id, Default::default())
+        .is_ok());
+}
+
+#[test]
+fn a_mesma_compra_no_dia_seguinte_com_o_numero_repetido_aparece_e_pergunta() {
+    let mut b = bancada();
+    let casa = espaco(&mut b.banco, "Casa").id;
+    let corrente = conta(&mut b.banco, casa, "Corrente").id;
+    let cafe = |dia: &str| [linha(dia, -500, "CAFE", Some("F1"))];
+    assert_eq!(
+        importar_ofx(&mut b, casa, corrente, &cafe("2026-12-01")),
+        (1, 0, 0)
+    );
+    let primeiro = b.banco.caixa(casa).expect("caixa")[0].id;
+    b.banco.confirmar_itens(&[primeiro]).expect("primeiro");
+    assert_eq!(
+        importar_ofx(&mut b, casa, corrente, &cafe("2026-12-02")),
+        (1, 0, 0)
+    );
+    let segundo = b.banco.caixa(casa).expect("caixa").remove(0);
+    assert_eq!(
+        segundo.outro_valor,
+        Some((comum::dia("2026-12-01"), c(-500)))
+    );
+    // decidido, o mesmo arquivo nao pergunta de novo
+    b.banco.descartar_item(segundo.id).expect("descartar");
+    assert_eq!(
+        importar_ofx(&mut b, casa, corrente, &cafe("2026-12-02")),
+        (0, 1, 0)
+    );
+}
+
+#[test]
+fn so_a_linha_que_chegou_depois_pergunta_se_e_a_mesma() {
+    let mut b = bancada();
+    let casa = espaco(&mut b.banco, "Casa").id;
+    let corrente = conta(&mut b.banco, casa, "Corrente").id;
+    for dia in ["2026-12-01", "2026-12-02", "2026-12-03"] {
+        let cafe = [linha(dia, -500, "CAFE", Some("F1"))];
+        assert_eq!(importar_ofx(&mut b, casa, corrente, &cafe), (1, 0, 0));
+    }
+    // o dia da linha e o dia da que ela pergunta, na ordem de chegada
+    let perguntas = |b: &comum::Bancada| {
+        let mut caixa = b.banco.caixa(casa).expect("caixa");
+        caixa.sort_by_key(|i| i.data);
+        caixa
+            .into_iter()
+            .map(|i| (i.id, i.outro_valor.map(|(dia, _)| dia.to_string())))
+            .collect::<Vec<_>>()
+    };
+    let todas = perguntas(&b);
+    let de = |lista: &[(fin_core::tipos::Id, Option<String>)]| {
+        lista.iter().map(|(_, d)| d.clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(
+        de(&todas),
+        [
+            None,
+            Some("2026-12-01".to_string()),
+            Some("2026-12-02".to_string())
+        ]
+    );
+    // descartadas as de antes, a que sobrou nao manda descartar a unica que resta
+    b.banco.descartar_item(todas[0].0).expect("primeira");
+    b.banco.descartar_item(todas[1].0).expect("segunda");
+    assert_eq!(de(&perguntas(&b)), [None]);
+}
+
+#[test]
+fn a_linha_repetida_pergunta_pela_ja_lancada_qualquer_que_seja_a_ordem_dos_numeros() {
+    let mut b = bancada();
+    let casa = espaco(&mut b.banco, "Casa").id;
+    let corrente = conta(&mut b.banco, casa, "Corrente").id;
+    let a = linha("2026-12-01", -500, "CAFE", Some("X"));
+    let livro = |dia: &str| linha(dia, -9000, "LIVRO", Some("X"));
+    let entradas = [vec![a.clone()], vec![livro("2026-12-01"), a]];
+    for (linhas, repetidas) in entradas.iter().zip([0, 1]) {
+        let feita = importar_ofx(&mut b, casa, corrente, linhas);
+        assert_eq!(feita, (1, repetidas, 0));
+    }
+    let do_livro = |b: &comum::Bancada| {
+        let caixa = b.banco.caixa(casa).expect("caixa");
+        caixa
+            .into_iter()
+            .find(|i| i.valor == c(-9000))
+            .expect("livro")
+    };
+    let primeiro = do_livro(&b).id;
+    b.banco
+        .confirmar_item(primeiro, Default::default())
+        .expect("confirmar");
+    assert_eq!(
+        importar_ofx(&mut b, casa, corrente, &[livro("2026-12-02")]),
+        (1, 0, 0)
+    );
+    assert_eq!(
+        do_livro(&b).outro_valor,
+        Some((comum::dia("2026-12-01"), c(-9000)))
+    );
+}
+
+#[test]
+fn a_linha_de_um_lancamento_que_veio_pronto_de_outro_aparelho_pergunta() {
+    let mut origem = bancada();
+    let casa = espaco(&mut origem.banco, "Casa").id;
+    let corrente = conta(&mut origem.banco, casa, "Corrente").id;
+    let cafe = |dia: &str| [linha(dia, -500, "CAFE", Some("F1"))];
+    importar_ofx(&mut origem, casa, corrente, &cafe("2026-12-01"));
+    let item = origem.banco.caixa(casa).expect("caixa")[0].id;
+    origem.banco.confirmar_itens(&[item]).expect("confirmar");
+    let mut destino = bancada();
+    let operacoes = origem.banco.operacoes().expect("operacoes");
+    destino.banco.receber(&operacoes).expect("receber");
+    let chegou = importar_ofx(&mut destino, casa, corrente, &cafe("2026-12-02"));
+    assert_eq!(chegou, (1, 0, 0));
+    assert_eq!(
+        destino.banco.caixa(casa).expect("caixa")[0].outro_valor,
+        Some((comum::dia("2026-12-01"), c(-500)))
+    );
+}
+
+#[test]
+fn a_linha_de_uma_transferencia_que_veio_pronta_de_outro_aparelho_pergunta_dos_dois_lados() {
+    let mut origem = bancada();
+    let casa = espaco(&mut origem.banco, "Casa").id;
+    let corrente = conta(&mut origem.banco, casa, "Corrente").id;
+    let carteira = conta(&mut origem.banco, casa, "Carteira").id;
+    let saida = |dia: &str| [linha(dia, -500, "PIX", Some("T2"))];
+    let entrada = |dia: &str| [linha(dia, 500, "PIX", Some("T1"))];
+    importar_ofx(&mut origem, casa, corrente, &saida("2026-12-01"));
+    importar_ofx(&mut origem, casa, carteira, &entrada("2026-12-01"));
+    let item = |b: &comum::Bancada, conta| {
+        let caixa = b.banco.caixa(casa).expect("caixa");
+        caixa.into_iter().find(|i| i.conta == conta).expect("item")
+    };
+    let da_saida = item(&origem, corrente).id;
+    origem
+        .banco
+        .transferir_item(da_saida, carteira, None, None)
+        .expect("transferir");
+    let feita = origem
+        .banco
+        .transferencias(casa, comum::dia("2026-12-01"), comum::dia("2026-12-01"))
+        .expect("lista")
+        .remove(0);
+    let da_entrada = item(&origem, carteira).id;
+    origem
+        .banco
+        .casar_transferencia(da_entrada, feita.id)
+        .expect("o outro lado");
+    let operacoes = origem.banco.operacoes().expect("operacoes");
+    let mut destino = bancada();
+    destino.banco.receber(&operacoes).expect("receber");
+    for (conta, linhas, valor) in [
+        (corrente, saida("2026-12-02"), -500),
+        (carteira, entrada("2026-12-02"), 500),
+    ] {
+        assert_eq!(importar_ofx(&mut destino, casa, conta, &linhas), (1, 0, 0));
+        assert_eq!(
+            item(&destino, conta).outro_valor,
+            Some((comum::dia("2026-12-01"), c(valor)))
+        );
+    }
+}

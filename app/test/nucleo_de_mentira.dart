@@ -463,9 +463,10 @@ class NucleoDeMentira with _Importacao, _Captura implements Nucleo {
   @override
   Future<Conta> salvarConta(
     String espaco,
-    String? id,
+    Conta? antes,
     DadosDaConta dados,
   ) async {
+    final id = antes?.id;
     _gravar();
     if (dados.nome.trim().isEmpty) {
       throw const Falha(codigo: 'texto.invalido', esperaS: 0);
@@ -484,9 +485,10 @@ class NucleoDeMentira with _Importacao, _Captura implements Nucleo {
   @override
   Future<Categoria> salvarCategoria(
     String espaco,
-    String? id,
+    Categoria? antes,
     DadosDaCategoria dados,
   ) async {
+    final id = antes?.id;
     _gravar();
     if (dados.nome.trim().isEmpty) {
       throw const Falha(codigo: 'texto.invalido', esperaS: 0);
@@ -511,9 +513,10 @@ class NucleoDeMentira with _Importacao, _Captura implements Nucleo {
   @override
   Future<Movimento> salvarLancamento(
     String espaco,
-    String? id,
+    Movimento? antes,
     DadosDoLancamento dados,
   ) async {
+    final id = antes?.id;
     _gravar();
     if (dados.valor == 0) {
       throw const Falha(codigo: 'lancamento.valor_zero', esperaS: 0);
@@ -546,9 +549,10 @@ class NucleoDeMentira with _Importacao, _Captura implements Nucleo {
   @override
   Future<Movimento> salvarTransferencia(
     String espaco,
-    String? id,
+    Movimento? antes,
     DadosDaTransferencia dados,
   ) async {
+    final id = antes?.id;
     _gravar();
     if (dados.origem == dados.destino) {
       throw const Falha(codigo: 'transferencia.mesma_conta', esperaS: 0);
@@ -737,17 +741,37 @@ class NucleoDeMentira with _Importacao, _Captura implements Nucleo {
   Duration atrasoAoInterpretar = Duration.zero;
 
   @override
-  Future<Rascunho> interpretar(String espaco, String linha) async {
+  Future<Rascunho> interpretar(
+    String espaco,
+    String linha, {
+    bool comValor = false,
+    bool comConta = false,
+  }) async {
     _lancar(() => excecaoAoInterpretar, () => excecaoAoInterpretar = null);
     if (atrasoAoInterpretar > Duration.zero) {
       await Future<void>.delayed(atrasoAoInterpretar);
     }
     final palavras = linha.trim().split(RegExp(r'\s+'))
       ..removeWhere((p) => p.isEmpty);
+    final comCentavos = RegExp(r'^\+?[0-9]+[.,][0-9]{1,2}$');
     final valor = RegExp(r'^\+?[0-9]+([.,][0-9]{1,2})?$');
-    final i = palavras.lastIndexWhere(valor.hasMatch);
+    var i = comValor ? -1 : palavras.lastIndexWhere(comCentavos.hasMatch);
+    if (i < 0 && !comValor) i = palavras.lastIndexWhere(valor.hasMatch);
+    // como o nucleo: o numero inteiro so' e' o valor com certeza se for o unico e fechar a linha (ou so' vierem nomes
+    // de conta e de categoria depois dele); senao pode ser do nome ("loja 24 horas") e volta como duvida
+    final nomes = {
+      for (final c in _dados.contas) _dobra(c.dados.nome),
+      for (final c in _dados.categorias) _dobra(c.dados.nome),
+    };
+    final certo =
+        i >= 0 &&
+        (comCentavos.hasMatch(palavras[i]) ||
+            palavras[i].startsWith('+') ||
+            (palavras.where(valor.hasMatch).length == 1 &&
+                palavras.skip(i + 1).every((p) => nomes.contains(_dobra(p)))));
     int? centavos;
     var entrada = false;
+    final inteira = List.of(palavras);
     if (i >= 0) {
       final texto = palavras.removeAt(i);
       entrada = texto.startsWith('+');
@@ -756,12 +780,22 @@ class NucleoDeMentira with _Importacao, _Captura implements Nucleo {
           int.parse(partes[0]) * 100 +
           (partes.length > 1 ? int.parse(partes[1].padRight(2, '0')) : 0);
     }
+    final comoDinheiro = i < 0
+        ? linha
+        : (List.of(inteira)..[i] = '${inteira[i]},00').join(' ');
+    if (!certo) {
+      palavras
+        ..clear()
+        ..addAll(inteira);
+    }
     String? conta;
     String? categoria;
     for (final palavra in List.of(palavras)) {
-      final achada = _dados.contas
-          .where((c) => _dobra(c.dados.nome) == _dobra(palavra))
-          .firstOrNull;
+      final achada = comConta
+          ? null
+          : _dados.contas
+                .where((c) => _dobra(c.dados.nome) == _dobra(palavra))
+                .firstOrNull;
       if (achada != null) {
         conta = achada.id;
         palavras.remove(palavra);
@@ -776,10 +810,14 @@ class NucleoDeMentira with _Importacao, _Captura implements Nucleo {
       (c) =>
           c.id == categoria && c.dados.natureza == NaturezaDaCategoria.receita,
     );
+    final comSinal = centavos == null || centavos == 0
+        ? null
+        : (entrada || receita ? centavos : -centavos);
     return Rascunho(
-      valor: centavos == null || centavos == 0
+      valor: certo ? comSinal : null,
+      duvida: certo || comSinal == null
           ? null
-          : (entrada || receita ? centavos : -centavos),
+          : ValorEmDuvida(valor: comSinal, linha: comoDinheiro),
       conta: conta,
       categoria: categoria,
       descricao: palavras.join(' '),
@@ -798,28 +836,41 @@ class NucleoDeMentira with _Importacao, _Captura implements Nucleo {
       (m) => !_dados.excluidos.contains(m.id),
     );
     final porFatura = <String, int>{ciclo.faturaDaCompra(hoje): 0};
+    final transferidos = <String, int>{};
+    // o pagamento marcado para depois de hoje fica com a fatura como agendado: ainda nao pagou nada
     var credito = achada.dados.saldoInicial;
+    var marcado = 0;
     for (final m in vivos) {
       if (m.transferencia) {
-        if (m.destino == conta) credito += m.valor;
-        if (m.conta == conta) credito -= m.valor;
+        if (m.destino == conta) {
+          m.data.compareTo(hoje) > 0 ? marcado += m.valor : credito += m.valor;
+        }
+        if (m.conta == conta) {
+          // o saque e' como uma compra: entra na fatura do dia dele
+          final mes = ciclo.faturaDaCompra(m.data);
+          porFatura[mes] = (porFatura[mes] ?? 0) + m.valor;
+          transferidos[mes] = (transferidos[mes] ?? 0) + m.valor;
+        }
       } else if (m.conta == conta) {
         final mes = m.fatura ?? ciclo.faturaDaCompra(m.data);
         porFatura[mes] = (porFatura[mes] ?? 0) - m.valor;
       }
     }
+    final futuro = marcado;
     final faturas = <Fatura>[];
     for (final mes in porFatura.keys.toList()..sort()) {
       final valor = porFatura[mes]!;
       final devido = valor < 0 ? 0 : valor;
       final pago = credito.clamp(0, devido);
       credito = credito - pago - (valor < 0 ? valor : 0);
-      final restante = devido - pago;
+      final agendado = marcado.clamp(0, devido - pago);
+      marcado -= agendado;
+      final restante = devido - pago - agendado;
       final fechamento = ciclo.fechamento(mes);
       final vencimento = ciclo.vencimento(mes);
       final situacao = hoje.compareTo(fechamento) < 0
           ? SituacaoDaFatura.aberta
-          : restante == 0
+          : pago == devido
           ? SituacaoDaFatura.paga
           : hoje.compareTo(vencimento) <= 0
           ? SituacaoDaFatura.fechada
@@ -830,7 +881,9 @@ class NucleoDeMentira with _Importacao, _Captura implements Nucleo {
           fechamento: fechamento,
           vencimento: vencimento,
           valor: valor,
+          transferido: transferidos[mes] ?? 0,
           pago: pago,
+          agendado: agendado,
           restante: restante,
           situacao: situacao,
         ),
@@ -844,7 +897,7 @@ class NucleoDeMentira with _Importacao, _Captura implements Nucleo {
       conta: achada,
       diaFechamento: ciclo.fecha,
       diaVencimento: ciclo.vence,
-      disponivel: limite == null ? null : limite + saldo,
+      disponivel: limite == null ? null : limite + saldo - futuro,
       faturas: faturas,
     );
   }
@@ -949,9 +1002,10 @@ class NucleoDeMentira with _Importacao, _Captura implements Nucleo {
   @override
   Future<ContaFixa> salvarContaFixa(
     String espaco,
-    String? id,
+    ContaFixa? antes,
     DadosDaContaFixa dados,
   ) async {
+    final id = antes?.id;
     _gravar();
     if (dados.valor == 0) {
       throw const Falha(codigo: 'lancamento.valor_zero', esperaS: 0);
@@ -1026,17 +1080,8 @@ class NucleoDeMentira with _Importacao, _Captura implements Nucleo {
         return por != null && !_dados.excluidos.contains(por);
       }
 
-      // como o nucleo: o que caiu ate' a ultima resolvida que ja' venceu ficou para tras
-      var corte = '';
-      for (final (competencia, data) in _ocorrencias(
-        fixa.dados,
-        '0001-01-01',
-        hoje,
-      )) {
-        if (resolvida(competencia) && data.compareTo(corte) > 0) corte = data;
-      }
       for (final (competencia, data) in _ocorrencias(fixa.dados, de, ate)) {
-        if (resolvida(competencia) || data.compareTo(corte) <= 0) continue;
+        if (resolvida(competencia)) continue;
         saida.add(
           Prevista(
             fixa: fixa,
@@ -1171,7 +1216,8 @@ class NucleoDeMentira with _Importacao, _Captura implements Nucleo {
         ..sort((a, b) => a.dados.prazo.compareTo(b.dados.prazo));
 
   @override
-  Future<Meta> salvarMeta(String espaco, String? id, DadosDaMeta dados) async {
+  Future<Meta> salvarMeta(String espaco, Meta? antes, DadosDaMeta dados) async {
+    final id = antes?.id;
     _gravar();
     if (dados.alvo <= 0 || dados.prazo.compareTo(dados.inicio) < 0) {
       throw const Falha(codigo: 'meta.campos', esperaS: 0);

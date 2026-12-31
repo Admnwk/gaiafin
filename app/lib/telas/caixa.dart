@@ -21,7 +21,8 @@ Future<void> abrirCaixa(BuildContext context, Sessao sessao) => Navigator.of(
 
 /// A caixa "A confirmar": as linhas importadas esperando quem usa. Deslizar para a direita confirma com a categoria
 /// sugerida; para a esquerda, descarta. Tocar abre o ajuste. A linha que parece ja' lancada pede Casar ou Novo; a
-/// que parece transferencia (uma ja' feita, ou o outro lado no extrato de outra conta) pede Casar/Juntar ou Novo.
+/// que parece transferencia (uma ja' feita, ou o outro lado no extrato de outra conta) pede Casar/Juntar ou Novo; o
+/// aviso do banco cujo gasto tambem esta' no extrato pede E' o mesmo ou Novo.
 class TelaCaixa extends StatefulWidget {
   const TelaCaixa({super.key, required this.sessao});
 
@@ -129,6 +130,24 @@ class _EstadoDaCaixa extends State<TelaCaixa> with UmaDeCadaVez {
       item,
       () => _sessao.nucleo.casarItem(item.id, candidato.id),
       'Juntado com o que já estava lançado.',
+    );
+  }
+
+  Future<void> _juntarAoExtrato(ItemDaCaixa item) async {
+    var linha = item.noExtrato.first;
+    if (item.noExtrato.length > 1) {
+      final hoje = _sessao.dia;
+      final i = await escolherOpcao(context, 'Qual linha do extrato?', [
+        for (final l in item.noExtrato)
+          '${l.descricao} · ${diaCurto(l.data, hoje)} · ${dinheiro(l.valor)}',
+      ]);
+      if (i == null || !mounted) return;
+      linha = item.noExtrato[i];
+    }
+    await _gravar(
+      item,
+      () => _sessao.nucleo.juntarAoExtrato(item.id, linha.id),
+      'Ficou só a linha do extrato, para você confirmar.',
     );
   }
 
@@ -277,6 +296,7 @@ class _EstadoDaCaixa extends State<TelaCaixa> with UmaDeCadaVez {
             aoConfirmar: () => _confirmar(item),
             aoDescartar: () => _descartar(item),
             aoCasar: () => _casar(item),
+            aoJuntarAoExtrato: () => _juntarAoExtrato(item),
             aoCasarTransferencia: () => _casarTransferencia(item),
             aoParear: () => _parear(item),
             aoAjustar: () => _ajustar(item),
@@ -316,9 +336,11 @@ String _nomeNa(Sessao sessao, String? conta) {
   return achada?.dados.nome ?? 'Conta excluída';
 }
 
-/// A linha pede decisao: parece ja' lancada ou parece transferencia.
+/// A linha pede decisao: parece ja' lancada, parece transferencia ou veio antes com outro valor.
 bool _temDuvida(ItemDaCaixa item) =>
     item.candidatos.isNotEmpty ||
+    item.noExtrato.isNotEmpty ||
+    item.outroValor != null ||
     item.transferencias.isNotEmpty ||
     item.pares.isNotEmpty;
 
@@ -344,6 +366,21 @@ class _Recado extends StatelessWidget {
   }
 }
 
+/// Uma duvida da linha: o texto e, quando ha', o botao que a resolve.
+class _Pergunta {
+  const _Pergunta({
+    required this.chave,
+    required this.texto,
+    this.acao,
+    this.aoResolver,
+  });
+
+  final String chave;
+  final String texto;
+  final String? acao;
+  final VoidCallback? aoResolver;
+}
+
 class _LinhaDaCaixa extends StatelessWidget {
   const _LinhaDaCaixa({
     super.key,
@@ -352,6 +389,7 @@ class _LinhaDaCaixa extends StatelessWidget {
     required this.aoConfirmar,
     required this.aoDescartar,
     required this.aoCasar,
+    required this.aoJuntarAoExtrato,
     required this.aoCasarTransferencia,
     required this.aoParear,
     required this.aoAjustar,
@@ -362,6 +400,7 @@ class _LinhaDaCaixa extends StatelessWidget {
   final VoidCallback aoConfirmar;
   final VoidCallback aoDescartar;
   final VoidCallback aoCasar;
+  final VoidCallback aoJuntarAoExtrato;
   final VoidCallback aoCasarTransferencia;
   final VoidCallback aoParear;
   final VoidCallback aoAjustar;
@@ -369,28 +408,82 @@ class _LinhaDaCaixa extends StatelessWidget {
   String _nomeDa(String? conta) => _nomeNa(sessao, conta);
 
   /// Uma pergunta da linha com o botao que resolve; a ultima leva tambem o Novo (lancar como veio).
-  Widget _pergunta(
-    ThemeData tema, {
-    required Key chave,
-    required String texto,
-    required String acao,
-    required VoidCallback aoResolver,
-    required bool comNovo,
-  }) => Padding(
-    padding: const .fromLTRB(72, 0, 16, 8),
-    child: Row(
-      children: [
-        Expanded(child: Text(texto, style: tema.textTheme.bodySmall)),
-        TextButton(key: chave, onPressed: aoResolver, child: Text(acao)),
-        if (comNovo)
-          TextButton(
-            key: Key('novo_${item.id}'),
-            onPressed: aoConfirmar,
-            child: const Text('Novo'),
+  Widget _pergunta(ThemeData tema, _Pergunta pergunta, {required bool ultima}) {
+    final acao = pergunta.acao;
+    return Padding(
+      padding: const .fromLTRB(72, 0, 16, 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(pergunta.texto, style: tema.textTheme.bodySmall),
           ),
-      ],
-    ),
-  );
+          if (acao != null)
+            TextButton(
+              key: Key('${pergunta.chave}_${item.id}'),
+              onPressed: pergunta.aoResolver,
+              child: Text(acao),
+            ),
+          if (ultima)
+            TextButton(
+              key: Key('novo_${item.id}'),
+              onPressed: aoConfirmar,
+              child: const Text('Novo'),
+            ),
+        ],
+      ),
+    );
+  }
+
+  List<_Pergunta> _perguntas() {
+    String dia(String data) => diaCurto(data, sessao.dia);
+    String eMais(int quantos) => quantos > 1 ? ' (e mais ${quantos - 1})' : '';
+    return [
+      if (item.outroValor case final antes?)
+        _Pergunta(
+          chave: 'outro_valor',
+          texto:
+              'O banco já tinha mandado uma linha com este código, de ${dinheiro(antes.valor)} em ${dia(antes.data)}. '
+              'Se for a mesma compra, descarte esta${antes.valor == item.valor ? '' : ' e corrija o valor da outra'}.',
+        ),
+      if (item.candidatos.firstOrNull case final candidato?)
+        _Pergunta(
+          chave: 'casar',
+          texto:
+              'Já lançado? "${candidato.descricao}" em ${dia(candidato.data)}'
+              '${eMais(item.candidatos.length)}',
+          acao: 'Casar',
+          aoResolver: aoCasar,
+        ),
+      if (item.noExtrato.firstOrNull case final linha?)
+        _Pergunta(
+          chave: 'juntar_ao_extrato',
+          texto:
+              'O mesmo gasto que "${linha.descricao}" do extrato, em ${dia(linha.data)}?'
+              '${eMais(item.noExtrato.length)}',
+          acao: 'É o mesmo',
+          aoResolver: aoJuntarAoExtrato,
+        ),
+      if (item.transferencias.firstOrNull case final transferencia?)
+        _Pergunta(
+          chave: 'casar_transferencia',
+          texto:
+              'É a transferência ${_nomeDa(transferencia.conta)} → '
+              '${_nomeDa(transferencia.destino)} de ${dia(transferencia.data)}?'
+              '${eMais(item.transferencias.length)}',
+          acao: 'Casar',
+          aoResolver: aoCasarTransferencia,
+        ),
+      if (item.pares.firstOrNull case final par?)
+        _Pergunta(
+          chave: 'parear',
+          texto:
+              'Transferência? "${par.descricao}" em ${_nomeDa(par.conta)}, '
+              '${dia(par.data)}${eMais(item.pares.length)}',
+          acao: 'Juntar',
+          aoResolver: aoParear,
+        ),
+    ];
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -399,10 +492,7 @@ class _LinhaDaCaixa extends StatelessWidget {
     final categoria = sessao.categoria(item.categoria);
     final conta = sessao.conta(item.conta);
     final duvida = _temDuvida(item);
-    final candidato = item.candidatos.firstOrNull;
-    final transferencia = item.transferencias.firstOrNull;
-    final par = item.pares.firstOrNull;
-    String eMais(int quantos) => quantos > 1 ? ' (e mais ${quantos - 1})' : '';
+    final perguntas = _perguntas();
     final linha = ListTile(
       leading: Marca(
         cor: categoria?.dados.cor,
@@ -420,40 +510,8 @@ class _LinhaDaCaixa extends StatelessWidget {
       crossAxisAlignment: .stretch,
       children: [
         linha,
-        if (candidato != null)
-          _pergunta(
-            tema,
-            chave: Key('casar_${item.id}'),
-            texto:
-                'Já lançado? "${candidato.descricao}" em ${diaCurto(candidato.data, sessao.dia)}'
-                '${eMais(item.candidatos.length)}',
-            acao: 'Casar',
-            aoResolver: aoCasar,
-            comNovo: transferencia == null && par == null,
-          ),
-        if (transferencia != null)
-          _pergunta(
-            tema,
-            chave: Key('casar_transferencia_${item.id}'),
-            texto:
-                'É a transferência ${_nomeDa(transferencia.conta)} → '
-                '${_nomeDa(transferencia.destino)} de ${diaCurto(transferencia.data, sessao.dia)}?'
-                '${eMais(item.transferencias.length)}',
-            acao: 'Casar',
-            aoResolver: aoCasarTransferencia,
-            comNovo: par == null,
-          ),
-        if (par != null)
-          _pergunta(
-            tema,
-            chave: Key('parear_${item.id}'),
-            texto:
-                'Transferência? "${par.descricao}" em ${_nomeDa(par.conta)}, '
-                '${diaCurto(par.data, sessao.dia)}${eMais(item.pares.length)}',
-            acao: 'Juntar',
-            aoResolver: aoParear,
-            comNovo: true,
-          ),
+        for (final (i, pergunta) in perguntas.indexed)
+          _pergunta(tema, pergunta, ultima: i == perguntas.length - 1),
       ],
     );
     return Dismissible(

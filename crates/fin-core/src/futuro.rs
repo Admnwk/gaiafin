@@ -8,7 +8,7 @@
 //! saidas atrasadas, de qualquer mes, contam no proprio dia consultado; as entradas atrasadas nao contam) e as
 //! faturas dos cartoes no dia do vencimento. O que esta'
 //! no cartao pesa no dia em que a fatura vence, nao no dia da compra; conta fixa lancada no cartao entra na
-//! fatura dela.
+//! fatura dela, e o credito do cartao cobre essa fatura antes de sair dinheiro da conta.
 
 use crate::banco::Banco;
 use crate::Erro;
@@ -81,7 +81,7 @@ impl Banco {
             }
         }
         // o que as contas fixas previstas poem nas faturas, por cartao e fatura (positivo = a pagar)
-        let mut nas_faturas: BTreeMap<(Id, Mes), Dinheiro> = BTreeMap::new();
+        let mut nas_faturas: HashMap<Id, BTreeMap<Mes, Dinheiro>> = HashMap::new();
         // todas as atrasadas, nao so' as deste mes: a conta esquecida ha' tres meses ainda vai sair do caixa
         let desde = Data::nova(Data::ANO_MINIMO, 1, 1)?;
         for prevista in self.previstas(espaco, desde, ate, hoje)? {
@@ -98,7 +98,11 @@ impl Banco {
                 Some(conta) => {
                     if let Some(ciclo) = conta.ciclo() {
                         let mes = ciclo.fatura_da_compra(prevista.data)?;
-                        let devido = nas_faturas.entry((conta.id, mes)).or_default();
+                        let devido = nas_faturas
+                            .entry(conta.id)
+                            .or_default()
+                            .entry(mes)
+                            .or_default();
                         *devido = devido.subtrair(fixa.valor)?;
                     }
                 }
@@ -106,19 +110,12 @@ impl Banco {
             }
         }
         for conta in contas.values().filter(|c| c.ciclo().is_some()) {
-            let cartao = self.cartao(conta.id, hoje)?;
-            for fatura in &cartao.faturas {
-                let devido = nas_faturas.entry((conta.id, fatura.mes)).or_default();
-                *devido = devido.somar(fatura.restante)?;
-            }
-            for ((id, mes), devido) in nas_faturas.range((conta.id, Mes::novo(1900, 1)?)..) {
-                if *id != conta.id {
-                    break;
-                }
-                let vencimento = cartao.ciclo.vencimento(*mes);
-                // fatura com credito (devido negativo) nao vira entrada de caixa: o credito so' abate a fatura
-                if devido.centavos().is_positive() && vencimento <= ate {
-                    somar(vencimento, devido.oposto()?)?;
+            let previsto = nas_faturas.remove(&conta.id).unwrap_or_default(); // CALADO-OK: cartao sem conta fixa nao tem previsto
+                                                                              // a fatura com credito nao vira entrada de caixa: o credito so' abate as faturas (`restante` nunca e'
+                                                                              // negativo)
+            for fatura in self.cartao_com(conta.id, hoje, &previsto)?.faturas {
+                if fatura.restante.centavos().is_positive() && fatura.vencimento <= ate {
+                    somar(fatura.vencimento, fatura.restante.oposto()?)?;
                 }
             }
         }

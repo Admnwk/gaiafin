@@ -7,7 +7,7 @@
 use fin_ffi::api::importacao::{
     caixa, casar_item, confirmar_item, confirmar_itens, descartar_item, importar_arquivo,
     itens_na_caixa, ler_arquivo, regras, salvar_regra, AjusteDoItem, DestinoDaConta,
-    FormatoDoArquivo, MoldeDaPlanilha, MotivoDaNaoLida, OrigemDoMolde, TipoNoArquivo,
+    FormatoDoArquivo, MoldeDaPlanilha, MotivoDaNaoLida, OrigemDoMolde, TipoNoArquivo, ValorDeAntes,
 };
 use fin_ffi::api::{
     criar_espaco, criar_guarda, excluir, fechar, restaurar, salvar_categoria, salvar_conta,
@@ -88,6 +88,7 @@ fn destino(indice: u32, conta: &str) -> DestinoDaConta {
     DestinoDaConta {
         indice,
         conta: conta.to_string(),
+        como_reais: false,
     }
 }
 
@@ -257,7 +258,7 @@ fn ofx_de_duas_contas_vai_para_a_caixa_e_o_arquivo_repetido_so_conta() {
     assert_eq!(regra.contem, "cafe");
     let mesma = salvar_regra(
         espaco.clone(),
-        Some(regra.id.clone()),
+        Some(regra.clone()),
         "CAFE".to_string(),
         mercado.clone(),
     )
@@ -419,7 +420,7 @@ fn o_ajuste_troca_valor_dia_e_fatura_e_a_regra_alterada_muda_texto_e_categoria()
         salvar_regra(espaco.clone(), None, "cafe".to_string(), mercado.clone()).expect("regra");
     let texto_novo = salvar_regra(
         espaco.clone(),
-        Some(regra.id.clone()),
+        Some(regra.clone()),
         "Pão".to_string(),
         mercado.clone(),
     )
@@ -430,7 +431,7 @@ fn o_ajuste_troca_valor_dia_e_fatura_e_a_regra_alterada_muda_texto_e_categoria()
     );
     let outra_categoria = salvar_regra(
         espaco.clone(),
-        Some(regra.id.clone()),
+        Some(texto_novo.clone()),
         "PAO".to_string(),
         padaria.clone(),
     )
@@ -590,4 +591,75 @@ fn molde_de_debito_e_credito_com_data_ano_primeiro_vai_e_volta_pela_ponte() {
         Some((OrigemDoMolde::Escolhido, palpite.molde))
     );
     assert_eq!(escolhido.contas[0].linhas, 4);
+}
+
+/// Um extrato de uma compra so', na moeda.
+fn extrato(moeda: &str, fitid: &str, dia: &str, valor: &str) -> Vec<u8> {
+    format!(
+        "OFXHEADER:100\nDATA:OFXSGML\nVERSION:102\nCHARSET:1252\n\n<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS>\
+         <CURDEF>{moeda}<BANKACCTFROM><BANKID>001<ACCTID>12345<ACCTTYPE>CHECKING</BANKACCTFROM><BANKTRANLIST>\
+         <STMTTRN><TRNTYPE>DEBIT<DTPOSTED>{dia}<TRNAMT>{valor}<FITID>{fitid}<MEMO>HOTEL</STMTTRN>\
+         </BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>"
+    )
+    .into_bytes()
+}
+
+#[test]
+fn conta_em_outra_moeda_so_entra_com_a_decisao_de_quem_usa() {
+    let (_b, espaco) = bancada();
+    let corrente = conta(&espaco, "Corrente", TipoDeConta::Corrente);
+    let dolar = extrato("USD", "U1", "20261210", "-100.00");
+    let lido = ler_arquivo(espaco.clone(), dolar.clone(), None).expect("ler");
+    assert_eq!(lido.contas[0].moeda.as_deref(), Some("USD"));
+    let como = |como_reais: bool| {
+        importar_arquivo(
+            espaco.clone(),
+            dolar.clone(),
+            None,
+            vec![DestinoDaConta {
+                como_reais,
+                ..destino(0, &corrente)
+            }],
+        )
+    };
+    assert_eq!(codigo(como(false)), "importar.moeda");
+    assert_eq!(itens_na_caixa(espaco.clone()), Ok(0));
+    assert_eq!(como(true).expect("importar")[0].novas, 1);
+    assert_eq!(caixa(espaco.clone()).expect("caixa")[0].valor, -10_000);
+    let real = extrato("BRL", "R1", "20261211", "-1.00");
+    let lido = ler_arquivo(espaco, real, None).expect("ler");
+    assert_eq!(lido.contas[0].moeda, None);
+}
+
+#[test]
+fn a_linha_mandada_de_novo_com_outro_valor_diz_o_valor_de_antes() {
+    let (_b, espaco) = bancada();
+    let corrente = conta(&espaco, "Corrente", TipoDeConta::Corrente);
+    let importar = |dia: &str, valor: &str| {
+        importar_arquivo(
+            espaco.clone(),
+            extrato("BRL", "H", dia, valor),
+            None,
+            vec![destino(0, &corrente)],
+        )
+        .expect("importar");
+    };
+    importar("20261210", "-100.00");
+    let reserva = caixa(espaco.clone()).expect("caixa").remove(0);
+    assert_eq!(reserva.outro_valor, None);
+    confirmar_itens(vec![reserva.id]).expect("confirmar");
+    importar("20261213", "-105.00");
+    let final_ = caixa(espaco).expect("caixa").remove(0);
+    assert_eq!(
+        final_.outro_valor,
+        Some(ValorDeAntes {
+            data: "2026-12-10".to_string(),
+            valor: -10_000
+        })
+    );
+    assert_eq!(
+        codigo(confirmar_itens(vec![final_.id.clone()])),
+        "importar.tem_duvida"
+    );
+    assert!(confirmar_item(final_.id, sem_ajuste(None)).is_ok());
 }

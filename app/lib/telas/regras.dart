@@ -186,7 +186,7 @@ class _EstadoDaRegra extends State<TelaRegra> with UmaDeCadaVez {
     return _fazer(
       () => _sessao.nucleo.salvarRegra(
         _sessao.espaco,
-        widget.regra?.id,
+        widget.regra,
         _texto.text,
         categoria,
       ),

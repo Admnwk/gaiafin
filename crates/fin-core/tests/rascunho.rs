@@ -14,7 +14,7 @@ use fin_core::tipos::texto::DESCRICAO_MAXIMA;
 use fin_core::tipos::{
     CamposCategoria, CamposConta, CamposLancamento, Categoria, Conta, Id, Lancamento, Natureza,
 };
-use fin_core::Rascunho;
+use fin_core::{Escolhido, Rascunho, ValorEmDuvida};
 
 /// Uma casa com tres contas e cinco categorias, sem nenhum lancamento.
 struct Casa {
@@ -58,10 +58,23 @@ fn casa(banco: &mut Banco) -> Casa {
 fn r(centavos: i64, conta: Option<Id>, categoria: Option<Id>, descricao: &str) -> Rascunho {
     Rascunho {
         valor: (centavos != 0).then(|| c(centavos)),
+        duvida: None,
         conta,
         categoria,
         descricao: descricao.to_string(),
     }
+}
+
+/// O rascunho sem conta nem categoria em que o numero pode ser o valor: os centavos dele, a linha com ele escrito como
+/// dinheiro e a descricao, em que ele continua.
+fn em_duvida(centavos: i64, linha: &str, descricao: &str) -> Result<Rascunho, fin_core::Erro> {
+    Ok(Rascunho {
+        duvida: Some(ValorEmDuvida {
+            valor: c(centavos),
+            linha: linha.to_string(),
+        }),
+        ..r(0, None, None, descricao)
+    })
 }
 
 fn lancar(
@@ -145,8 +158,11 @@ fn o_valor_e_a_ultima_palavra_de_valor_com_preferencia_para_a_que_tem_centavos()
     assert_eq!(le("uber 23,50 99"), so(-2350, "uber 99"));
     assert_eq!(le("23,50 uber 99"), so(-2350, "uber 99"));
     assert_eq!(le("10,00 uber 23,50"), so(-2350, "10,00 uber"));
-    // sem centavos em nenhuma, vale a ultima
-    assert_eq!(le("cinema 30 2"), so(-200, "cinema 30"));
+    // dois numeros sem centavos: nao da' para saber qual e' o valor
+    assert_eq!(
+        le("cinema 30 2"),
+        em_duvida(-200, "cinema 30 2,00", "cinema 30 2")
+    );
     assert_eq!(le("cinema 30"), so(-3000, "cinema"));
     // as formas de escrever o valor
     assert_eq!(le("84.90 padaria"), so(-8490, "padaria"));
@@ -243,7 +259,7 @@ fn o_nome_e_achado_inteiro_por_uma_palavra_ou_pelo_comeco() {
     assert_eq!(le("10 conta"), Ok(r(-1000, Some(k.conta_azul), None, "")));
     assert_eq!(le("10 poup"), Ok(r(-1000, Some(k.poupanca), None, "")));
     assert_eq!(le("10 POUPANCA"), Ok(r(-1000, Some(k.poupanca), None, "")));
-    assert_eq!(le("10 pou"), Ok(r(-1000, None, None, "pou")));
+    assert_eq!(le("10 pou"), em_duvida(-1000, "10,00 pou", "10 pou"));
     assert_eq!(
         le("padaria 10 cart"),
         Ok(r(-1000, Some(k.carteira), None, "padaria"))
@@ -526,7 +542,7 @@ fn arquivado_excluido_e_de_outro_espaco_nao_sao_achados() {
     let categoria_da_praia = categoria(banco, praia, "Sorvete", None).id;
     assert_eq!(
         banco.interpretar(k.id, "sorvete 10 quiosque"),
-        Ok(r(-1000, None, None, "sorvete quiosque"))
+        em_duvida(-1000, "sorvete 10,00 quiosque", "sorvete 10 quiosque")
     );
     assert_eq!(
         banco.interpretar(praia, "sorvete 10 quiosque"),
@@ -539,14 +555,14 @@ fn arquivado_excluido_e_de_outro_espaco_nao_sao_achados() {
     );
     assert_eq!(
         banco.interpretar(praia, "mercado 10 carteira"),
-        Ok(r(-1000, None, None, "mercado carteira"))
+        em_duvida(-1000, "mercado 10,00 carteira", "mercado 10 carteira")
     );
 
     arquivar_conta(banco, k.carteira, true);
     arquivar_categoria(banco, k.mercado);
     assert_eq!(
         banco.interpretar(k.id, "mercado 10 carteira"),
-        Ok(r(-1000, None, None, "mercado carteira"))
+        em_duvida(-1000, "mercado 10,00 carteira", "mercado 10 carteira")
     );
     arquivar_conta(banco, k.carteira, false);
     assert_eq!(
@@ -557,7 +573,7 @@ fn arquivado_excluido_e_de_outro_espaco_nao_sao_achados() {
     banco.excluir::<Categoria>(k.lazer).expect("excluir");
     assert_eq!(
         banco.interpretar(k.id, "lazer 10 carteira"),
-        Ok(r(-1000, None, None, "lazer carteira"))
+        em_duvida(-1000, "lazer 10,00 carteira", "lazer 10 carteira")
     );
 }
 
@@ -577,5 +593,171 @@ fn a_descricao_cabe_no_limite() {
             .expect("interpretar")
             .descricao,
         "a".repeat(200)
+    );
+}
+
+#[test]
+fn numero_que_pode_ser_do_nome_vira_duvida_e_nao_valor() {
+    let mut b = bancada();
+    let k = casa(&mut b.banco);
+    let le = |linha: &str| b.banco.interpretar(k.id, linha);
+    for (linha, centavos, escrita) in [
+        ("loja 24 horas", -2400, "loja 24,00 horas"),
+        ("99 taxi", -9900, "99,00 taxi"),
+        ("posto km 32", -3200, "posto km 32,00"),
+        ("consulta dia 15", -1500, "consulta dia 15,00"),
+        ("estacionamento VAGA 7", -700, "estacionamento VAGA 7,00"),
+        ("ipva 2026", -202_600, "ipva 2026,00"),
+        ("bar 10 amigos", -1000, "bar 10,00 amigos"),
+    ] {
+        assert_eq!(le(linha), em_duvida(centavos, escrita, linha), "{linha}");
+    }
+    // escrito como dinheiro, ou no lugar do valor, nao ha' duvida
+    for (linha, centavos, descricao) in [
+        ("loja 24,00 horas", -2400, "loja horas"),
+        ("R$ 99 taxi", -9900, "taxi"),
+        ("r$99 taxi", -9900, "taxi"),
+        ("-24 horas", -2400, "horas"),
+        ("posto km R$ 32", -3200, "posto km"),
+        ("posto 32", -3200, "posto"),
+        (
+            "50 no aeroporto novo 2026,00",
+            -202_600,
+            "50 no aeroporto novo",
+        ),
+        ("aluguel 2019", -201_900, "aluguel"),
+        ("aluguel 2040", -204_000, "aluguel"),
+    ] {
+        assert_eq!(le(linha), Ok(r(centavos, None, None, descricao)), "{linha}");
+    }
+    assert_eq!(
+        le("feira 50 da carteira"),
+        Ok(r(-5000, Some(k.carteira), Some(k.feira), "feira da"))
+    );
+    // a duvida leva o sinal da categoria, a conta pelo nome inteiro sai da descricao e fica na linha
+    assert_eq!(
+        le("salario 13 terceiro carteira"),
+        Ok(Rascunho {
+            duvida: Some(ValorEmDuvida {
+                valor: c(1300),
+                linha: "salario 13,00 terceiro carteira".to_string(),
+            }),
+            ..r(0, Some(k.carteira), Some(k.salario), "salario 13 terceiro")
+        })
+    );
+    // zero nao pergunta nada; o que nao cabe num registro (um telefone) e' texto
+    assert_eq!(le("0 taxi"), Ok(r(0, None, None, "0 taxi")));
+    assert_eq!(
+        le("pix 11987654321"),
+        Ok(r(0, None, None, "pix 11987654321"))
+    );
+}
+
+#[test]
+fn o_meio_escrito_com_ponto_nao_vira_quinhentos() {
+    let mut b = bancada();
+    let k = casa(&mut b.banco);
+    assert_eq!(
+        b.banco.interpretar(k.id, "cafe 0.500"),
+        Ok(r(0, None, None, "cafe 0.500"))
+    );
+    assert_eq!(
+        b.banco.interpretar(k.id, "cafe 0.50"),
+        Ok(r(-50, None, None, "cafe"))
+    );
+}
+
+#[test]
+fn o_que_ja_foi_escolhido_fora_da_linha_nao_e_procurado_nela() {
+    let mut b = bancada();
+    let k = casa(&mut b.banco);
+    let le = |valor: bool, conta: bool| {
+        b.banco
+            .interpretar_com(k.id, "feira 84,90 carteira", Escolhido { valor, conta })
+    };
+    let feira = Some(k.feira);
+    assert_eq!(
+        le(false, false),
+        Ok(r(-8490, Some(k.carteira), feira, "feira"))
+    );
+    assert_eq!(
+        le(true, false),
+        Ok(r(0, Some(k.carteira), feira, "feira 84,90"))
+    );
+    assert_eq!(le(false, true), Ok(r(-8490, None, feira, "feira carteira")));
+    assert_eq!(
+        le(true, true),
+        Ok(r(0, None, feira, "feira 84,90 carteira"))
+    );
+    assert_eq!(
+        b.banco.interpretar_com(
+            k.id,
+            "99 taxi",
+            Escolhido {
+                valor: true,
+                conta: false
+            }
+        ),
+        Ok(r(0, None, None, "99 taxi"))
+    );
+    // com o valor trocado na tela, o numero volta para a descricao, e a conta escrita pela metade depois dele nao
+    let nubank = conta(&mut b.banco, k.id, "Nubank").id;
+    let com_valor = Escolhido {
+        valor: true,
+        conta: false,
+    };
+    for (linha, descricao) in [
+        ("50 mercado nuba", "50 mercado"),
+        ("nuba 24 horas", "nuba 24 horas"),
+    ] {
+        let lido = b
+            .banco
+            .interpretar_com(k.id, linha, com_valor)
+            .expect("ler");
+        assert_eq!((lido.valor, lido.descricao.as_str()), (None, descricao));
+        assert_eq!(
+            lido.conta == Some(nubank),
+            descricao == "50 mercado",
+            "{linha}"
+        );
+    }
+}
+
+#[test]
+fn o_rotulo_pede_a_duvida_tambem_antes_de_um_nome_e_o_dinheiro_escrito_ganha_do_numero_solto() {
+    let mut b = bancada();
+    let k = casa(&mut b.banco);
+    let le = |linha: &str| b.banco.interpretar(k.id, linha).expect("ler");
+    for linha in ["km 32 carteira", "loja 24 mercado", "dia 15 feira"] {
+        let lido = le(linha);
+        assert_eq!(lido.valor, None, "{linha}");
+        assert!(lido.duvida.is_some(), "{linha}");
+    }
+    for (linha, centavos) in [
+        ("almoco R$ 50 loja 24", -5000),
+        ("almoco R$50 loja 24", -5000),
+        ("uber +30 sala 3", 3000),
+        ("almoco 8,50 loja R$ 24", -850),
+    ] {
+        let lido = le(linha);
+        assert_eq!(lido.valor, Some(c(centavos)), "{linha}");
+        assert_eq!(lido.duvida, None, "{linha}");
+    }
+}
+
+#[test]
+fn aceita_a_duvida_a_conta_escrita_depois_do_numero_continua_valendo() {
+    let mut b = bancada();
+    let k = casa(&mut b.banco);
+    lancar(&mut b.banco, k.id, k.carteira, None, "padaria");
+    let duvida = b
+        .banco
+        .interpretar(k.id, "cinema 30 azul shopping")
+        .expect("ler")
+        .duvida
+        .expect("duvida");
+    assert_eq!(
+        b.banco.interpretar(k.id, &duvida.linha),
+        Ok(r(-3000, Some(k.conta_azul), None, "cinema shopping"))
     );
 }

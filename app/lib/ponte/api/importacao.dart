@@ -14,7 +14,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `contagem`, `erro_de_leitura`, `ler`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Lido`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `try_from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `try_from`
 
 /// Le o arquivo sem gravar nada: as contas dele (com a conta do app que lembra cada numero), o que ficou de fora,
 /// os avisos, o molde da planilha e se o mesmo arquivo ja' entrou. `molde` vazio usa o lembrado pelo cabecalho ou
@@ -40,7 +40,8 @@ Future<ArquivoLido> lerArquivo({
 /// so' a conta como repetida).
 ///
 /// # Errors
-/// `importar.destino` sem destino, com conta do arquivo que nao existe ou repetida; os de [`ler_arquivo`]; ou a
+/// `importar.destino` sem destino, com conta do arquivo que nao existe ou repetida; `importar.moeda` se a conta do
+/// arquivo e' de outra moeda e o destino nao diz [`DestinoDaConta::como_reais`]; os de [`ler_arquivo`]; ou a
 /// [`Falha`] com o codigo do erro do nucleo.
 Future<List<ResumoDaImportacao>> importarArquivo({
   required String espaco,
@@ -84,7 +85,7 @@ Future<Movimento> confirmarItem({
 /// Confirma os itens de uma vez, cada um com a categoria sugerida: todos entram, ou nenhum.
 ///
 /// # Errors
-/// Os de [`confirmar_item`], do primeiro item que falhar.
+/// `importar.tem_duvida` se algum pedir decisao agora (a lista lida antes pode estar velha); os de [`confirmar_item`], do primeiro item que falhar.
 Future<List<Movimento>> confirmarItens({required List<String> itens}) =>
     RustLib.instance.api.crateApiImportacaoConfirmarItens(itens: itens);
 
@@ -95,11 +96,24 @@ Future<List<Movimento>> confirmarItens({required List<String> itens}) =>
 Future<void> descartarItem({required String item}) =>
     RustLib.instance.api.crateApiImportacaoDescartarItem(item: item);
 
-/// Casa o item com um lancamento ja' digitado: o lancamento fica como esta' e ganha a identidade da linha.
+/// O aviso e a linha do extrato, os dois pendentes, sao o mesmo gasto: o aviso sai da caixa e a linha fica.
+///
+/// # Errors
+/// `registro.nao_encontrado` se um dos itens ja' foi resolvido; `importar.nao_casa` se nao forem um aviso e uma linha
+/// do extrato da mesma conta e do mesmo valor.
+Future<void> juntarAoExtrato({
+  required String aviso,
+  required String doExtrato,
+}) => RustLib.instance.api.crateApiImportacaoJuntarAoExtrato(
+  aviso: aviso,
+  doExtrato: doExtrato,
+);
+
+/// Casa o item com um lancamento ja' feito: o lancamento fica como esta' e ganha a identidade da linha.
 ///
 /// # Errors
 /// `registro.nao_encontrado` se o item ja' foi resolvido ou o lancamento nao existe; `importar.nao_casa` se o
-/// lancamento nao serve (outra conta, outro valor, excluido, ja' veio de extrato).
+/// lancamento nao serve (outra conta, outro valor, excluido, ja' veio de extrato ou ja' tem aviso deste aplicativo).
 Future<Movimento> casarItem({
   required String item,
   required String lancamento,
@@ -159,20 +173,20 @@ Future<Movimento> parearItens({required String item, required String outro}) =>
 Future<List<Regra>> regras({required String espaco}) =>
     RustLib.instance.api.crateApiImportacaoRegras(espaco: espaco);
 
-/// Grava a regra: sem identificador cria uma no espaco; com identificador altera so' o que mudou. Excluir e
-/// restaurar sao os de sempre, com [`super::TipoDeRegistro::Regra`].
+/// Grava a regra: sem `antes` cria uma no espaco; com `antes` (a regra como a tela a leu) altera so' o que mudou.
+/// Excluir e restaurar sao os de sempre, com [`super::TipoDeRegistro::Regra`].
 ///
 /// # Errors
-/// `texto.invalido` com texto vazio; `registro.referencia` com categoria que nao esta' viva; ou a [`Falha`] com o
-/// codigo do erro do nucleo.
+/// `texto.invalido` com texto vazio; `registro.referencia` com categoria que nao esta' viva; `registro.mudou` se o
+/// mesmo campo mudou em outro lugar depois de lido; ou a [`Falha`] com o codigo do erro do nucleo.
 Future<Regra> salvarRegra({
   required String espaco,
-  String? id,
+  Regra? antes,
   required String contem,
   required String categoria,
 }) => RustLib.instance.api.crateApiImportacaoSalvarRegra(
   espaco: espaco,
-  id: id,
+  antes: antes,
   contem: contem,
   categoria: categoria,
 );
@@ -307,6 +321,9 @@ class ContaNoArquivo {
   /// O tipo segundo o arquivo.
   final TipoNoArquivo tipo;
 
+  /// A moeda dos valores, quando o arquivo diz que nao e' o real: importar pede [`DestinoDaConta::como_reais`].
+  final String? moeda;
+
   /// O saldo informado, em centavos.
   final PlatformInt64? saldo;
 
@@ -329,6 +346,7 @@ class ContaNoArquivo {
     this.banco,
     this.numero,
     required this.tipo,
+    this.moeda,
     this.saldo,
     this.saldoEm,
     required this.linhas,
@@ -342,6 +360,7 @@ class ContaNoArquivo {
       banco.hashCode ^
       numero.hashCode ^
       tipo.hashCode ^
+      moeda.hashCode ^
       saldo.hashCode ^
       saldoEm.hashCode ^
       linhas.hashCode ^
@@ -357,6 +376,7 @@ class ContaNoArquivo {
           banco == other.banco &&
           numero == other.numero &&
           tipo == other.tipo &&
+          moeda == other.moeda &&
           saldo == other.saldo &&
           saldoEm == other.saldoEm &&
           linhas == other.linhas &&
@@ -373,10 +393,17 @@ class DestinoDaConta {
   /// A conta do app.
   final String conta;
 
-  const DestinoDaConta({required this.indice, required this.conta});
+  /// Quem usa sabe que o arquivo diz outra moeda e quer os numeros como reais, sem conversao.
+  final bool comoReais;
+
+  const DestinoDaConta({
+    required this.indice,
+    required this.conta,
+    required this.comoReais,
+  });
 
   @override
-  int get hashCode => indice.hashCode ^ conta.hashCode;
+  int get hashCode => indice.hashCode ^ conta.hashCode ^ comoReais.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -384,7 +411,8 @@ class DestinoDaConta {
       other is DestinoDaConta &&
           runtimeType == other.runtimeType &&
           indice == other.indice &&
-          conta == other.conta;
+          conta == other.conta &&
+          comoReais == other.comoReais;
 }
 
 /// De que tipo e' o arquivo.
@@ -422,8 +450,15 @@ class ItemDaCaixa {
   /// A categoria que as regras sugerem agora.
   final String? categoria;
 
-  /// "Ja' lancado?": os lancamentos digitados que podem ser esta linha, o mais provavel primeiro.
+  /// "Ja' lancado?": os lancamentos que podem ser esta linha, o mais provavel primeiro.
   final List<Movimento> candidatos;
+
+  /// So' no aviso: as linhas pendentes do extrato da mesma conta que podem ser o mesmo gasto, a mais provavel
+  /// primeiro (ver [`juntar_ao_extrato`]).
+  final List<ParNaCaixa> noExtrato;
+
+  /// O banco ja' mandou, com o mesmo numero, o que pode ser esta linha em outro dia ou com outro valor.
+  final ValorDeAntes? outroValor;
 
   /// As transferencias ja' feitas que podem ser esta linha (esta conta do lado da linha, esse lado sem extrato,
   /// o valor da linha sem sinal, ate' 3 dias), a mais perto primeiro.
@@ -443,6 +478,8 @@ class ItemDaCaixa {
     required this.descricao,
     this.categoria,
     required this.candidatos,
+    required this.noExtrato,
+    this.outroValor,
     required this.transferencias,
     required this.pares,
   });
@@ -458,6 +495,8 @@ class ItemDaCaixa {
       descricao.hashCode ^
       categoria.hashCode ^
       candidatos.hashCode ^
+      noExtrato.hashCode ^
+      outroValor.hashCode ^
       transferencias.hashCode ^
       pares.hashCode;
 
@@ -475,6 +514,8 @@ class ItemDaCaixa {
           descricao == other.descricao &&
           categoria == other.categoria &&
           candidatos == other.candidatos &&
+          noExtrato == other.noExtrato &&
+          outroValor == other.outroValor &&
           transferencias == other.transferencias &&
           pares == other.pares;
 }
@@ -583,6 +624,9 @@ enum MotivoDaNaoLida {
 
   /// A linha nao tem as colunas que o molde pede.
   colunas,
+
+  /// O valor da linha esta' em outra moeda.
+  moeda,
 }
 
 /// Uma linha que ficou de fora, com o texto como veio no arquivo.
@@ -636,7 +680,8 @@ enum OrigemDoMolde {
   palpite,
 }
 
-/// Um item pendente de outra conta que pode ser o outro lado de uma linha (os dois extratos importados).
+/// Outro item pendente que tem a ver com a linha: o outro lado dela em outra conta (os dois extratos importados) ou a
+/// linha do extrato que e' o gasto do aviso.
 class ParNaCaixa {
   /// O identificador do item.
   final String id;
@@ -647,7 +692,7 @@ class ParNaCaixa {
   /// O dia, `AAAA-MM-DD`.
   final String data;
 
-  /// O valor em centavos (o oposto do da linha).
+  /// O valor em centavos (o do outro lado e' o oposto do da linha).
   final PlatformInt64 valor;
 
   /// O texto do banco.
@@ -859,4 +904,26 @@ enum TipoNoArquivo {
 
   /// O arquivo nao diz (toda planilha).
   desconhecida,
+}
+
+/// O dia e o valor com que o banco ja' tinha mandado uma linha.
+class ValorDeAntes {
+  /// O dia, `AAAA-MM-DD`.
+  final String data;
+
+  /// O valor em centavos.
+  final PlatformInt64 valor;
+
+  const ValorDeAntes({required this.data, required this.valor});
+
+  @override
+  int get hashCode => data.hashCode ^ valor.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ValorDeAntes &&
+          runtimeType == other.runtimeType &&
+          data == other.data &&
+          valor == other.valor;
 }

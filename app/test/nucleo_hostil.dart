@@ -104,8 +104,8 @@ class NucleoHostil implements Nucleo {
   Future<List<Conta>> contas(String espaco) => _vez(() => _n.contas(espaco));
 
   @override
-  Future<Conta> salvarConta(String espaco, String? id, DadosDaConta dados) =>
-      _vez(() => _n.salvarConta(espaco, id, dados));
+  Future<Conta> salvarConta(String espaco, Conta? antes, DadosDaConta dados) =>
+      _vez(() => _n.salvarConta(espaco, antes, dados));
 
   @override
   Future<List<Categoria>> categorias(String espaco) =>
@@ -114,23 +114,23 @@ class NucleoHostil implements Nucleo {
   @override
   Future<Categoria> salvarCategoria(
     String espaco,
-    String? id,
+    Categoria? antes,
     DadosDaCategoria dados,
-  ) => _vez(() => _n.salvarCategoria(espaco, id, dados));
+  ) => _vez(() => _n.salvarCategoria(espaco, antes, dados));
 
   @override
   Future<Movimento> salvarLancamento(
     String espaco,
-    String? id,
+    Movimento? antes,
     DadosDoLancamento dados,
-  ) => _vez(() => _n.salvarLancamento(espaco, id, dados));
+  ) => _vez(() => _n.salvarLancamento(espaco, antes, dados));
 
   @override
   Future<Movimento> salvarTransferencia(
     String espaco,
-    String? id,
+    Movimento? antes,
     DadosDaTransferencia dados,
-  ) => _vez(() => _n.salvarTransferencia(espaco, id, dados));
+  ) => _vez(() => _n.salvarTransferencia(espaco, antes, dados));
 
   @override
   Future<void> excluir(TipoDeRegistro tipo, String id) =>
@@ -158,8 +158,14 @@ class NucleoHostil implements Nucleo {
   Future<Habitos> habitos(String espaco) => _vez(() => _n.habitos(espaco));
 
   @override
-  Future<Rascunho> interpretar(String espaco, String linha) =>
-      _vez(() => _n.interpretar(espaco, linha));
+  Future<Rascunho> interpretar(
+    String espaco,
+    String linha, {
+    bool comValor = false,
+    bool comConta = false,
+  }) => _vez(
+    () => _n.interpretar(espaco, linha, comValor: comValor, comConta: comConta),
+  );
 
   @override
   Future<Cartao> cartao(String conta, String hoje) =>
@@ -191,9 +197,9 @@ class NucleoHostil implements Nucleo {
   @override
   Future<ContaFixa> salvarContaFixa(
     String espaco,
-    String? id,
+    ContaFixa? antes,
     DadosDaContaFixa dados,
-  ) => _vez(() => _n.salvarContaFixa(espaco, id, dados));
+  ) => _vez(() => _n.salvarContaFixa(espaco, antes, dados));
 
   @override
   Future<List<Prevista>> previstas(
@@ -241,8 +247,8 @@ class NucleoHostil implements Nucleo {
   Future<List<Meta>> metas(String espaco) => _vez(() => _n.metas(espaco));
 
   @override
-  Future<Meta> salvarMeta(String espaco, String? id, DadosDaMeta dados) =>
-      _vez(() => _n.salvarMeta(espaco, id, dados));
+  Future<Meta> salvarMeta(String espaco, Meta? antes, DadosDaMeta dados) =>
+      _vez(() => _n.salvarMeta(espaco, antes, dados));
 
   @override
   Future<ArquivoLido> lerArquivo(
@@ -301,15 +307,19 @@ class NucleoHostil implements Nucleo {
       _vez(() => _n.parearItens(item, outro));
 
   @override
+  Future<void> juntarAoExtrato(String aviso, String doExtrato) =>
+      _vez(() => _n.juntarAoExtrato(aviso, doExtrato));
+
+  @override
   Future<List<Regra>> regras(String espaco) => _vez(() => _n.regras(espaco));
 
   @override
   Future<Regra> salvarRegra(
     String espaco,
-    String? id,
+    Regra? antes,
     String contem,
     String categoria,
-  ) => _vez(() => _n.salvarRegra(espaco, id, contem, categoria));
+  ) => _vez(() => _n.salvarRegra(espaco, antes, contem, categoria));
 
   @override
   Future<Autoteste> autoteste() => _vez(() => _n.autoteste());

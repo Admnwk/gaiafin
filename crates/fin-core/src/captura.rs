@@ -7,16 +7,16 @@
 //! So' os aplicativos que quem usa ligou ([`FonteDeCaptura`]) sao lidos, cada um na conta que ele escolheu. O aviso
 //! que o leitor entende vira um item pendente, nunca um lancamento: quem usa confirma, casa ou descarta. O mesmo
 //! aviso de novo (a fila reenviada, ou o aviso atualizado com o mesmo texto em ate' [`MESMO_AVISO_MS`]) e'
-//! reconhecido e nao entra duas vezes; o mesmo texto mais tarde e' outra compra. O item do aviso nao da' identidade de extrato ao que vira: o extrato que chegar depois casa com o
-//! lancamento confirmado, ou toma o lugar do aviso ainda pendente (ver [`Banco::importar`]).
+//! reconhecido e nao entra duas vezes; o mesmo texto mais tarde e' outra compra. O item do aviso nao da' identidade de extrato
+//! ao que vira: o extrato que chegar depois casa com o lancamento confirmado, ou toma o lugar do aviso ainda pendente
+//! (ver [`Banco::importar`]). O aviso que chega depois do extrato pergunta se e' a mesma compra (ver [`Banco::caixa`]).
 
 use crate::banco::{novo_id, Banco};
-use crate::tabelas::{ler, listar};
+use crate::tabelas::ler;
 use crate::Erro;
 use blake2::{Blake2b256, Digest};
 use fin_importa::ler_notificacao;
-use fin_tipos::importar::{planejar, LinhaDoExtrato, Manual, JANELA_DO_JA_LANCADO};
-use fin_tipos::{Conta, Data, Id, Instante, Invalido, Lancamento, Relogio};
+use fin_tipos::{Conta, Data, Id, Instante, Invalido, Relogio};
 use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior};
 use std::fmt;
 
@@ -150,28 +150,6 @@ fn fonte(con: &Connection, pacote: &str) -> Result<Option<FonteDeCaptura>, Erro>
         .optional()?)
 }
 
-/// Os lancamentos vivos da conta digitados (sem identidade de extrato) a ate' a janela do dia.
-fn digitados_perto(con: &Connection, conta: Id, data: Data) -> Result<Vec<Manual>, Erro> {
-    let lancamentos: Vec<Lancamento> = listar(
-        con,
-        "conta_id = ?1 AND fitid IS NULL AND chave IS NULL AND data BETWEEN ?2 AND ?3
-         ORDER BY data, id",
-        (
-            conta.to_string(),
-            data.somar_dias(-JANELA_DO_JA_LANCADO)?.to_string(),
-            data.somar_dias(JANELA_DO_JA_LANCADO)?.to_string(),
-        ),
-    )?;
-    Ok(lancamentos
-        .into_iter()
-        .map(|l| Manual {
-            id: l.id,
-            data: l.data,
-            valor: l.valor,
-        })
-        .collect())
-}
-
 impl Banco {
     /// Os aplicativos que ja' tiveram a conta escolhida, ligados ou nao, pelo rotulo.
     ///
@@ -235,8 +213,7 @@ impl Banco {
     /// apaga a fila do aparelho depois do `Ok`).
     ///
     /// # Errors
-    /// [`Erro::Banco`] se a gravacao falhar; [`Erro::Invalido`] se o dia de um aviso nao tiver a janela de dias
-    /// (data no limite do calendario).
+    /// [`Erro::Banco`] se a gravacao falhar.
     pub fn receber_avisos(&mut self, avisos: &[Aviso]) -> Result<ResumoDosAvisos, Erro> {
         let agora = (self.relogio)();
         let tx = self
@@ -286,22 +263,6 @@ impl Banco {
                 Ok(d) if !d.is_empty() => d,
                 _ => DESCRICAO_PADRAO.to_string(),
             };
-            let linha = LinhaDoExtrato {
-                data: aviso.data,
-                valor: lida.valor,
-                descricao: descricao.clone(),
-                fitid: None,
-            };
-            // Uma linha, nenhuma vista: so' os digitados de mesmo valor perto do dia.
-            let candidatos: Vec<String> = planejar(
-                &[linha],
-                &[],
-                &digitados_perto(&tx, fonte.conta, aviso.data)?,
-            )
-            .into_iter()
-            .flat_map(|p| p.candidatos)
-            .map(|id| id.to_string())
-            .collect();
             let captura = novo_id(Relogio::novo(agora, 0))?;
             tx.execute(
                 "INSERT INTO captura (id, espaco_id, conta_id, pacote, identidade, conteudo, quando,
@@ -321,7 +282,7 @@ impl Banco {
             tx.execute(
                 "INSERT INTO caixa (id, espaco_id, conta_id, captura_id, valor, data, descricao, chave,
                                     candidatos, situacao, criado_em)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'pendente', ?10)",
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, '[]', 'pendente', ?9)",
                 (
                     novo_id(Relogio::novo(agora, 0))?.to_string(),
                     fonte.espaco.to_string(),
@@ -331,7 +292,6 @@ impl Banco {
                     aviso.data.to_string(),
                     descricao,
                     format!("aviso|{identidade}"),
-                    serde_json::to_string(&candidatos).map_err(|_| Erro::OperacaoIlegivel)?,
                     agora,
                 ),
             )?;

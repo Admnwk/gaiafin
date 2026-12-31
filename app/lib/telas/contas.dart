@@ -189,7 +189,7 @@ class _EstadoDaConta extends State<TelaConta> with UmaDeCadaVez {
     await _fazer(
       () => widget.sessao.nucleo.salvarConta(
         widget.sessao.espaco,
-        widget.conta?.id,
+        widget.conta,
         DadosDaConta(
           nome: _nome.text,
           tipo: _tipo,

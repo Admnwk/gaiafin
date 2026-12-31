@@ -432,7 +432,7 @@ void _notaELoja() {
     )).firstWhere((m) => m.id == lembrada!.$3);
     await banca.nucleo.salvarLancamento(
       banca.sessao.espaco,
-      salvo.id,
+      salvo,
       DadosDoLancamento(
         conta: salvo.conta,
         categoria: mercado.id,
