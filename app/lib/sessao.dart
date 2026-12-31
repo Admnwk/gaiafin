@@ -543,6 +543,7 @@ class Sessao extends ChangeNotifier {
     final entrada = _entrada;
     if (entrada != null) await entrada.future;
     final deQuemUsa = _fase == Fase.aberta && !_demonstracao;
+    _fechouSemResposta = false;
     _sairDaTela();
     // com a tela ja' fechada, o automatico grava antes de o banco fechar (e o que estava gravando termina)
     final backup = deQuemUsa
@@ -553,10 +554,14 @@ class Sessao extends ChangeNotifier {
     if (_trocas.isNotEmpty) {
       await backup;
     } else if (!await _ate(esperaDoBackupAoSair, backup)) {
+      _fechouSemResposta = true;
       await _anotarSemResposta();
     }
     await _fecharOBanco(esperarOBackup: false);
   }
+
+  /// O bloqueio desistiu de esperar a pasta: o backup que ficou no meio acha o banco fechado, e o motivo e' ela.
+  bool _fechouSemResposta = false;
 
   Future<void> _anotarSemResposta() async {
     try {
@@ -1058,8 +1063,8 @@ class Sessao extends ChangeNotifier {
       }
     } on Object catch (erro, pilha) {
       final codigo = switch (erro) {
-        // o bloqueio desistiu de esperar e fechou o banco: o motivo e' a pasta que nao respondeu
-        Falha(codigo: 'sessao.fechada') => 'backup.sem_resposta',
+        Falha(codigo: 'sessao.fechada') when _fechouSemResposta =>
+          'backup.sem_resposta',
         Falha(:final codigo) => codigo,
         _ => 'arquivo.falha',
       };

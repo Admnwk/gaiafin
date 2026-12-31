@@ -454,6 +454,17 @@ void main() {
   });
 
   test(
+    'o banco que fechou com a pasta boa nao vira pasta sem resposta',
+    () async {
+      final banca = await _aberta();
+      await _comPasta(banca);
+      banca.nucleo.falhaAoFazerBackup = 'sessao.fechada';
+      await expectLater(banca.sessao.fazerBackup(), throwsA(isA<Falha>()));
+      expect(banca.preferencias.falhaDoBackup, 'sessao.fechada');
+    },
+  );
+
+  test(
     'o backup gravado que nao se consegue reler fica, e o proximo o confere',
     () async {
       final banca = await _aberta();

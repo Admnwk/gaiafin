@@ -385,17 +385,26 @@ class _EstadoDeRecuperar extends State<_Recuperar> with SemVoltar {
   String? _erro;
 
   @override
+  void initState() {
+    super.initState();
+    NaoPerdeODigitado.vigiar(this, () => _temFrase);
+  }
+
+  @override
   void dispose() {
+    NaoPerdeODigitado.largar(this);
     _frase.clear();
     _frase.dispose();
     super.dispose();
   }
 
+  bool get _temFrase => _frase.text.trim().isNotEmpty;
+
   /// Volta um passo; da frase para o bloqueio, pergunta antes de jogar fora o que foi digitado.
   Future<void> _voltar() async {
     if (preso) return;
     if (_escolhendo) return setState(() => _escolhendo = false);
-    if (_frase.text.trim().isNotEmpty && !await querDescartar(context)) return;
+    if (_temFrase && !await querDescartar(context)) return;
     if (mounted) widget.aoVoltar();
   }
 

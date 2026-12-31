@@ -132,6 +132,16 @@ Future<void> _perguntaAntesDeSair(WidgetTester tester, Finder tela) async {
   expect(tela, findsNothing);
 }
 
+/// O X da janela com algo digitado: pergunta, e "Continuar" nao fecha.
+Future<void> _fecharPergunta(WidgetTester tester) async {
+  AppExitResponse? resposta;
+  unawaited(tester.binding.handleRequestAppExit().then((r) => resposta = r));
+  await tester.pumpAndSettle();
+  expect(resposta, isNull);
+  await tocar(tester, find.byKey(const Key('continuar_digitando')));
+  expect(resposta, AppExitResponse.cancel);
+}
+
 /// A pasta na nuvem que nao responde.
 class _SemResposta extends DestinoDeMentira {
   _SemResposta(super.agora);
@@ -866,6 +876,31 @@ void main() {
       expect(resposta, AppExitResponse.exit);
       expect(banca.cofre.chave!.first, 9, reason: 'a do banco restaurado');
       expect(banca.sessao.fase, Fase.bloqueada);
+    });
+
+    testWidgets('com a frase digitada no bloqueio, pergunta', (tester) async {
+      final banca = await montar(tester, comBanco: true);
+      await tocar(tester, find.text('Esqueci o PIN'));
+      await tester.enterText(find.byKey(const Key('frase')), 'abacate abaixo');
+      await _fecharPergunta(tester);
+      expect(banca.sessao.fase, Fase.bloqueada);
+      expect(find.text('abacate abaixo'), findsOneWidget);
+    });
+
+    testWidgets('com a frase digitada na primeira abertura, pergunta', (
+      tester,
+    ) async {
+      final banca = await montar(tester);
+      banca.destino.proximoBackup = banca.nucleo.backupDeOutroAparelho();
+      await tocar(tester, find.text('Já tenho um backup'));
+      final frase = find.byKey(const Key('frase'));
+      if (frase.evaluate().isEmpty) {
+        await tocar(tester, find.byKey(const Key('escolher_backup')));
+      }
+      await tester.enterText(frase, 'abacate abaixo');
+      await _fecharPergunta(tester);
+      expect(banca.sessao.fase, Fase.primeiraVez);
+      expect(find.text('abacate abaixo'), findsOneWidget);
     });
 
     testWidgets('com o item ja lancado e a regra oferecida, nao pergunta', (

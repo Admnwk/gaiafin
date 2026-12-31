@@ -142,10 +142,16 @@ Future<bool> querDescartar(BuildContext context) async {
 /// O formulario: o Voltar (do sistema, da barra, o toque fora da folha) espera a gravacao que esta' em curso e pergunta
 /// antes de jogar fora o que mudou.
 mixin NaoPerdeODigitado<T extends StatefulWidget> on UmaDeCadaVez<T> {
-  static final _abertos = <NaoPerdeODigitado<StatefulWidget>>{};
+  static final _abertos = <State, bool Function()>{};
 
   /// Algum formulario aberto tem o que perder (para o fechar da janela).
-  static bool get haDigitado => _abertos.any((f) => f.mudou);
+  static bool get haDigitado => _abertos.values.any((mudou) => mudou());
+
+  /// A [tela] que tem o proprio Voltar (sem este mixin) tambem conta para o fechar da janela, ate' [largar].
+  static void vigiar(State tela, bool Function() mudou) =>
+      _abertos[tela] = mudou;
+
+  static void largar(State tela) => _abertos.remove(tela);
 
   Object? _aoAbrir;
   bool _abriu = false;
@@ -165,12 +171,12 @@ mixin NaoPerdeODigitado<T extends StatefulWidget> on UmaDeCadaVez<T> {
     if (_abriu) return;
     _abriu = true;
     _aoAbrir = digitado;
-    _abertos.add(this);
+    vigiar(this, () => mudou);
   }
 
   @override
   void dispose() {
-    _abertos.remove(this);
+    largar(this);
     super.dispose();
   }
 

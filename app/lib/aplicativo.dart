@@ -221,11 +221,7 @@ class _EstadoDoAplicativo extends State<Aplicativo>
   /// Nada digitado se perde, ou quem usa disse que pode.
   Future<bool> _podeDescartar() async {
     final tela = _navegador.currentContext;
-    if (_sessao.fase != .aberta ||
-        !NaoPerdeODigitado.haDigitado ||
-        tela == null) {
-      return true;
-    }
+    if (!NaoPerdeODigitado.haDigitado || tela == null) return true;
     return querDescartar(tela);
   }
 
