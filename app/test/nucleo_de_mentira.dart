@@ -4,6 +4,7 @@
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:gaiafin/cofre.dart';
@@ -15,12 +16,17 @@ import 'plano_de_mentira.dart';
 
 part 'nucleo_de_mentira_captura.dart';
 part 'nucleo_de_mentira_importar.dart';
+part 'nucleo_de_mentira_rascunho.dart';
 part 'nucleo_de_mentira_regras.dart';
 
 /// A frase que o nucleo de mentira entrega: 24 palavras diferentes.
 const String fraseDeMentira =
     'abacate bala cadeira dado escada faca gato hotel ilha janela lago mala '
     'navio olho pato queijo rede sapo tigre uva vela xale zebra amora';
+
+/// A frase digitada, sem ligar para maiuscula, acento nem espaco a mais.
+String _fraseLimpa(String texto) =>
+    paraBusca(texto).trim().split(RegExp(r'\s+')).join(' ');
 
 const Falha _fechada = Falha(codigo: 'sessao.fechada', esperaS: 0);
 
@@ -43,11 +49,41 @@ class _Dados {
 
   /// O dia do cadastro de cada conta fixa, quando o relogio do nucleo esta' ligado.
   final cadastros = <String, String>{};
+
+  /// A ordem da ultima alteracao de cada teto: no mesmo mes vale o alterado por ultimo.
+  final alteracoes = <String, int>{};
+
+  /// As notas lembradas: chave -> (espaco, cnpj, lancamento, ordem).
+  final notasLidas = <String, (String, String, String, int)>{};
+
+  /// Muda quando algo gravado muda.
+  int get impressao => Object.hashAll([
+    for (final lista in <Iterable<Object?>>[
+      espacos,
+      contas,
+      categorias,
+      movimentos,
+      fixas,
+      tetos,
+      metas,
+      importados.regras,
+      importados.fontes.values,
+      excluidos,
+      resolucoes,
+      notasLidas.values,
+      importados.moldes.keys,
+      importados.contasLembradas.entries.map((e) => (e.key, e.value)),
+      for (final i in importados.caixa) [i.id, i.situacao],
+    ])
+      Object.hashAll(lista),
+    importados.importacoes.length,
+  ]);
 }
 
 String _dois(int n) => n.toString().padLeft(2, '0');
 
-String _iso(DateTime d) => '${d.year}-${_dois(d.month)}-${_dois(d.day)}';
+String _iso(DateTime d) =>
+    '${d.year.toString().padLeft(4, '0')}-${_dois(d.month)}-${_dois(d.day)}';
 
 DateTime _data(String iso) => DateTime.utc(
   int.parse(iso.substring(0, 4)),
@@ -90,20 +126,14 @@ class _Ciclo {
   String vencimento(String fatura) => _iso(_diaDoMes(_meses(fatura), vence));
 }
 
-String _dobra(String texto) {
-  const de = 'áàâãäéèêëíìîïóòôõöúùûüç';
-  const para = 'aaaaaeeeeiiiiooooouuuuc';
-  final saida = StringBuffer();
-  for (final letra in texto.toLowerCase().split('')) {
-    final i = de.indexOf(letra);
-    saida.write(i < 0 ? letra : para[i]);
-  }
-  return saida.toString();
-}
-
 /// Um nucleo que mora na memoria, para os testes de tela. Segue as regras do nucleo de verdade no que as telas
 /// enxergam: a guarda com atraso, as listas, a busca, as somas e o lancar numa linha.
-class NucleoDeMentira with _Regras, _Importacao, _Captura implements Nucleo {
+///
+/// O que ele nao imita: o id malformado (as telas so' devolvem id que receberam) e o conteudo dos arquivos (o leitor de
+/// extrato, de aviso e de QR e' de brinquedo). O resto se confere no `contrato_test.dart`.
+class NucleoDeMentira
+    with _Regras, _Rascunhos, _Importacao, _Captura
+    implements Nucleo {
   String? segredo;
   TipoDeSegredo tipo = TipoDeSegredo.pin;
   String frase = fraseDeMentira;
@@ -204,7 +234,17 @@ class NucleoDeMentira with _Regras, _Importacao, _Captura implements Nucleo {
       falhaAoGravar = null;
       throw Falha(codigo: falha, esperaS: 0);
     }
-    _marca++;
+    _conferirMarca();
+  }
+
+  int? _impressao;
+
+  /// Como no nucleo, a marca so' muda com o que foi gravado: a escrita recusada e a que nao muda nada a deixam igual.
+  /// Chamada antes de cada escrita e a cada leitura da marca, para a mudanca desfeita tambem contar.
+  void _conferirMarca() {
+    final agora = _meus.impressao;
+    if (_impressao != null && agora != _impressao) _marca++;
+    _impressao = agora;
   }
 
   /// Os movimentos gravados que nao foram excluidos, do banco de quem usa.
@@ -268,7 +308,7 @@ class NucleoDeMentira with _Regras, _Importacao, _Captura implements Nucleo {
     if (esperaS > 0) throw Falha(codigo: 'guarda.aguarde', esperaS: esperaS);
     if (segredo != this.segredo) {
       erros++;
-      if (erros >= 5) esperaS = 30 << (erros - 5);
+      if (erros >= 5) esperaS = min(30 << min(erros - 5, 16), 3600);
       throw const Falha(codigo: 'guarda.segredo_errado', esperaS: 0);
     }
     erros = 0;
@@ -307,8 +347,7 @@ class NucleoDeMentira with _Regras, _Importacao, _Captura implements Nucleo {
   ) async {
     _exigirForte(segredo, tipo);
     if (this.segredo == null) throw _recusa('guarda.ausente');
-    final dada = frase.trim().toLowerCase().split(RegExp(r'\s+')).join(' ');
-    if (dada != this.frase) {
+    if (_fraseLimpa(frase) != this.frase) {
       throw const Falha(codigo: 'guarda.frase_errada', esperaS: 0);
     }
     this.segredo = segredo;
@@ -360,7 +399,8 @@ class NucleoDeMentira with _Regras, _Importacao, _Captura implements Nucleo {
   @override
   Future<void> trocarFrase(String segredo, String frase) async {
     // o de verdade confere tambem a soma da frase; aqui bastam as 24 palavras da lista
-    final palavras = frase.trim().split(RegExp(r'\s+'));
+    final limpa = _fraseLimpa(frase);
+    final palavras = limpa.split(' ');
     if (palavras.length != 24 ||
         !palavras.every(fraseDeMentira.split(' ').contains)) {
       throw _recusa('guarda.frase_errada');
@@ -368,15 +408,20 @@ class NucleoDeMentira with _Regras, _Importacao, _Captura implements Nucleo {
     _conferir(segredo);
     await seguraTrocaDaFrase?.future;
     _lancar(() => excecaoAoTrocarFrase, () => excecaoAoTrocarFrase = null);
-    this.frase = frase;
+    this.frase = limpa;
   }
 
   @override
-  List<String> completarPalavra(String inicio, int limite) => fraseDeMentira
-      .split(' ')
-      .where((p) => p.startsWith(inicio.toLowerCase()))
-      .take(limite)
-      .toList();
+  List<String> completarPalavra(String inicio, int limite) {
+    final comeco = paraBusca(inicio.trim());
+    return comeco.isEmpty
+        ? const []
+        : fraseDeMentira
+              .split(' ')
+              .where((p) => p.startsWith(comeco))
+              .take(limite)
+              .toList();
+  }
 
   @override
   Future<Uint8List> chaveParaOAparelho() async {
@@ -387,9 +432,11 @@ class NucleoDeMentira with _Regras, _Importacao, _Captura implements Nucleo {
 
   @override
   Future<void> abrirComChave(List<int> chave) async {
-    if (chave.length != 32 || chave.any((b) => b != chaveDoBanco)) {
-      throw const Falha(codigo: 'banco.chave_errada', esperaS: 0);
-    }
+    const errada = Falha(codigo: 'banco.chave_errada', esperaS: 0);
+    if (chave.length != 32) throw errada;
+    if (segredo == null) throw _recusa('guarda.ausente');
+    if (sumiu) throw _recusa('banco.sumiu');
+    if (chave.any((b) => b != chaveDoBanco)) throw errada;
     aberto = true;
     exemplo = false;
   }
@@ -430,25 +477,26 @@ class NucleoDeMentira with _Regras, _Importacao, _Captura implements Nucleo {
     final falta = d.contas.isEmpty || d.categorias.isEmpty;
     if (d.espacos.isNotEmpty && !falta) return List.of(d.espacos);
     _gravar();
-    if (d.espacos.isEmpty) {
-      d.espacos.add(
-        Espaco(id: _novoId(), nome: nome, tipo: TipoDeEspaco.pessoal),
-      );
-    }
-    final espaco = d.espacos.first.id;
-    if (d.contas.isEmpty) {
-      d.contas.add(Conta(id: _novoId(), espaco: espaco, dados: conta));
-    }
-    if (d.categorias.isEmpty) {
-      for (final c in categorias) {
-        final mae = Categoria(id: _novoId(), espaco: espaco, dados: c.dados);
-        d.categorias.add(mae);
-        for (final parte in c.partes) {
-          d.categorias.add(
-            Categoria(
-              id: _novoId(),
-              espaco: espaco,
-              dados: DadosDaCategoria(
+    final antes = (d.espacos.length, d.contas.length, d.categorias.length);
+    try {
+      if (d.espacos.isEmpty) {
+        d.espacos.add(
+          Espaco(
+            id: _novoId(),
+            nome: _Regras._nome(nome),
+            tipo: TipoDeEspaco.pessoal,
+          ),
+        );
+      }
+      final espaco = d.espacos.first.id;
+      if (d.contas.isEmpty) _criarConta(espaco, conta);
+      if (d.categorias.isEmpty) {
+        for (final c in categorias) {
+          final mae = _criarCategoria(espaco, c.dados);
+          for (final parte in c.partes) {
+            _criarCategoria(
+              espaco,
+              DadosDaCategoria(
                 nome: parte,
                 natureza: c.dados.natureza,
                 pai: mae.id,
@@ -456,19 +504,70 @@ class NucleoDeMentira with _Regras, _Importacao, _Captura implements Nucleo {
                 cor: c.dados.cor,
                 icone: c.dados.icone,
               ),
-            ),
-          );
+            );
+          }
         }
       }
+    } on Falha {
+      d.espacos.length = antes.$1;
+      d.contas.length = antes.$2;
+      d.categorias.length = antes.$3;
+      rethrow;
     }
     return List.of(d.espacos);
   }
 
   @override
   Future<Espaco> criarEspaco(String nome, TipoDeEspaco tipo) async {
+    final d = _dados;
     final espaco = Espaco(id: _novoId(), nome: _Regras._nome(nome), tipo: tipo);
-    _dados.espacos.add(espaco);
+    d.espacos.add(espaco);
     return espaco;
+  }
+
+  Conta _montarConta(String id, String espaco, DadosDaConta d) => Conta(
+    id: id,
+    espaco: espaco,
+    dados: DadosDaConta(
+      nome: _Regras._nome(d.nome),
+      tipo: d.tipo,
+      saldoInicial: d.saldoInicial,
+      arquivada: d.arquivada,
+      cor: _Regras._simbolo(d.cor),
+      icone: _Regras._simbolo(d.icone),
+      diaFechamento: d.diaFechamento,
+      diaVencimento: d.diaVencimento,
+      limite: d.limite,
+      contaPagamento: d.contaPagamento,
+    ),
+  );
+
+  Conta _criarConta(String espaco, DadosDaConta dados) {
+    final nova = _montarConta(_novoId(), espaco, dados);
+    _confereConta(nova);
+    _dados.contas.add(nova);
+    return nova;
+  }
+
+  Categoria _montarCategoria(String id, String espaco, DadosDaCategoria d) =>
+      Categoria(
+        id: id,
+        espaco: espaco,
+        dados: DadosDaCategoria(
+          nome: _Regras._nome(d.nome),
+          natureza: d.natureza,
+          pai: d.pai,
+          arquivada: d.arquivada,
+          cor: _Regras._simbolo(d.cor),
+          icone: _Regras._simbolo(d.icone),
+        ),
+      );
+
+  Categoria _criarCategoria(String espaco, DadosDaCategoria dados) {
+    final nova = _montarCategoria(_novoId(), espaco, dados);
+    _confereCategoria(nova);
+    _dados.categorias.add(nova);
+    return nova;
   }
 
   @override
@@ -490,31 +589,10 @@ class NucleoDeMentira with _Regras, _Importacao, _Captura implements Nucleo {
     DadosDaConta dados,
   ) async {
     _gravar();
-    Conta montar(String id, String espaco, DadosDaConta d) => Conta(
-      id: id,
-      espaco: espaco,
-      dados: DadosDaConta(
-        nome: _Regras._nome(d.nome),
-        tipo: d.tipo,
-        saldoInicial: d.saldoInicial,
-        arquivada: d.arquivada,
-        cor: _Regras._simbolo(d.cor),
-        icone: _Regras._simbolo(d.icone),
-        diaFechamento: d.diaFechamento,
-        diaVencimento: d.diaVencimento,
-        limite: d.limite,
-        contaPagamento: d.contaPagamento,
-      ),
-    );
-    if (antes == null) {
-      final nova = montar(_novoId(), espaco, dados);
-      _confereConta(nova);
-      _dados.contas.add(nova);
-      return nova;
-    }
+    if (antes == null) return _criarConta(espaco, dados);
     final atual = _atual(_dados.contas, antes.id, (c) => c.id);
     final (a, g) = (antes.dados, atual.dados);
-    final alterada = montar(
+    final alterada = _montarConta(
       atual.id,
       atual.espaco,
       DadosDaConta(
@@ -563,27 +641,10 @@ class NucleoDeMentira with _Regras, _Importacao, _Captura implements Nucleo {
     DadosDaCategoria dados,
   ) async {
     _gravar();
-    Categoria montar(String id, String espaco, DadosDaCategoria d) => Categoria(
-      id: id,
-      espaco: espaco,
-      dados: DadosDaCategoria(
-        nome: _Regras._nome(d.nome),
-        natureza: d.natureza,
-        pai: d.pai,
-        arquivada: d.arquivada,
-        cor: _Regras._simbolo(d.cor),
-        icone: _Regras._simbolo(d.icone),
-      ),
-    );
-    if (antes == null) {
-      final nova = montar(_novoId(), espaco, dados);
-      _confereCategoria(nova);
-      _dados.categorias.add(nova);
-      return nova;
-    }
+    if (antes == null) return _criarCategoria(espaco, dados);
     final atual = _atual(_dados.categorias, antes.id, (c) => c.id);
     final (a, g) = (antes.dados, atual.dados);
-    final alterada = montar(
+    final alterada = _montarCategoria(
       atual.id,
       atual.espaco,
       DadosDaCategoria(
@@ -762,6 +823,7 @@ class NucleoDeMentira with _Regras, _Importacao, _Captura implements Nucleo {
       throw _recusa('registro.nao_encontrado');
     }
     if (_emUso(tipo, id)) throw _recusa('registro.em_uso');
+    _anotarAlteracao(id);
     _dados.excluidos.add(id);
   }
 
@@ -779,7 +841,7 @@ class NucleoDeMentira with _Regras, _Importacao, _Captura implements Nucleo {
       _confereIdentidade(_dados.movimentos.firstWhere((m) => m.id == id));
     }
     _confereDeNovo(tipo, id);
-    _dados.excluidos.remove(id);
+    if (_dados.excluidos.remove(id)) _anotarAlteracao(id);
   }
 
   bool _daCategoria(String? categoria, String filtro) {
@@ -799,7 +861,7 @@ class NucleoDeMentira with _Regras, _Importacao, _Captura implements Nucleo {
     final mae = _dados.categorias
         .where((c) => c.id == categoria?.dados.pai)
         .firstOrNull;
-    return _dobra(
+    return paraBusca(
       [
         m.descricao,
         conta(m.conta),
@@ -816,9 +878,13 @@ class NucleoDeMentira with _Regras, _Importacao, _Captura implements Nucleo {
     FiltroDeMovimentos filtro,
   ) async {
     _lancar(() => excecaoNosMovimentos, () => excecaoNosMovimentos = null);
-    final palavras = _dobra(filtro.texto ?? '')
+    for (final dia in [filtro.de, filtro.ate, filtro.depoisDaData]) {
+      if (dia != null) _Regras._dia(dia);
+    }
+    final palavras = paraBusca(filtro.texto ?? '')
         .split(RegExp(r'\s+'))
         .where((p) => p.isNotEmpty)
+        .take(6)
         .toList();
     bool passa(Movimento m) {
       if (_dados.excluidos.contains(m.id)) return false;
@@ -855,11 +921,14 @@ class NucleoDeMentira with _Regras, _Importacao, _Captura implements Nucleo {
         final c = b.data.compareTo(a.data);
         return c != 0 ? c : b.id.compareTo(a.id);
       });
-    return achados.take(filtro.limite == 0 ? 500 : filtro.limite).toList();
+    return achados
+        .take(filtro.limite == 0 ? 500 : min(filtro.limite, 500))
+        .toList();
   }
 
   @override
   Future<Posicao> posicao(String espaco, {String? ate}) async {
+    if (ate != null) _Regras._dia(ate);
     final vivos = _dados.movimentos.where(
       (m) =>
           !_dados.excluidos.contains(m.id) &&
@@ -889,6 +958,8 @@ class NucleoDeMentira with _Regras, _Importacao, _Captura implements Nucleo {
 
   @override
   Future<Totais> totais(String espaco, String de, String ate) async {
+    _Regras._dia(de);
+    _Regras._dia(ate);
     var entradas = 0;
     var saidas = 0;
     for (final m in _movimentosDe(espaco)) {
@@ -903,29 +974,7 @@ class NucleoDeMentira with _Regras, _Importacao, _Captura implements Nucleo {
   }
 
   @override
-  Future<Habitos> habitos(String espaco) async {
-    final lancamentos = _movimentosDe(espaco)
-        .where((m) => !m.transferencia && !_dados.excluidos.contains(m.id))
-        .toList();
-    List<String> maisUsadas(NaturezaDaCategoria natureza) {
-      final vezes = <String, int>{};
-      for (final m in lancamentos) {
-        final categoria = _dados.categorias
-            .where((c) => c.id == m.categoria)
-            .firstOrNull;
-        if (categoria == null || categoria.dados.natureza != natureza) continue;
-        vezes[categoria.id] = (vezes[categoria.id] ?? 0) + 1;
-      }
-      return (vezes.keys.toList()
-        ..sort((a, b) => vezes[b]!.compareTo(vezes[a]!)));
-    }
-
-    return Habitos(
-      conta: lancamentos.lastOrNull?.conta,
-      despesas: maisUsadas(NaturezaDaCategoria.despesa),
-      receitas: maisUsadas(NaturezaDaCategoria.receita),
-    );
-  }
+  Future<Habitos> habitos(String espaco) async => _habitos(espaco);
 
   /// Quanto o [interpretar] demora: o nucleo de verdade responde por outra thread, e um toque pode chegar antes.
   Duration atrasoAoInterpretar = Duration.zero;
@@ -941,85 +990,21 @@ class NucleoDeMentira with _Regras, _Importacao, _Captura implements Nucleo {
     if (atrasoAoInterpretar > Duration.zero) {
       await Future<void>.delayed(atrasoAoInterpretar);
     }
-    final palavras = linha.trim().split(RegExp(r'\s+'))
-      ..removeWhere((p) => p.isEmpty);
-    final comCentavos = RegExp(r'^\+?[0-9]+[.,][0-9]{1,2}$');
-    final valor = RegExp(r'^\+?[0-9]+([.,][0-9]{1,2})?$');
-    var i = comValor ? -1 : palavras.lastIndexWhere(comCentavos.hasMatch);
-    if (i < 0 && !comValor) i = palavras.lastIndexWhere(valor.hasMatch);
-    // como o nucleo: o numero inteiro so' e' o valor com certeza se for o unico e fechar a linha (ou so' vierem nomes
-    // de conta e de categoria depois dele); senao pode ser do nome ("loja 24 horas") e volta como duvida
-    final nomes = {
-      for (final c in _dados.contas) _dobra(c.dados.nome),
-      for (final c in _dados.categorias) _dobra(c.dados.nome),
-    };
-    final certo =
-        i >= 0 &&
-        (comCentavos.hasMatch(palavras[i]) ||
-            palavras[i].startsWith('+') ||
-            (palavras.where(valor.hasMatch).length == 1 &&
-                palavras.skip(i + 1).every((p) => nomes.contains(_dobra(p)))));
-    int? centavos;
-    var entrada = false;
-    final inteira = List.of(palavras);
-    if (i >= 0) {
-      final texto = palavras.removeAt(i);
-      entrada = texto.startsWith('+');
-      final partes = texto.replaceAll('+', '').split(RegExp('[.,]'));
-      centavos =
-          int.parse(partes[0]) * 100 +
-          (partes.length > 1 ? int.parse(partes[1].padRight(2, '0')) : 0);
-    }
-    final comoDinheiro = i < 0
-        ? linha
-        : (List.of(inteira)..[i] = '${inteira[i]},00').join(' ');
-    if (!certo) {
-      palavras
-        ..clear()
-        ..addAll(inteira);
-    }
-    String? conta;
-    String? categoria;
-    for (final palavra in List.of(palavras)) {
-      final achada = comConta
-          ? null
-          : _dados.contas
-                .where((c) => _dobra(c.dados.nome) == _dobra(palavra))
-                .firstOrNull;
-      if (achada != null) {
-        conta = achada.id;
-        palavras.remove(palavra);
-        continue;
-      }
-      categoria ??= _dados.categorias
-          .where((c) => _dobra(c.dados.nome) == _dobra(palavra))
-          .firstOrNull
-          ?.id;
-    }
-    final receita = _dados.categorias.any(
-      (c) =>
-          c.id == categoria && c.dados.natureza == NaturezaDaCategoria.receita,
-    );
-    final comSinal = centavos == null || centavos == 0
-        ? null
-        : (entrada || receita ? centavos : -centavos);
-    return Rascunho(
-      valor: certo ? comSinal : null,
-      duvida: certo || comSinal == null
-          ? null
-          : ValorEmDuvida(valor: comSinal, linha: comoDinheiro),
-      conta: conta,
-      categoria: categoria,
-      descricao: palavras.join(' '),
-    );
+    return _interpretar(espaco, linha, comValor: comValor, comConta: comConta);
   }
 
   @override
-  Future<Cartao> cartao(String conta, String hoje) async {
-    final achada = _dados.contas.where((c) => c.id == conta).firstOrNull;
-    if (achada == null) {
-      throw const Falha(codigo: 'registro.nao_encontrado', esperaS: 0);
-    }
+  Future<Cartao> cartao(String conta, String hoje) =>
+      _cartaoCom(conta, hoje, const {});
+
+  /// O cartao com o que as contas fixas ainda vao por em cada fatura ([previsto], positivo = a pagar).
+  Future<Cartao> _cartaoCom(
+    String conta,
+    String hoje,
+    Map<String, int> previsto,
+  ) async {
+    _Regras._dia(hoje);
+    final achada = _atual(_dados.contas, conta, (c) => c.id);
     final ciclo = _cicloDe(conta);
     if (ciclo == null) throw const Falha(codigo: 'cartao.fatura', esperaS: 0);
     final vivos = _dados.movimentos.where(
@@ -1046,6 +1031,9 @@ class NucleoDeMentira with _Regras, _Importacao, _Captura implements Nucleo {
         porFatura[mes] = (porFatura[mes] ?? 0) - m.valor;
       }
     }
+    previsto.forEach((mes, valor) {
+      porFatura[mes] = (porFatura[mes] ?? 0) + valor;
+    });
     final futuro = marcado;
     final faturas = <Fatura>[];
     for (final mes in porFatura.keys.toList()..sort()) {
@@ -1099,6 +1087,8 @@ class NucleoDeMentira with _Regras, _Importacao, _Captura implements Nucleo {
     if (faturasQueFalham.contains(mes)) {
       throw const Falha(codigo: 'banco.falha', esperaS: 0);
     }
+    _Regras._mesBom(mes);
+    _atual(_dados.contas, conta, (c) => c.id);
     final ciclo = _cicloDe(conta);
     if (ciclo == null) throw const Falha(codigo: 'cartao.fatura', esperaS: 0);
     return _dados.movimentos
@@ -1110,7 +1100,10 @@ class NucleoDeMentira with _Regras, _Importacao, _Captura implements Nucleo {
               (m.fatura ?? ciclo.faturaDaCompra(m.data)) == mes,
         )
         .toList()
-      ..sort((a, b) => b.data.compareTo(a.data));
+      ..sort((a, b) {
+        final c = b.data.compareTo(a.data);
+        return c != 0 ? c : b.id.compareTo(a.id);
+      });
   }
 
   @override
@@ -1120,17 +1113,18 @@ class NucleoDeMentira with _Regras, _Importacao, _Captura implements Nucleo {
     int parcelas,
   ) async {
     _gravar();
+    _Regras._dia(dados.data);
     if (parcelas < 2 || parcelas > 120) {
       throw const Falha(codigo: 'lancamento.parcela', esperaS: 0);
     }
     if (dados.valor != 0 && dados.valor.abs() < parcelas) {
       throw const Falha(codigo: 'lancamento.parcela', esperaS: 0);
     }
-    _Regras._dia(dados.data);
     _contaViva(espaco, dados.conta);
     // recusa antes da primeira parcela: todas ou nenhuma
     if (dados.valor == 0) throw _recusa('lancamento.valor_zero');
-    _Regras._noLimite(dados.valor);
+    // o limite e' de cada parcela; a primeira e' a maior
+    _Regras._noLimite((dados.valor.abs() + parcelas - 1) ~/ parcelas);
     _Regras._descricao(dados.descricao);
     if (dados.categoria case final categoria?) {
       _categoriaViva(espaco, categoria);
@@ -1323,6 +1317,9 @@ class NucleoDeMentira with _Regras, _Importacao, _Captura implements Nucleo {
   ) async {
     final falha = falhaNasPrevistas;
     if (falha != null) throw Falha(codigo: falha, esperaS: 0);
+    for (final dia in [de, ate, hoje]) {
+      _Regras._dia(dia);
+    }
     final saida = <Prevista>[];
     for (final fixa in await contasFixas(espaco)) {
       final nasceu = _dados.cadastros[fixa.id];
@@ -1349,6 +1346,17 @@ class NucleoDeMentira with _Regras, _Importacao, _Captura implements Nucleo {
       return c != 0 ? c : a.fixa.id.compareTo(b.fixa.id);
     });
   }
+
+  @override
+  bool _temCompetencia(String fixa, String competencia) => _dados.fixas
+      .where((f) => f.id == fixa)
+      .any(
+        (f) => _ocorrencias(
+          f.dados,
+          '0001-01-01',
+          '9999-12-31',
+        ).any((o) => o.$1 == competencia),
+      );
 
   (ContaFixa, String) _ocorrencia(String fixa, String competencia) {
     final achada = _dados.fixas
@@ -1422,7 +1430,7 @@ class NucleoDeMentira with _Regras, _Importacao, _Captura implements Nucleo {
           (s) => !fixas.any(
             (f) =>
                 f.dados.conta == s.conta &&
-                _dobra(f.dados.descricao) == _dobra(s.descricao),
+                paraBusca(f.dados.descricao) == paraBusca(s.descricao),
           ),
         )
         .toList();
@@ -1431,9 +1439,21 @@ class NucleoDeMentira with _Regras, _Importacao, _Captura implements Nucleo {
   // ------------------------------------------------------------ plano do mes e metas (regras do nucleo)
 
   @override
-  Future<List<Teto>> tetos(String espaco) async => _dados.tetos
-      .where((t) => _estaVivo(t.id) && _doEspaco(t.id, espaco))
-      .toList();
+  Future<List<Teto>> tetos(String espaco) async => _tetosDe(espaco);
+
+  List<Teto> _tetosDe(String espaco) =>
+      _dados.tetos
+          .where((t) => _estaVivo(t.id) && _doEspaco(t.id, espaco))
+          .toList()
+        ..sort((a, b) {
+          final c = a.desde.compareTo(b.desde);
+          return c != 0 ? c : _ordemDe(a.id).compareTo(_ordemDe(b.id));
+        });
+
+  int _ordemDe(String id) => _dados.alteracoes[id] ?? 0;
+
+  void _anotarAlteracao(String id) =>
+      _dados.alteracoes[id] = ++_dados.importados.relogio;
 
   @override
   Future<Teto> definirTeto(
@@ -1460,6 +1480,7 @@ class NucleoDeMentira with _Regras, _Importacao, _Captura implements Nucleo {
     if (i >= 0 && _dados.tetos[i] == teto) return teto;
     _confereTeto(espaco, teto);
     _dados.espacoDe[teto.id] = espaco;
+    _anotarAlteracao(teto.id);
     i < 0 ? _dados.tetos.add(teto) : _dados.tetos[i] = teto;
     return teto;
   }
@@ -1469,7 +1490,15 @@ class NucleoDeMentira with _Regras, _Importacao, _Captura implements Nucleo {
       _dados.metas
           .where((m) => _estaVivo(m.id) && _doEspaco(m.id, espaco))
           .toList()
-        ..sort((a, b) => a.dados.prazo.compareTo(b.dados.prazo));
+        ..sort((a, b) {
+          for (final c in [
+            a.dados.prazo.compareTo(b.dados.prazo),
+            a.dados.nome.compareTo(b.dados.nome),
+          ]) {
+            if (c != 0) return c;
+          }
+          return a.id.compareTo(b.id);
+        });
 
   @override
   Future<Meta> salvarMeta(String espaco, Meta? antes, DadosDaMeta dados) async {
@@ -1535,6 +1564,7 @@ class NucleoDeMentira with _Regras, _Importacao, _Captura implements Nucleo {
 
   @override
   Future<PlanoDoMes> plano(String espaco, String hoje) async {
+    _Regras._dia(hoje);
     final mes = hoje.substring(0, 7);
     final de = '$mes-01';
     final ate = _iso(
@@ -1554,13 +1584,10 @@ class NucleoDeMentira with _Regras, _Importacao, _Captura implements Nucleo {
     }
 
     int? vigente(String? categoria) {
-      Teto? achado;
-      for (final t in _dados.tetos) {
-        if (!_estaVivo(t.id) || !_doEspaco(t.id, espaco)) continue;
-        if (t.categoria != categoria || t.desde.compareTo(mes) > 0) continue;
-        // a lista esta' na ordem em que foram gravados: o ultimo do maior mes vale
-        if (achado == null || t.desde.compareTo(achado.desde) >= 0) achado = t;
-      }
+      // a lista vem do mes mais antigo e, no mesmo mes, do alterado antes: o ultimo que serve vale
+      final achado = _tetosDe(espaco)
+          .where((t) => t.categoria == categoria && t.desde.compareTo(mes) <= 0)
+          .lastOrNull;
       return achado?.valor;
     }
 
@@ -1647,10 +1674,14 @@ class NucleoDeMentira with _Regras, _Importacao, _Captura implements Nucleo {
   Future<List<DiaProjetado>> projecao(
     String espaco,
     String hoje,
-    String ate,
+    String fim,
   ) async {
     _lancar(() => excecaoNaProjecao, () => excecaoNaProjecao = null);
-    if (ate.compareTo(hoje) < 0) return [];
+    _Regras._dia(hoje);
+    _Regras._dia(fim);
+    if (fim.compareTo(hoje) < 0) return [];
+    final maisLonge = _iso(_data(hoje).add(const Duration(days: 400)));
+    final ate = fim.compareTo(maisLonge) < 0 ? fim : maisLonge;
     final contas = {for (final c in await this.contas(espaco)) c.id: c};
     bool caixa(String? id) =>
         contas[id] != null && contas[id]!.dados.tipo != TipoDeConta.cartao;
@@ -1686,9 +1717,9 @@ class NucleoDeMentira with _Regras, _Importacao, _Captura implements Nucleo {
       if (sai) somar(m.data, -m.valor);
       if (entra) somar(m.data, m.valor);
     }
-    final nasFaturas = <(String, String), int>{};
+    final nasFaturas = <String, Map<String, int>>{};
     // como o nucleo: todas as atrasadas; a entrada atrasada nao pesa
-    for (final p in await previstas(espaco, '0001-01-01', ate, hoje)) {
+    for (final p in await previstas(espaco, '1900-01-01', ate, hoje)) {
       if (p.atrasada && p.fixa.dados.valor > 0) continue;
       final conta = contas[p.fixa.dados.conta];
       if (conta == null) continue;
@@ -1697,21 +1728,18 @@ class NucleoDeMentira with _Regras, _Importacao, _Captura implements Nucleo {
       } else {
         final ciclo = _cicloDe(conta.id);
         if (ciclo == null) continue;
-        final chave = (conta.id, ciclo.faturaDaCompra(p.data));
-        nasFaturas[chave] = (nasFaturas[chave] ?? 0) - p.fixa.dados.valor;
+        final mes = ciclo.faturaDaCompra(p.data);
+        final doCartao = nasFaturas[conta.id] ??= {};
+        doCartao[mes] = (doCartao[mes] ?? 0) - p.fixa.dados.valor;
       }
     }
     for (final conta in contas.values) {
-      final ciclo = _cicloDe(conta.id);
-      if (ciclo == null) continue;
-      for (final f in (await cartao(conta.id, hoje)).faturas) {
-        final chave = (conta.id, f.mes);
-        nasFaturas[chave] = (nasFaturas[chave] ?? 0) + f.restante;
-      }
-      for (final MapEntry(key: (id, mes), value: valor) in nasFaturas.entries) {
-        if (id != conta.id || valor <= 0) continue;
-        final vence = ciclo.vencimento(mes);
-        if (vence.compareTo(ate) <= 0) somar(vence, -valor);
+      if (_cicloDe(conta.id) == null) continue;
+      final previsto = nasFaturas[conta.id] ?? const {};
+      for (final f in (await _cartaoCom(conta.id, hoje, previsto)).faturas) {
+        if (f.restante > 0 && f.vencimento.compareTo(ate) <= 0) {
+          somar(f.vencimento, -f.restante);
+        }
       }
     }
     final saida = <DiaProjetado>[];
@@ -1741,6 +1769,7 @@ class NucleoDeMentira with _Regras, _Importacao, _Captura implements Nucleo {
     _lancar(() => excecaoNaMarca, () => excecaoNaMarca = null);
     if (!aberto) throw _fechada;
     // a resposta ja' esta' decidida: o que acontece na espera nao muda o que ela diz
+    _conferirMarca();
     final lida = _marca;
     await seguraMarca?.future;
     return lida;
@@ -1786,7 +1815,7 @@ class NucleoDeMentira with _Regras, _Importacao, _Captura implements Nucleo {
 
   ResumoDoBackup _resumo(_Copia copia) => ResumoDoBackup(
     criadoMs: copia.criadoMs,
-    esquema: 7,
+    esquema: 10,
     temSenha: copia.senha != null,
   );
 
@@ -1802,11 +1831,11 @@ class NucleoDeMentira with _Regras, _Importacao, _Captura implements Nucleo {
     String segredo,
     TipoDeSegredo tipo,
   ) async {
+    final copia = _lerBackup(bytes);
+    _abrirCopia(copia, abertura, texto);
     if (this.segredo != null) {
       throw const Falha(codigo: 'guarda.ja_existe', esperaS: 0);
     }
-    final copia = _lerBackup(bytes);
-    _abrirCopia(copia, abertura, texto);
     if (!segredoAceito(segredo, tipo)) {
       throw const Falha(codigo: 'guarda.segredo_fraco', esperaS: 0);
     }
@@ -1879,16 +1908,17 @@ class NucleoDeMentira with _Regras, _Importacao, _Captura implements Nucleo {
   @override
   Future<bool> temSenhaDoBackup() async {
     _lancar(() => excecaoNaSenhaDoBackup, () => excecaoNaSenhaDoBackup = null);
+    if (segredo == null) throw _recusa('guarda.ausente');
     return senhaDoBackup != null;
   }
 
   @override
   Future<void> definirSenhaDoBackup(String segredo, String? senha) async {
-    _conferir(segredo);
-    await seguraSenhaDoBackup?.future;
     if (senha != null && !senhaDoBackupAceita(senha)) {
       throw const Falha(codigo: 'guarda.segredo_fraco', esperaS: 0);
     }
+    _conferir(segredo);
+    await seguraSenhaDoBackup?.future;
     senhaDoBackup = senha;
   }
 
@@ -1899,7 +1929,7 @@ class NucleoDeMentira with _Regras, _Importacao, _Captura implements Nucleo {
   Future<Autoteste> autoteste() async => const Autoteste(
     versao: '0.0.1',
     cifra: '4.20.0 community',
-    esquema: 4,
+    esquema: 10,
     linha: 'gravado e lido pelo núcleo',
     arquivoIlegivel: true,
     outraChaveRecusada: true,
@@ -1930,6 +1960,8 @@ _Dados _copiar(_Dados d) => _Dados()
   ..resolucoes.addAll(d.resolucoes)
   ..espacoDe.addAll(d.espacoDe)
   ..cadastros.addAll(d.cadastros)
+  ..alteracoes.addAll(d.alteracoes)
+  ..notasLidas.addAll(d.notasLidas)
   ..importados.tomar(d.importados);
 
 const _cabecaDoBackup = 'GAIAFIN-BACKUP\n';
@@ -1971,8 +2003,7 @@ extension BackupDeMentira on NucleoDeMentira {
   void _abrirCopia(_Copia copia, AberturaDoBackup abertura, String texto) {
     switch (abertura) {
       case AberturaDoBackup.frase:
-        final dada = texto.trim().toLowerCase().split(RegExp(r'\s+')).join(' ');
-        if (dada != copia.frase) {
+        if (_fraseLimpa(texto) != copia.frase) {
           throw const Falha(codigo: 'guarda.frase_errada', esperaS: 0);
         }
       case AberturaDoBackup.senha:
@@ -1994,6 +2025,7 @@ extension BackupDeMentira on NucleoDeMentira {
     }
     chaveDoBanco = copia.chave;
     _marca++;
+    _impressao = _meus.impressao;
   }
 }
 

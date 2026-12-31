@@ -24,17 +24,17 @@ const _limiteDoValor = 999999999999;
 mixin _Regras {
   _Dados get _dados;
 
+  /// A competencia e' de uma das ocorrencias da conta fixa.
+  bool _temCompetencia(String fixa, String competencia);
+
   bool _estaVivo(String id) => !_dados.excluidos.contains(id);
 
   // ------------------------------------------------------------ campos
 
-  static final _invisivel = RegExp(
-    '[\u00AD\u200B\u200E\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]',
-  );
   static final _controle = RegExp('[\u0000-\u001F\u007F-\u009F]');
 
   static String _limpo(String texto, int maximo) {
-    final limpo = texto.replaceAll(_invisivel, '').trim();
+    final limpo = texto.replaceAll(invisivel, '').trim();
     if (limpo.runes.length > maximo || _controle.hasMatch(limpo)) {
       throw _recusa('texto.invalido');
     }
@@ -67,11 +67,12 @@ mixin _Regras {
     if (partes == null || _iso(_data(iso)) != iso) {
       throw _recusa('data.invalida');
     }
+    _mesBom(iso.substring(0, 7));
     return iso;
   }
 
   static String _mesBom(String mes) {
-    if (!RegExp(r'^\d{4}-(0[1-9]|1[0-2])$').hasMatch(mes)) {
+    if (!RegExp(r'^(19|2\d)\d{2}-(0[1-9]|1[0-2])$').hasMatch(mes)) {
       throw _recusa('data.invalida');
     }
     return mes;
@@ -259,6 +260,9 @@ mixin _Regras {
     if (r == null) return;
     if (r.pulo && !_dados.fixas.any((f) => f.id == r.fixa && _estaVivo(f.id))) {
       throw _recusa('registro.referencia');
+    }
+    if (r.pulo && !_temCompetencia(r.fixa, r.competencia)) {
+      throw _recusa('recorrencia.competencia');
     }
     if (_resolvida(r.fixa, r.competencia, proprio: id)) {
       throw _recusa('recorrencia.ja_resolvida');

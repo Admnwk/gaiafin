@@ -125,10 +125,10 @@ class _Importados {
 
   /// Os aplicativos lidos (pacote -> fonte) e a identidade de cada aviso que ja' entrou.
   final fontes = <String, FonteDeCaptura>{};
-  final avisos = <String>{};
+  final avisos = <(String, int)>{};
 
   /// (aplicativo, movimento): o movimento que ja' tem um aviso desse aplicativo.
-  final avisados = <(String, String)>{};
+  final avisados = <(String, String, String)>{};
   final alteracaoDaRegra = <String, int>{};
   int relogio = 0;
 
@@ -371,7 +371,7 @@ mixin _Importacao on _Regras {
     _ItemNaCaixa item,
     Map<String, (String?, String)> doExtrato,
   ) => switch (item.pacote) {
-    final pacote? => !_imp.avisados.contains((pacote, m.id)),
+    final pacote? => !_imp.avisados.contains((pacote, item.conta, m.id)),
     null => !doExtrato.containsKey(m.id),
   };
 
@@ -443,11 +443,9 @@ mixin _Importacao on _Regras {
     )) {
       throw const Falha(codigo: 'importar.moeda', esperaS: 0);
     }
-    // todas as contas do arquivo ou nenhuma
-    for (final d in destinos) {
-      _contaViva(espaco, d.conta);
-    }
     for (final (vez, d) in destinos.indexed) {
+      // cada conta entra por si: se a segunda falha, a primeira ja' entrou
+      _contaViva(espaco, d.conta);
       final linhas = lido.contas[d.indice].linhas;
       final plano = planejar(linhas, _vistas(d.conta));
       final importacao = _novoId();
@@ -483,7 +481,10 @@ mixin _Importacao on _Regras {
       resumos.add(resumo);
       final numero = lido.contas[d.indice].numero?.trim();
       if (numero != null && numero.isNotEmpty) {
-        _imp.contasLembradas['$espaco|$numero'] = d.conta;
+        // a conta lembra so' o ultimo numero
+        _imp.contasLembradas
+          ..removeWhere((_, conta) => conta == d.conta)
+          ..['$espaco|$numero'] = d.conta;
       }
     }
     final planilha = lido.planilha;
@@ -552,11 +553,28 @@ mixin _Importacao on _Regras {
         for (final i in pendentes)
           if ((i.conta, i.pacote) == grupo) i,
       ];
+      // o aviso que o extrato ja' substituiu ocupa a linha dele: ela nao e' oferecida ao aviso da compra seguinte
+      // (os itens vem do dia mais novo para o mais antigo)
+      const folga = Duration(days: janelaDoJaLancado);
+      final de = _iso(_data(itens.last.linha.data).subtract(folga));
+      final ate = _iso(_data(itens.first.linha.data).add(folga));
+      final substituidos = [
+        for (final a in _imp.caixa)
+          if (a.pacote != null &&
+              (a.conta, a.pacote) == grupo &&
+              a.situacao == 'substituida' &&
+              a.linha.data.compareTo(de) >= 0 &&
+              a.linha.data.compareTo(ate) <= 0)
+            (a.linha.data, a.linha.valor),
+      ]..sort((a, b) => a.$1.compareTo(b.$1));
       final achados = jaLancados(
-        [for (final i in itens) (i.linha.data, i.linha.valor)],
+        [...substituidos, for (final i in itens) (i.linha.data, i.linha.valor)],
         [
           for (final m in _dados.movimentos)
-            if (itens.any((i) => _serve(m, i)))
+            if (_vivo(m.id) &&
+                !m.transferencia &&
+                m.conta == grupo.$1 &&
+                _livrePara(m, itens.first, _imp.identidades))
               Opcao(id: m.id, data: m.data, valor: m.valor),
           if (grupo.$2 != null)
             for (final o in pendentes)
@@ -565,7 +583,7 @@ mixin _Importacao on _Regras {
         ],
       );
       for (final (n, i) in itens.indexed) {
-        ofertas[i.id] = achados[n];
+        ofertas[i.id] = achados[substituidos.length + n];
       }
     }
     List<Movimento> transferencias(_ItemNaCaixa i) {
@@ -643,7 +661,7 @@ mixin _Importacao on _Regras {
     if (pacote == null) {
       _imp.identidades[movimento.id] = (fitid, chave);
     } else {
-      _imp.avisados.add((pacote, movimento.id));
+      _imp.avisados.add((pacote, item.conta, movimento.id));
     }
     item.situacao = 'confirmada';
     return movimento;
@@ -657,7 +675,6 @@ mixin _Importacao on _Regras {
   Future<List<Movimento>> confirmarItens(List<String> itens) async {
     _gravar();
     final pendentes = [for (final i in itens) _pendente(i)];
-    if (pendentes.toSet().length != pendentes.length) throw _naoEncontrado;
     for (final espaco in {for (final p in pendentes) p.espaco}) {
       final comDuvida = _itens(espaco).where(
         (i) =>
@@ -676,7 +693,8 @@ mixin _Importacao on _Regras {
     );
     try {
       return [
-        for (final p in pendentes)
+        // lido de novo: o mesmo item duas vezes no pedido ja' estaria resolvido
+        for (final p in itens.map(_pendente))
           _confirmar(
             p,
             AjusteDoItem(
@@ -711,7 +729,9 @@ mixin _Importacao on _Regras {
     _gravar();
     final pendente = _pendente(item);
     final digitado =
-        _dados.movimentos.where((m) => m.id == lancamento).firstOrNull ??
+        _dados.movimentos
+            .where((m) => m.id == lancamento && !m.transferencia)
+            .firstOrNull ??
         (throw _naoEncontrado);
     if (!_serve(digitado, pendente)) throw _naoCasa;
     final pacote = pendente.pacote;
@@ -721,7 +741,7 @@ mixin _Importacao on _Regras {
         pendente.planejada.chave,
       );
     } else {
-      _imp.avisados.add((pacote, digitado.id));
+      _imp.avisados.add((pacote, pendente.conta, digitado.id));
     }
     pendente.situacao = 'casada';
     return digitado;
@@ -743,7 +763,7 @@ mixin _Importacao on _Regras {
   /// Grava a identidade da linha no lado da conta dela.
   void _darOLado(String transferencia, _ItemNaCaixa item) {
     if (item.pacote case final pacote?) {
-      _imp.avisados.add((pacote, transferencia));
+      _imp.avisados.add((pacote, item.conta, transferencia));
       return;
     }
     final identidade = (item.planejada.fitid, item.planejada.chave);
@@ -761,12 +781,8 @@ mixin _Importacao on _Regras {
     String? descricao,
   }) async {
     _gravar();
+    if (data != null) _Regras._dia(data);
     final pendente = _pendente(item);
-    if (outra == pendente.conta) {
-      throw const Falha(codigo: 'transferencia.mesma_conta', esperaS: 0);
-    }
-    _contaViva(pendente.espaco, outra);
-    _contaViva(pendente.espaco, pendente.conta);
     if (_identidadeEmUso(
       pendente.conta,
       pendente.planejada.fitid,
@@ -774,6 +790,11 @@ mixin _Importacao on _Regras {
     )) {
       throw _jaImportada;
     }
+    if (outra == pendente.conta) {
+      throw const Falha(codigo: 'transferencia.mesma_conta', esperaS: 0);
+    }
+    _contaViva(pendente.espaco, outra);
+    _contaViva(pendente.espaco, pendente.conta);
     final saida = pendente.linha.valor < 0;
     final feita = _guardar(
       Movimento(
@@ -798,7 +819,9 @@ mixin _Importacao on _Regras {
     _gravar();
     final pendente = _pendente(item);
     final feita =
-        _dados.movimentos.where((m) => m.id == transferencia).firstOrNull ??
+        _dados.movimentos
+            .where((m) => m.id == transferencia && m.transferencia)
+            .firstOrNull ??
         (throw _naoEncontrado);
     if (!_serveATransferencia(feita, pendente)) throw _naoCasa;
     if (_identidadeEmUso(
@@ -832,6 +855,9 @@ mixin _Importacao on _Regras {
       )) {
         throw _jaImportada;
       }
+    }
+    for (final lado in [saida, entrada]) {
+      _contaViva(lado.espaco, lado.conta);
     }
     final feita = _guardar(
       Movimento(
@@ -873,7 +899,7 @@ mixin _Importacao on _Regras {
     String categoria,
   ) async {
     _gravar();
-    final dobrado = dobrar(contem.trim());
+    final dobrado = dobrar(_Regras._nome(contem));
     if (dobrado.runes.length < 2) {
       throw const Falha(codigo: 'texto.invalido', esperaS: 0);
     }
