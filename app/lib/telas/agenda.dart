@@ -1030,7 +1030,8 @@ Future<void> resolverAtrasadas(
       // uma vez: SnackBarAction, um toque so'
       await sessao.nucleo.excluir(.pulo, pulo);
     }
-  });
+    // as que foram lancadas antes ficam (sao lancamentos, cada um com o seu excluir)
+  }, rotulo: pulos.length < feitas ? 'Desfazer as puladas' : 'Desfazer');
 }
 
 class _ResolverAtrasadas extends StatefulWidget {

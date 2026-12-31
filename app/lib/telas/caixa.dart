@@ -622,6 +622,7 @@ class _EstadoDoAjuste extends State<TelaAjusteDoItem>
         fatura: _fatura,
       ),
     );
+    _gravado = true;
     await _sessao.depoisDeGravar();
     final categoria = _categoria;
     if (categoria != null && categoria != _item.categoria && mounted) {
@@ -630,6 +631,12 @@ class _EstadoDoAjuste extends State<TelaAjusteDoItem>
     }
     sair();
   }, aoFalhar: (erro) => setState(() => _erro = textoDaFalha(erro)));
+
+  /// O item ja' virou lancamento: com a oferta da regra aberta nao ha' mais o que perder.
+  bool _gravado = false;
+
+  @override
+  bool get mudou => !_gravado && super.mudou;
 
   Future<void> _oferecerRegra(String categoria) async {
     final regra = await showDialog<String>(

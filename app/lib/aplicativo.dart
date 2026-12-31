@@ -200,26 +200,33 @@ class _EstadoDoAplicativo extends State<Aplicativo>
     }
   }
 
-  /// O X da janela (no telefone o sistema nao pergunta). Com um formulario aberto, pergunta antes de jogar fora o
+  /// O X da janela (no telefone o sistema nao pergunta). A troca do banco, da frase ou da senha que esta' em curso termina
+  /// antes. Com um formulario aberto, pergunta antes de jogar fora o
   /// digitado; depois tranca, que e' quem faz o backup do dia, e so' entao deixa o programa sair.
   @override
   Future<AppExitResponse> didRequestAppExit() =>
       _fechando ??= _fechar().whenComplete(() => _fechando = null);
 
   Future<AppExitResponse> _fechar() async {
-    final tela = _navegador.currentContext;
-    if (_sessao.fase == .aberta &&
-        NaoPerdeODigitado.haDigitado &&
-        tela != null &&
-        !await querDescartar(tela)) {
-      return .cancel;
-    }
+    await _sessao.terminarTrocas();
+    if (!await _podeDescartar()) return .cancel;
     await _sessao.preferencias.regravarSeFaltou();
     // no meio de um bloqueio (carregando), espera por ele: o backup do dia pode estar gravando
     if (_sessao.fase == .aberta || _sessao.fase == .carregando) {
       await _sessao.bloquear();
     }
     return .exit;
+  }
+
+  /// Nada digitado se perde, ou quem usa disse que pode.
+  Future<bool> _podeDescartar() async {
+    final tela = _navegador.currentContext;
+    if (_sessao.fase != .aberta ||
+        !NaoPerdeODigitado.haDigitado ||
+        tela == null) {
+      return true;
+    }
+    return querDescartar(tela);
   }
 
   /// Fora da tela tempo demais, por qualquer dos dois relogios. O do aparelho para tras (diferenca negativa) foi

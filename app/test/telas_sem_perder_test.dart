@@ -13,7 +13,8 @@ import 'dart:ui' show AppExitResponse;
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gaiafin/aplicativo.dart';
-import 'package:gaiafin/backup.dart' show prazoDaPasta;
+import 'package:gaiafin/backup.dart'
+    show BackupNaPasta, nomeDoBackup, prazoDaPasta;
 import 'package:gaiafin/nucleo.dart';
 import 'package:gaiafin/sessao.dart';
 import 'package:gaiafin/telas/frase.dart';
@@ -69,6 +70,25 @@ Future<Conta> _conta(Banca b, String nome) async {
   return conta;
 }
 
+/// Uma conta fixa com os ultimos meses sem resposta.
+Future<ContaFixa> _aluguelAtrasado(Banca b) async {
+  final fixa = await b.nucleo.salvarContaFixa(
+    b.sessao.espaco,
+    null,
+    DadosDaContaFixa(
+      conta: b.sessao.contas.first.id,
+      valor: -5000,
+      descricao: 'Aluguel',
+      frequencia: .mensal,
+      intervalo: 1,
+      dia: 5,
+      inicio: '2026-08-05',
+    ),
+  );
+  await b.sessao.depoisDeGravar();
+  return fixa;
+}
+
 Future<void> _importar(Banca b, List<LinhaDoExtrato> linhas) async {
   await b.nucleo.importarArquivo(
     b.sessao.espaco,
@@ -117,6 +137,13 @@ class _SemResposta extends DestinoDeMentira {
   _SemResposta(super.agora);
 
   final pedido = Completer<String>();
+  Completer<void>? seguraListar;
+
+  @override
+  Future<List<BackupNaPasta>> listar(String pasta) async {
+    await seguraListar?.future;
+    return super.listar(pasta);
+  }
 
   @override
   Future<String> gravar(String pasta, String nome, Uint8List bytes) =>
@@ -441,20 +468,7 @@ void main() {
 
     testWidgets('as marcadas puladas de uma vez', (tester) async {
       final banca = await _aberta(tester);
-      await banca.nucleo.salvarContaFixa(
-        banca.sessao.espaco,
-        null,
-        DadosDaContaFixa(
-          conta: banca.sessao.contas.first.id,
-          valor: -5000,
-          descricao: 'Aluguel',
-          frequencia: .mensal,
-          intervalo: 1,
-          dia: 5,
-          inicio: '2026-09-05',
-        ),
-      );
-      await banca.sessao.depoisDeGravar();
+      await _aluguelAtrasado(banca);
       await tester.pumpAndSettle();
       await tocar(tester, find.text('Agenda').last);
       final aviso = find.byKey(const Key('resolver_atrasadas')).last;
@@ -465,24 +479,38 @@ void main() {
       expect(find.byKey(const Key('resolver_atrasadas')), findsWidgets);
     });
 
+    testWidgets('as puladas depois de lancar outras: diz que so elas voltam', (
+      tester,
+    ) async {
+      final banca = await _aberta(tester);
+      final fixa = await _aluguelAtrasado(banca);
+      await tester.pumpAndSettle();
+      await tocar(tester, find.text('Agenda').last);
+      await tocar(tester, find.byKey(const Key('resolver_atrasadas')).last);
+      final meses = [
+        for (final c in tester.widgetList<CheckboxListTile>(
+          find.byType(CheckboxListTile),
+        ))
+          (c.key! as ValueKey<String>).value.split('_').last,
+      ];
+      expect(meses.length, greaterThan(3));
+      // resolvida por fora: lancar para na segunda, e as outras ficam para pular
+      final presa = meses[1];
+      await banca.nucleo.pular(fixa.id, presa);
+      await tocar(tester, find.byKey(const Key('lancar_marcadas')));
+      await tocar(tester, find.byKey(Key('atrasada_${fixa.id}_$presa')));
+      await tocar(tester, find.byKey(const Key('pular_marcadas')));
+      expect(find.text('Desfazer as puladas'), findsOneWidget);
+      await tocar(tester, find.text('Desfazer as puladas'));
+      await tocar(tester, find.byKey(const Key('resolver_atrasadas')).last);
+      expect(find.byType(CheckboxListTile), findsNWidgets(meses.length - 2));
+    });
+
     testWidgets('as puladas antes de uma falhar, com a folha fechada', (
       tester,
     ) async {
       final banca = await _aberta(tester);
-      final fixa = await banca.nucleo.salvarContaFixa(
-        banca.sessao.espaco,
-        null,
-        DadosDaContaFixa(
-          conta: banca.sessao.contas.first.id,
-          valor: -5000,
-          descricao: 'Aluguel',
-          frequencia: .mensal,
-          intervalo: 1,
-          dia: 5,
-          inicio: '2026-09-05',
-        ),
-      );
-      await banca.sessao.depoisDeGravar();
+      final fixa = await _aluguelAtrasado(banca);
       await tester.pumpAndSettle();
       await tocar(tester, find.text('Agenda').last);
       await tocar(tester, find.byKey(const Key('resolver_atrasadas')).last);
@@ -755,6 +783,27 @@ void main() {
       await tester.pump(prazoDaPasta);
     });
 
+    testWidgets('o motivo do aviso continua o dela depois de trancar', (
+      tester,
+    ) async {
+      final banca = Banca();
+      final (sessao, destino) = await _comPastaSemResposta(banca);
+      await banca.preferencias.comecarBackup(
+        'p',
+        (aparelho) => nomeDoBackup(aparelho, banca.agora),
+      );
+      final listar = destino.seguraListar = Completer<void>();
+      unawaited(sessao.bloquear());
+      await tester.pump(esperaDoBackupAoSair);
+      await tester.pump();
+      expect(sessao.fase, Fase.bloqueada);
+      // a pasta responde com o banco ja' fechado
+      listar.complete();
+      await tester.pump(const Duration(seconds: 1));
+      expect(banca.preferencias.falhaDoBackup, 'backup.sem_resposta');
+      await tester.pump(prazoDaPasta);
+    });
+
     testWidgets('vira falha dita a quem pediu o backup', (tester) async {
       final banca = Banca();
       final (sessao, _) = await _comPastaSemResposta(banca);
@@ -783,6 +832,64 @@ void main() {
       expect(resposta, AppExitResponse.exit);
       expect(banca.destino.pastas['p']!.length, antes + 1);
       expect(banca.sessao.fase, Fase.bloqueada);
+    });
+
+    testWidgets('no meio de uma restauracao, espera o ultimo passo dela', (
+      tester,
+    ) async {
+      final banca = await montar(tester, comBanco: true, biometria: true);
+      await digitar(tester, pin);
+      await banca.sessao.ligarBiometria();
+      banca.destino.proximaPasta = 'p';
+      await banca.sessao.escolherPastaDoBackup();
+      final dedo = Completer<void>();
+      banca.cofre.aoGuardar = () => dedo.future;
+      unawaited(
+        banca.sessao.restaurarPorCima(
+          banca.nucleo.backupDeOutroAparelho(),
+          AberturaDoBackup.frase,
+          fraseDeMentira,
+          pin,
+        ),
+      );
+      await tester.pump();
+      AppExitResponse? resposta;
+      unawaited(
+        tester.binding.handleRequestAppExit().then((r) => resposta = r),
+      );
+      await tester.pump(const Duration(seconds: 1));
+      expect(resposta, isNull);
+      // a tela trancada pede o dedo sozinha: aqui ninguem o poe
+      banca.cofre.falhaAoLer = 'cofre.cancelado';
+      dedo.complete();
+      await tester.pumpAndSettle();
+      expect(resposta, AppExitResponse.exit);
+      expect(banca.cofre.chave!.first, 9, reason: 'a do banco restaurado');
+      expect(banca.sessao.fase, Fase.bloqueada);
+    });
+
+    testWidgets('com o item ja lancado e a regra oferecida, nao pergunta', (
+      tester,
+    ) async {
+      final banca = await _aberta(tester);
+      await _importar(banca, const [_posto]);
+      await tester.pumpAndSettle();
+      await tocar(tester, find.byKey(const Key('caixa_no_inicio')));
+      await tocar(tester, find.text('POSTO BOA VIAGEM'));
+      await tocar(tester, find.byKey(const Key('categoria')));
+      final categoria = banca.sessao.categoriasEmUso.firstWhere(
+        (c) => c.dados.natureza == .despesa && c.dados.pai == null,
+      );
+      await tocar(tester, find.text(categoria.dados.nome).last);
+      await tocar(tester, find.byKey(const Key('confirmar')));
+      expect(find.byKey(const Key('oferta_de_regra')), findsOneWidget);
+      AppExitResponse? resposta;
+      unawaited(
+        tester.binding.handleRequestAppExit().then((r) => resposta = r),
+      );
+      await tester.pumpAndSettle();
+      expect(_pergunta, findsNothing);
+      expect(resposta, AppExitResponse.exit);
     });
 
     testWidgets('com algo digitado, pergunta', (tester) async {

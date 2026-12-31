@@ -79,6 +79,20 @@ void main() {
     skip: !Platform.isWindows,
   );
 
+  test('o disco que nao sabe reservar abre assim mesmo', () async {
+    final pasta = Directory.systemTemp.createTempSync('gaiafin-reserva');
+    addTearDown(() => pasta.deleteSync(recursive: true));
+    final aberto = await reservarPasta(
+      pasta.path,
+      reservar: (_) async => throw const FileSystemException(
+        'nao reserva',
+        '',
+        OSError('nao suportado', 95),
+      ),
+    );
+    await aberto.close();
+  });
+
   test('a pasta que nao existe e falha da pasta, nao outra janela', () async {
     await expectLater(
       reservarPasta('${Directory.systemTemp.path}/gaiafin-nao-existe/dados'),

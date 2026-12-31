@@ -16,19 +16,34 @@ class AbertoEmOutraJanela implements Exception {
   const AbertoEmOutraJanela();
 }
 
+/// Os codigos do sistema para "outro programa esta' com o arquivo": 32 e 33 no Windows; 11, 13 e 35 nos outros.
+bool _comOutro(FileSystemException erro) =>
+    (Platform.isWindows ? const {32, 33} : const {11, 13, 35}).contains(
+      erro.osError?.errorCode,
+    );
+
 /// Reserva a [pasta] dos dados para este programa: dois abertos ao mesmo tempo disputavam as preferencias e o backup. A
 /// reserva e' do sistema e cai com o programa, mesmo morto no meio; quem chama guarda o que volta, porque ela sai junto
-/// com ele. Lanca [AbertoEmOutraJanela] se outro programa esta' com ela.
-Future<RandomAccessFile> reservarPasta(String pasta) async {
+/// com ele. Lanca [AbertoEmOutraJanela] se outro programa esta' com ela. No disco que nao sabe reservar (alguns de rede)
+/// o aplicativo abre assim mesmo, sem a reserva.
+Future<RandomAccessFile> reservarPasta(
+  String pasta, {
+  Future<void> Function(RandomAccessFile arquivo) reservar = _reservar,
+}) async {
   final arquivo = await File('$pasta${Platform.pathSeparator}aberto.trava')
       .open(mode: FileMode.append);
   try {
-    return await arquivo.lock();
-  } on FileSystemException {
+    await reservar(arquivo);
+  } on FileSystemException catch (erro) {
+    // CALADO-OK: sem a reserva o aplicativo so' deixa de avisar que ja' esta' aberto; recusar aqui trancaria os dados
+    if (!_comOutro(erro)) return arquivo;
     await arquivo.close();
     throw const AbertoEmOutraJanela();
   }
+  return arquivo;
 }
+
+Future<void> _reservar(RandomAccessFile arquivo) => arquivo.lock();
 
 /// O que dizer de uma partida que falhou, sem caminho nem nome tecnico.
 String textoDaPartida(Object erro) => switch (erro) {

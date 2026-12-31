@@ -292,11 +292,12 @@ class Sessao extends ChangeNotifier {
   /// Primeira abertura: cria a guarda e o banco. Devolve a frase de recuperacao, e nada depois dela pode falhar: a frase
   /// so' existe nesta resposta. A fase so' muda em [concluirPrimeiraVez], depois de a frase ser mostrada; e' la' que o
   /// banco ganha o espaco, a carteira e as categorias.
-  Future<String> criar(String segredo, TipoDeSegredo tipo) async {
-    // antes da guarda: o disco que recusa para aqui, sem banco criado
-    await preferencias.marcarFrase(conferida: false);
-    return nucleo.criarGuarda(segredo, tipo);
-  }
+  Future<String> criar(String segredo, TipoDeSegredo tipo) =>
+      _naTroca(() async {
+        // antes da guarda: o disco que recusa para aqui, sem banco criado
+        await preferencias.marcarFrase(conferida: false);
+        return nucleo.criarGuarda(segredo, tipo);
+      });
 
   /// O banco de quem usa tem pelo menos um espaco. Banco novo (ou cuja primeira abertura foi interrompida) ganha
   /// o espaco pessoal, uma carteira e as categorias de comeco, numa gravacao so' do nucleo.
@@ -354,7 +355,10 @@ class Sessao extends ChangeNotifier {
   /// automatico e' esquecida ANTES (recusado, nada e' criado): os backups do banco vazio iriam tirando dela os bons.
   /// Com ela sai a data do ultimo backup, que era dos dados sumidos. Isso so' volta com a certeza de que nenhum banco vazio nasceu: o segredo recusado, ou o arquivo que voltou. Na
   /// fila do backup: dois pedidos juntos passam um de cada vez.
-  Future<void> comecarVazio(String segredo) async {
+  Future<void> comecarVazio(String segredo) =>
+      _naTroca(() => _comecarVazio(segredo));
+
+  Future<void> _comecarVazio(String segredo) async {
     await _naFilaDoBackup(() async {
       // o banco muda de nome antes da espera: o seletor que responder durante a gravacao ja' nao conta
       final bancoDeAntes = _bancoDeAgora;
@@ -401,7 +405,10 @@ class Sessao extends ChangeNotifier {
   }
 
   /// Abre pela frase de recuperacao, gravando o segredo novo.
-  Future<void> recuperar(
+  Future<void> recuperar(String frase, String segredo, TipoDeSegredo tipo) =>
+      _naTroca(() => _recuperar(frase, segredo, tipo));
+
+  Future<void> _recuperar(
     String frase,
     String segredo,
     TipoDeSegredo tipo,
@@ -501,15 +508,25 @@ class Sessao extends ChangeNotifier {
     }
   }
 
-  /// As trocas do banco, da frase ou da senha que estao em curso.
-  int _trocas = 0;
+  /// As trocas do banco, da frase ou da senha que estao em curso: cada uma completa quando termina, bem ou mal.
+  final _trocas = <Future<void>>{};
 
   Future<T> _naTroca<T>(Future<T> Function() trocar) async {
-    _trocas++;
+    final fim = Completer<void>();
+    _trocas.add(fim.future);
     try {
       return await trocar();
     } finally {
-      _trocas--;
+      _trocas.remove(fim.future);
+      fim.complete();
+    }
+  }
+
+  /// Espera a troca do banco, da frase ou da senha que esta' em curso, ate' o ultimo passo dela: o programa que sai no
+  /// meio deixa a chave velha no cofre, ou o backup de um banco valendo para outro. Nao lanca.
+  Future<void> terminarTrocas() async {
+    while (_trocas.isNotEmpty) {
+      await Future.wait(_trocas.toList());
     }
   }
 
@@ -533,7 +550,7 @@ class Sessao extends ChangeNotifier {
         : _filaDoBackup;
     // a restauracao e a troca da frase usam a mesma fila: fechar o banco no meio delas deixaria quem usa sem saber qual
     // vale. Essas terminam (cada pedido a' pasta ja' tem prazo)
-    if (_trocas > 0) {
+    if (_trocas.isNotEmpty) {
       await backup;
     } else if (!await _ate(esperaDoBackupAoSair, backup)) {
       await _anotarSemResposta();
@@ -630,18 +647,15 @@ class Sessao extends ChangeNotifier {
   }
 
   /// Troca o PIN ou a senha. A chave do banco e a frase de recuperacao continuam as mesmas.
-  Future<void> trocarSegredo(
-    String atual,
-    String novo,
-    TipoDeSegredo tipo,
-  ) async {
-    try {
-      await nucleo.trocarSegredo(atual, novo, tipo);
-    } finally {
-      await _lerGuarda();
-      notifyListeners();
-    }
-  }
+  Future<void> trocarSegredo(String atual, String novo, TipoDeSegredo tipo) =>
+      _naTroca(() async {
+        try {
+          await nucleo.trocarSegredo(atual, novo, tipo);
+        } finally {
+          await _lerGuarda();
+          notifyListeners();
+        }
+      });
 
   /// Sorteia uma frase de recuperacao para anotar. Nada muda ainda: a de antes vale ate' [trocarFrase], e quem parar no
   /// meio (voltou, bloqueou, o programa caiu) nao fica sem nenhuma.
@@ -1020,13 +1034,13 @@ class Sessao extends ChangeNotifier {
       try {
         await nucleo.conferirBackup(await destino.ler(pasta, nome));
       } on Object catch (erro) {
-        // o banco fechou antes de a pasta responder: o arquivo pode estar inteiro. Fica anotado como inacabado, e o
-        // proximo backup o confere
-        if (erro is Falha && erro.codigo == 'sessao.fechada') {
-          throw const Falha(codigo: 'backup.sem_resposta', esperaS: 0);
+        // o que foi lido e nao e' um backup inteiro sai da pasta. O que nao se conseguiu ler ou conferir (a pasta nao
+        // respondeu, o banco fechou) pode estar inteiro: fica anotado como inacabado, e o proximo backup o confere
+        if (_naoEBackupInteiro(erro)) {
+          await destino
+              .apagar(pasta, nome)
+              .then((_) {}, onError: (Object _) {});
         }
-        // o que foi gravado e nao confere nao e' backup: sai da pasta (a falha da conferencia sobe abaixo)
-        await destino.apagar(pasta, nome).then((_) {}, onError: (Object _) {});
         rethrow;
       }
       // gravado e conferido: e' backup feito, mesmo que a preferencia nao grave (fica fora do catch abaixo)
@@ -1043,7 +1057,12 @@ class Sessao extends ChangeNotifier {
         _relatar(erro, pilha, 'ao anotar o backup feito');
       }
     } on Object catch (erro, pilha) {
-      final codigo = erro is Falha ? erro.codigo : 'arquivo.falha';
+      final codigo = switch (erro) {
+        // o bloqueio desistiu de esperar e fechou o banco: o motivo e' a pasta que nao respondeu
+        Falha(codigo: 'sessao.fechada') => 'backup.sem_resposta',
+        Falha(:final codigo) => codigo,
+        _ => 'arquivo.falha',
+      };
       if (erro is! Falha) _relatar(erro, pilha, 'ao fazer o backup');
       try {
         await preferencias.backupFalhou(
@@ -1095,6 +1114,11 @@ class Sessao extends ChangeNotifier {
     return inacabados.keys.toSet().difference(resolvidos);
   }
 
+  /// A conferencia leu o arquivo e ele nao e' um backup inteiro. Outra falha (a pasta, o banco) nao diz isso.
+  static bool _naoEBackupInteiro(Object erro) =>
+      erro is Falha &&
+      const {'backup.ilegivel', 'backup.nao_e_backup'}.contains(erro.codigo);
+
   /// O arquivo confere e fica, ou nao e' um backup inteiro e sai. `false` se nao deu para saber ou para tirar.
   Future<bool> _tirarSeNaoConfere(String pasta, String nome) async {
     try {
@@ -1102,11 +1126,7 @@ class Sessao extends ChangeNotifier {
       try {
         await nucleo.conferirBackup(bytes);
       } on Falha catch (falha) {
-        // so' sai o que foi lido e nao e' um backup inteiro; outra falha (o banco) nao diz isso
-        if (falha.codigo != 'backup.ilegivel' &&
-            falha.codigo != 'backup.nao_e_backup') {
-          rethrow;
-        }
+        if (!_naoEBackupInteiro(falha)) rethrow;
         await destino.apagar(pasta, nome);
       }
       return true;
@@ -1257,6 +1277,16 @@ class Sessao extends ChangeNotifier {
 
   /// Primeira abertura pelo backup: os dados do backup, o PIN ou a senha novos.
   Future<void> restaurarNaPrimeiraVez(
+    Uint8List bytes,
+    AberturaDoBackup abertura,
+    String texto,
+    String segredo,
+    TipoDeSegredo tipo,
+  ) => _naTroca(
+    () => _restaurarNaPrimeiraVez(bytes, abertura, texto, segredo, tipo),
+  );
+
+  Future<void> _restaurarNaPrimeiraVez(
     Uint8List bytes,
     AberturaDoBackup abertura,
     String texto,

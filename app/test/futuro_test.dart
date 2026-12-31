@@ -135,6 +135,17 @@ void main() {
       await tester.enterText(valor, '1000000');
       await tester.pumpAndSettle();
       expect(find.textContaining('${dinheiro(990000)} a mais'), findsOneWidget);
+      // arrastar a folha para baixo tambem pergunta, e ela volta ao lugar com o que foi digitado
+      final folha = tester.getRect(find.byType(BottomSheet));
+      await tester.flingFrom(
+        folha.topCenter + const Offset(0, 16),
+        const Offset(0, 300),
+        2000,
+      );
+      await tester.pumpAndSettle();
+      await tocar(tester, find.byKey(const Key('continuar_digitando')));
+      expect(tester.getRect(find.byType(BottomSheet)), folha);
+      expect(find.textContaining('${dinheiro(990000)} a mais'), findsOneWidget);
       await tester.enterText(valor, '10000');
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('pagamento_a_mais')), findsNothing);

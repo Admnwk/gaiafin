@@ -15,8 +15,9 @@ void avisarComDesfazer(
   ScaffoldMessengerState avisos,
   Sessao sessao,
   String texto,
-  Future<void> Function() desfazer,
-) {
+  Future<void> Function() desfazer, {
+  String rotulo = 'Desfazer',
+}) {
   avisos
     ..hideCurrentSnackBar()
     ..showSnackBar(
@@ -27,7 +28,7 @@ void avisarComDesfazer(
         persist: false,
         action: SnackBarAction(
           key: const Key('desfazer'),
-          label: 'Desfazer',
+          label: rotulo,
           onPressed: () async {
             try {
               await desfazer();
