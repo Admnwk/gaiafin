@@ -464,6 +464,51 @@ void main() {
       await tocar(tester, find.text('Desfazer'));
       expect(find.byKey(const Key('resolver_atrasadas')), findsWidgets);
     });
+
+    testWidgets('as puladas antes de uma falhar, com a folha fechada', (
+      tester,
+    ) async {
+      final banca = await _aberta(tester);
+      final fixa = await banca.nucleo.salvarContaFixa(
+        banca.sessao.espaco,
+        null,
+        DadosDaContaFixa(
+          conta: banca.sessao.contas.first.id,
+          valor: -5000,
+          descricao: 'Aluguel',
+          frequencia: .mensal,
+          intervalo: 1,
+          dia: 5,
+          inicio: '2026-09-05',
+        ),
+      );
+      await banca.sessao.depoisDeGravar();
+      await tester.pumpAndSettle();
+      await tocar(tester, find.text('Agenda').last);
+      await tocar(tester, find.byKey(const Key('resolver_atrasadas')).last);
+      final antes = find.byType(CheckboxListTile).evaluate().length;
+      expect(antes, greaterThan(1));
+      final ultima =
+          (tester
+                      .widgetList<CheckboxListTile>(
+                        find.byType(CheckboxListTile),
+                      )
+                      .last
+                      .key!
+                  as ValueKey<String>)
+              .value
+              .split('_')
+              .last;
+      // resolvida por fora: a ultima do lote falha
+      await banca.nucleo.pular(fixa.id, ultima);
+      await tocar(tester, find.byKey(const Key('pular_marcadas')));
+      expect(find.byType(CheckboxListTile), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tocar(tester, find.text('Desfazer'));
+      await tocar(tester, find.byKey(const Key('resolver_atrasadas')).last);
+      expect(find.byType(CheckboxListTile), findsNWidgets(antes - 1));
+    });
   });
 
   group('cabe na tela', () {

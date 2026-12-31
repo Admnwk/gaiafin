@@ -156,6 +156,9 @@ mixin NaoPerdeODigitado<T extends StatefulWidget> on UmaDeCadaVez<T> {
   /// Ha' o que perder: algo esta' diferente de quando a tela abriu.
   bool get mudou => digitado != _aoAbrir;
 
+  /// O que a tela devolve a quem a abriu quando se desiste dela: o que ja' ficou gravado antes de uma falha.
+  Object? get aoDesistir => null;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -175,7 +178,7 @@ mixin NaoPerdeODigitado<T extends StatefulWidget> on UmaDeCadaVez<T> {
     if (ocupado) return;
     if (mudou && !await querDescartar(context)) return;
     // a gravacao pode ter comecado (o Enter) ou a tela ter saido (o bloqueio) enquanto a pergunta estava aberta
-    if (mounted && !ocupado) sair();
+    if (mounted && !ocupado) sair(aoDesistir);
   }
 
   /// Envolve a tela: quem fecha com resposta e' o [sair].

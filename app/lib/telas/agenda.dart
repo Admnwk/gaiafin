@@ -1078,12 +1078,15 @@ class _EstadoDeResolver extends State<_ResolverAtrasadas>
         // o que ja' foi gravado aparece nas outras telas mesmo se uma do meio falhar
         if (_feitas > 0) await widget.sessao.depoisDeGravar();
       }
-      sair((_feitas, _pulados));
+      sair(aoDesistir);
     }, aoFalhar: (erro) => setState(() => _erro = textoDaFalha(erro)));
   }
 
   @override
   Object? get digitado => null;
+
+  @override
+  Object? get aoDesistir => (_feitas, _pulados);
 
   @override
   Widget build(BuildContext context) => guardado(_tela(context));
