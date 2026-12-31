@@ -194,100 +194,117 @@ class _EstadoDoBloqueio extends State<TelaBloqueio> with UmaDeCadaVez {
     final tema = Theme.of(context);
     final pin = _tipo == .pin;
     final travado = ocupado || _espera > 0;
+    // so' o teclado do aplicativo vai ao lado: a senha usa o do sistema
+    final deitada = pin && telaDeitada(context);
+    final pedido = <Widget>[
+      Icon(Icons.lock_outline, size: 36, color: tema.colorScheme.primary),
+      const SizedBox(height: 12),
+      Text(
+        pin ? 'Digite o seu PIN' : 'Digite a sua senha',
+        style: tema.textTheme.headlineSmall,
+      ),
+      const SizedBox(height: 24),
+      if (pin)
+        PontosDoPin(digitados: _digitado.length, total: _digitos)
+      else
+        TextField(
+          key: const Key('senha'),
+          controller: _senha,
+          obscureText: true,
+          enabled: !travado,
+          autofocus: true,
+          autocorrect: false,
+          enableSuggestions: false,
+          decoration: const InputDecoration(labelText: 'Senha'),
+          onSubmitted: travado ? null : _abrir,
+        ),
+      SizedBox(
+        height: 72,
+        child: Center(
+          child: ocupado
+              ? const SizedBox(
+                  width: 24,
+                  height: 24,
+                  child: CircularProgressIndicator(strokeWidth: 3),
+                )
+              : Text(
+                  _aviso(),
+                  key: const Key('aviso_do_bloqueio'),
+                  textAlign: .center,
+                  style: tema.textTheme.bodyMedium?.copyWith(
+                    color: tema.colorScheme.error,
+                  ),
+                ),
+        ),
+      ),
+    ];
+    final entrada = <Widget>[
+      if (pin)
+        TecladoNumerico(
+          aoDigitar: _digito,
+          aoApagar: _apagar,
+          ligado: !travado,
+          alturaDaTecla: deitada ? teclaDeitada : 54,
+          extra: _comBiometria
+              ? IconButton(
+                  key: const Key('biometria'),
+                  tooltip: 'Abrir com a biometria',
+                  iconSize: 32,
+                  icon: const Icon(Icons.fingerprint),
+                  onPressed: ocupado ? null : _abrirComBiometria,
+                )
+              : null,
+        )
+      else ...[
+        SizedBox(
+          width: double.infinity,
+          child: FilledButton(
+            onPressed: travado ? null : () => _abrir(_senha.text),
+            child: const Text('Entrar'),
+          ),
+        ),
+        if (_comBiometria)
+          TextButton.icon(
+            key: const Key('biometria'),
+            onPressed: ocupado ? null : _abrirComBiometria,
+            icon: const Icon(Icons.fingerprint),
+            label: const Text('Abrir com a biometria'),
+          ),
+      ],
+      const SizedBox(height: 8),
+      TextButton(
+        onPressed: ocupado ? null : () => setState(() => _recuperando = true),
+        child: Text(pin ? 'Esqueci o PIN' : 'Esqueci a senha'),
+      ),
+    ];
     return Scaffold(
       body: SafeArea(
         child: Coluna(
           rolavel: true,
-          largura: 420,
+          largura: deitada ? 760 : 420,
           child: Padding(
-            padding: const .fromLTRB(24, 32, 24, 16),
-            child: Column(
-              children: [
-                Icon(
-                  Icons.lock_outline,
-                  size: 36,
-                  color: tema.colorScheme.primary,
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  pin ? 'Digite o seu PIN' : 'Digite a sua senha',
-                  style: tema.textTheme.headlineSmall,
-                ),
-                const SizedBox(height: 24),
-                if (pin)
-                  PontosDoPin(digitados: _digitado.length, total: _digitos)
-                else
-                  TextField(
-                    key: const Key('senha'),
-                    controller: _senha,
-                    obscureText: true,
-                    enabled: !travado,
-                    autofocus: true,
-                    autocorrect: false,
-                    enableSuggestions: false,
-                    decoration: const InputDecoration(labelText: 'Senha'),
-                    onSubmitted: travado ? null : _abrir,
-                  ),
-                SizedBox(
-                  height: 72,
-                  child: Center(
-                    child: ocupado
-                        ? const SizedBox(
-                            width: 24,
-                            height: 24,
-                            child: CircularProgressIndicator(strokeWidth: 3),
-                          )
-                        : Text(
-                            _aviso(),
-                            key: const Key('aviso_do_bloqueio'),
-                            textAlign: .center,
-                            style: tema.textTheme.bodyMedium?.copyWith(
-                              color: tema.colorScheme.error,
-                            ),
-                          ),
-                  ),
-                ),
-                const Spacer(),
-                if (pin)
-                  TecladoNumerico(
-                    aoDigitar: _digito,
-                    aoApagar: _apagar,
-                    ligado: !travado,
-                    extra: _comBiometria
-                        ? IconButton(
-                            key: const Key('biometria'),
-                            tooltip: 'Abrir com a biometria',
-                            iconSize: 32,
-                            icon: const Icon(Icons.fingerprint),
-                            onPressed: ocupado ? null : _abrirComBiometria,
-                          )
-                        : null,
+            padding: deitada
+                ? const .symmetric(horizontal: 24, vertical: 8)
+                : const .fromLTRB(24, 32, 24, 16),
+            child: deitada
+                ? Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          mainAxisAlignment: .center,
+                          children: pedido,
+                        ),
+                      ),
+                      const SizedBox(width: 24),
+                      Expanded(
+                        child: Column(
+                          mainAxisAlignment: .center,
+                          children: entrada,
+                        ),
+                      ),
+                    ],
                   )
-                else ...[
-                  SizedBox(
-                    width: double.infinity,
-                    child: FilledButton(
-                      onPressed: travado ? null : () => _abrir(_senha.text),
-                      child: const Text('Entrar'),
-                    ),
-                  ),
-                  if (_comBiometria)
-                    TextButton.icon(
-                      key: const Key('biometria'),
-                      onPressed: ocupado ? null : _abrirComBiometria,
-                      icon: const Icon(Icons.fingerprint),
-                      label: const Text('Abrir com a biometria'),
-                    ),
-                ],
-                const SizedBox(height: 8),
-                TextButton(
-                  onPressed: ocupado
-                      ? null
-                      : () => setState(() => _recuperando = true),
-                  child: Text(pin ? 'Esqueci o PIN' : 'Esqueci a senha'),
-                ),
-              ],
-            ),
+                : Column(children: [...pedido, const Spacer(), ...entrada]),
           ),
         ),
       ),
@@ -368,10 +385,31 @@ class _EstadoDeRecuperar extends State<_Recuperar> with SemVoltar {
   String? _erro;
 
   @override
+  void initState() {
+    super.initState();
+    // recuperado, o aplicativo ja' abriu, e esta tela so' espera sair
+    NaoPerdeODigitado.vigiar(
+      this,
+      () => widget.sessao.fase == .bloqueada && _temFrase,
+    );
+  }
+
+  @override
   void dispose() {
+    NaoPerdeODigitado.largar(this);
     _frase.clear();
     _frase.dispose();
     super.dispose();
+  }
+
+  bool get _temFrase => _frase.text.trim().isNotEmpty;
+
+  /// Volta um passo; da frase para o bloqueio, pergunta antes de jogar fora o que foi digitado.
+  Future<void> _voltar() async {
+    if (preso) return;
+    if (_escolhendo) return setState(() => _escolhendo = false);
+    if (_temFrase && !await querDescartar(context)) return;
+    if (mounted) widget.aoVoltar();
   }
 
   Future<void> _recuperar(String segredo, TipoDeSegredo tipo) async {
@@ -399,19 +437,14 @@ class _EstadoDeRecuperar extends State<_Recuperar> with SemVoltar {
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (saiu, _) {
-        if (saiu || preso) return;
-        _escolhendo ? setState(() => _escolhendo = false) : widget.aoVoltar();
+        if (!saiu) unawaited(_voltar());
       },
       child: Scaffold(
         appBar: AppBar(
           leading: IconButton(
             tooltip: 'Voltar',
             icon: const Icon(Icons.arrow_back),
-            onPressed: preso
-                ? null
-                : _escolhendo
-                ? () => setState(() => _escolhendo = false)
-                : widget.aoVoltar,
+            onPressed: preso ? null : _voltar,
           ),
           title: const Text('Recuperar o acesso'),
         ),

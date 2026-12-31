@@ -314,6 +314,39 @@ fn descartar_tira_da_caixa_e_a_linha_nao_volta() {
 }
 
 #[test]
+fn desfazer_o_descarte_devolve_o_item_como_estava() {
+    let mut b = bancada();
+    let casa = espaco(&mut b.banco, "Casa");
+    let banco_x = conta(&mut b.banco, casa.id, "Banco X");
+    b.banco
+        .importar(casa.id, banco_x.id, Formato::Ofx, ARQUIVO, &extrato(), &[])
+        .expect("importar");
+    let antes = b.banco.caixa(casa.id).expect("caixa");
+    let item = antes[2].id;
+    // o pendente nao tem o que desfazer
+    assert_eq!(b.banco.desfazer_descarte(item), Err(Erro::NaoEncontrado));
+    b.banco.descartar_item(item).expect("descartar");
+    let marca = b.banco.marca().expect("marca");
+    assert_eq!(b.banco.desfazer_descarte(item), Ok(()));
+    assert_eq!(b.banco.caixa(casa.id), Ok(antes));
+    assert_ne!(
+        b.banco.marca().expect("marca"),
+        marca,
+        "o backup leva a volta"
+    );
+    assert_eq!(b.banco.desfazer_descarte(item), Err(Erro::NaoEncontrado));
+    // o que ja' foi lancado nao volta para a caixa
+    b.banco
+        .confirmar_item(item, CamposLancamento::default())
+        .expect("confirmar");
+    assert_eq!(b.banco.desfazer_descarte(item), Err(Erro::NaoEncontrado));
+    assert_eq!(
+        b.banco.desfazer_descarte(id_que_nao_existe()),
+        Err(Erro::NaoEncontrado)
+    );
+}
+
+#[test]
 fn lancamento_importado_e_excluido_nao_volta_no_proximo_arquivo() {
     let mut b = bancada();
     let casa = espaco(&mut b.banco, "Casa");

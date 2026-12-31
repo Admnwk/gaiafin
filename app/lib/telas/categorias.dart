@@ -9,6 +9,7 @@ import '../pecas.dart';
 import '../sessao.dart';
 import '../textos.dart';
 import '../uma_vez.dart';
+import 'desfazer.dart';
 import 'escolhas.dart';
 
 /// As categorias do espaco, despesas e receitas, cada uma com as partes dela.
@@ -135,7 +136,8 @@ class TelaCategoria extends StatefulWidget {
   State<TelaCategoria> createState() => _EstadoDaCategoria();
 }
 
-class _EstadoDaCategoria extends State<TelaCategoria> with UmaDeCadaVez {
+class _EstadoDaCategoria extends State<TelaCategoria>
+    with UmaDeCadaVez, NaoPerdeODigitado {
   late final _nome = TextEditingController(text: widget.categoria?.dados.nome);
   // a mae que nao existe mais (excluida) conta como nenhuma: e' assim que a lista ja' mostra esta categoria
   late String? _pai =
@@ -178,12 +180,28 @@ class _EstadoDaCategoria extends State<TelaCategoria> with UmaDeCadaVez {
     ),
   );
 
-  Future<void> _excluir() => _fazer(
-    () => widget.sessao.nucleo.excluir(.categoria, widget.categoria!.id),
-  );
+  Future<void> _excluir() {
+    final avisos = ScaffoldMessenger.of(context);
+    final categoria = widget.categoria!;
+    return _fazer(() async {
+      await widget.sessao.nucleo.excluir(.categoria, categoria.id);
+      avisarExcluido(
+        avisos,
+        widget.sessao,
+        'Categoria "${categoria.dados.nome}" excluída.',
+        .categoria,
+        categoria.id,
+      );
+    });
+  }
 
   @override
-  Widget build(BuildContext context) {
+  Object? get digitado => (_nome.text, _pai, _arquivada, _cor, _icone);
+
+  @override
+  Widget build(BuildContext context) => guardado(_tela(context));
+
+  Widget _tela(BuildContext context) {
     final tema = Theme.of(context);
     final nova = widget.categoria == null;
     final id = widget.categoria?.id;

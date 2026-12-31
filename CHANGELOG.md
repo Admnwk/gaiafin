@@ -2,6 +2,31 @@
 
 O formato segue a ideia de um registro por versão, do mais novo para o mais antigo.
 
+## Ainda não publicado
+
+### Mudou
+
+- Voltar, ou fechar a janela, com algo digitado num formulário pergunta antes de descartar. Durante a gravação, o Voltar
+  espera.
+- Excluir conta, categoria, meta ou conta fixa, descartar uma linha importada e pular várias contas fixas de uma vez
+  oferecem "Desfazer".
+- Uma transferência com data futura aparece na Agenda e em "O que vem", e dali se altera ou se exclui.
+- No Windows, fechar a janela faz antes o backup do dia, e o aplicativo abre uma vez só em cada pasta de dados.
+- Com o celular deitado, o teclado de números fica ao lado do resto, no PIN e em Lançar.
+
+### Corrigido
+
+- Voltar enquanto um lançamento era gravado fechava duas telas e deixava o aplicativo vazio.
+- Telas que passavam do tamanho da janela: o PIN, a primeira abertura, Lançar e o menu lateral com o celular deitado; os
+  avisos do alto com letra grande.
+- A frase de recuperação aparece inteira com letra grande, em vez de cortada.
+- "Esconder valores" vale também em "A confirmar" e no aviso do lançamento salvo.
+- A regra criada a partir de uma descrição comprida era recusada; agora o texto já vem no tamanho que cabe.
+- A Agenda aberta na virada do mês passa para o mês novo.
+- O computador que dormiu com o aplicativo aberto acorda com ele trancado.
+- A pasta do backup que não responde não segura mais o bloqueio, e o aviso do backup diz o que houve.
+- No Windows, a falha antes da primeira tela aparece, em vez de o programa ficar rodando sem janela.
+
 ## 0.1.0-alpha.3
 
 Correções: backup e restauração sem perda, e o valor certo em cada lançamento, extrato e fatura. Atualize por cima da

@@ -11,6 +11,7 @@ import '../sessao.dart';
 import '../tema.dart';
 import '../textos.dart';
 import '../uma_vez.dart';
+import 'desfazer.dart';
 import 'escolhas.dart';
 
 /// Quantos meses adiante o prazo de uma meta pode ir.
@@ -607,7 +608,8 @@ class _DialogoDoTeto extends StatefulWidget {
   State<_DialogoDoTeto> createState() => _EstadoDoDialogoDoTeto();
 }
 
-class _EstadoDoDialogoDoTeto extends State<_DialogoDoTeto> with UmaDeCadaVez {
+class _EstadoDoDialogoDoTeto extends State<_DialogoDoTeto>
+    with UmaDeCadaVez, NaoPerdeODigitado {
   // CALADO-OK: sem teto vigente o campo abre em R$ 0,00 para digitar
   late int _valor = widget.atual ?? 0;
   String? _erro;
@@ -626,7 +628,12 @@ class _EstadoDoDialogoDoTeto extends State<_DialogoDoTeto> with UmaDeCadaVez {
   }, aoFalhar: (erro) => setState(() => _erro = textoDaFalha(erro)));
 
   @override
-  Widget build(BuildContext context) {
+  Object? get digitado => _valor;
+
+  @override
+  Widget build(BuildContext context) => guardado(_tela(context));
+
+  Widget _tela(BuildContext context) {
     final tema = Theme.of(context);
     final categoria = widget.categoria;
     return AlertDialog(
@@ -707,7 +714,8 @@ class TelaMeta extends StatefulWidget {
   State<TelaMeta> createState() => _EstadoDaMeta();
 }
 
-class _EstadoDaMeta extends State<TelaMeta> with UmaDeCadaVez {
+class _EstadoDaMeta extends State<TelaMeta>
+    with UmaDeCadaVez, NaoPerdeODigitado {
   late final _nome = TextEditingController(text: widget.meta?.dados.nome);
   // CALADO-OK: meta nova abre o alvo em R$ 0,00 para digitar
   late int _alvo = widget.meta?.dados.alvo ?? 0;
@@ -776,11 +784,28 @@ class _EstadoDaMeta extends State<TelaMeta> with UmaDeCadaVez {
     );
   }
 
-  Future<void> _excluir() =>
-      _fazer(() => widget.sessao.nucleo.excluir(.meta, widget.meta!.id));
+  Future<void> _excluir() {
+    final avisos = ScaffoldMessenger.of(context);
+    final meta = widget.meta!;
+    return _fazer(() async {
+      await widget.sessao.nucleo.excluir(.meta, meta.id);
+      avisarExcluido(
+        avisos,
+        widget.sessao,
+        'Meta "${meta.dados.nome}" excluída.',
+        .meta,
+        meta.id,
+      );
+    });
+  }
 
   @override
-  Widget build(BuildContext context) {
+  Object? get digitado => (_nome.text, _alvo, _prazo, _conta, _cor, _icone);
+
+  @override
+  Widget build(BuildContext context) => guardado(_tela(context));
+
+  Widget _tela(BuildContext context) {
     final tema = Theme.of(context);
     final sessao = widget.sessao;
     final nova = widget.meta == null;

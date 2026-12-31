@@ -96,6 +96,13 @@ Future<List<Movimento>> confirmarItens({required List<String> itens}) =>
 Future<void> descartarItem({required String item}) =>
     RustLib.instance.api.crateApiImportacaoDescartarItem(item: item);
 
+/// Desfaz [`descartar_item`]: o item volta para a caixa como estava.
+///
+/// # Errors
+/// `registro.nao_encontrado` se o item nao estiver descartado; ou a [`Falha`] com o codigo do erro do nucleo.
+Future<void> desfazerDescarte({required String item}) =>
+    RustLib.instance.api.crateApiImportacaoDesfazerDescarte(item: item);
+
 /// O aviso e a linha do extrato, os dois pendentes, sao o mesmo gasto: o aviso sai da caixa e a linha fica.
 ///
 /// # Errors

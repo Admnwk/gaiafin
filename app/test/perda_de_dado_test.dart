@@ -454,6 +454,35 @@ void main() {
   });
 
   test(
+    'o banco que fechou com a pasta boa nao vira pasta sem resposta',
+    () async {
+      final banca = await _aberta();
+      await _comPasta(banca);
+      banca.nucleo.falhaAoFazerBackup = 'sessao.fechada';
+      await expectLater(banca.sessao.fazerBackup(), throwsA(isA<Falha>()));
+      expect(banca.preferencias.falhaDoBackup, 'sessao.fechada');
+    },
+  );
+
+  test(
+    'o backup gravado que nao se consegue reler fica, e o proximo o confere',
+    () async {
+      final banca = await _aberta();
+      await _comPasta(banca);
+      banca.agora = banca.agora.add(const Duration(days: 1));
+      banca.destino.falhaAoLer = 'backup.sem_resposta';
+      await expectLater(banca.sessao.fazerBackup(), throwsA(isA<Falha>()));
+      expect(_nomes(banca), hasLength(2));
+      expect(banca.preferencias.inacabados, hasLength(1));
+      expect(banca.preferencias.falhaDoBackup, 'backup.sem_resposta');
+      banca.agora = banca.agora.add(const Duration(days: 1));
+      await banca.sessao.fazerBackup();
+      expect(_nomes(banca), hasLength(3));
+      expect(banca.preferencias.inacabados, isEmpty);
+    },
+  );
+
+  test(
     'o inacabado que nao se le nao toma a vaga de um bom, e os outros saem',
     () async {
       final banca = await _aberta();

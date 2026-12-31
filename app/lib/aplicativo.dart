@@ -3,7 +3,9 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import 'dart:async';
+import 'dart:ui' show AppExitResponse;
 
+import 'package:flutter/gestures.dart' show GestureBinding;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -13,6 +15,7 @@ import 'telas/casca.dart';
 import 'telas/primeira_vez.dart';
 import 'tema.dart';
 import 'textos.dart';
+import 'uma_vez.dart';
 
 /// Quanto tempo fora da tela faz o aplicativo fechar o banco sozinho.
 const Duration tempoParaBloquear = Duration(seconds: 60);
@@ -53,6 +56,12 @@ class _EstadoDoAplicativo extends State<Aplicativo>
   Timer? _ocioso;
   Duration _parado = Duration.zero;
 
+  /// A hora do ultimo toque, pelo relogio do aparelho: com o computador dormindo o temporizador nao bate, e so' ele conta.
+  late DateTime _ultimoToque;
+
+  /// O fechar da janela que esta' em curso: o segundo toque no X espera o mesmo.
+  Future<AppExitResponse>? _fechando;
+
   /// Acorda na meia-noite para a sessao trocar o dia das telas.
   Timer? _virada;
 
@@ -63,6 +72,7 @@ class _EstadoDoAplicativo extends State<Aplicativo>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     HardwareKeyboard.instance.addHandler(_aoTeclar);
+    FocusManager.instance.addEarlyKeyEventHandler(_barrarATecla);
     _sessao.addListener(_aoMudarASessao);
     _acertarOsRelogios();
   }
@@ -73,6 +83,7 @@ class _EstadoDoAplicativo extends State<Aplicativo>
     _virada?.cancel();
     _sessao.removeListener(_aoMudarASessao);
     HardwareKeyboard.instance.removeHandler(_aoTeclar);
+    FocusManager.instance.removeEarlyKeyEventHandler(_barrarATecla);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -95,7 +106,10 @@ class _EstadoDoAplicativo extends State<Aplicativo>
   void _acertarOsRelogios() {
     final aberta = _sessao.fase == .aberta && _naTela;
     if (aberta && !_sessao.demonstracao) {
-      _ocioso ??= Timer.periodic(passoOcioso, (_) => _contarOcioso());
+      if (_ocioso == null) {
+        _ultimoToque = _sessao.agora();
+        _ocioso = Timer.periodic(passoOcioso, (_) => _contarOcioso());
+      }
     } else {
       _ocioso?.cancel();
       _ocioso = null;
@@ -109,22 +123,53 @@ class _EstadoDoAplicativo extends State<Aplicativo>
     }
   }
 
+  /// Parado tempo demais, pelas batidas ou pelo relogio do aparelho. O relogio recuado (acerto de hora) nao tranca: as
+  /// batidas seguem contando.
+  bool get _ociosoDemais {
+    final limite = _sessao.anotandoFrase ? tempoOciosoAnotando : tempoOcioso;
+    return _parado >= limite ||
+        _sessao.agora().difference(_ultimoToque) >= limite;
+  }
+
   void _contarOcioso() {
     _parado += passoOcioso;
-    if (_parado < (_sessao.anotandoFrase ? tempoOciosoAnotando : tempoOcioso)) {
-      return;
-    }
+    if (_ociosoDemais) _trancar();
+  }
+
+  void _trancar() {
     _parado = Duration.zero;
     unawaited(_sessao.bloquear());
   }
 
-  void _mexeu() => _parado = Duration.zero;
+  void _mexeu() {
+    if (_ocioso == null) return;
+    // quem acorda o computador toca antes da proxima batida: o toque nao pode valer como uso
+    if (_ociosoDemais) return _trancar();
+    _parado = Duration.zero;
+    _ultimoToque = _sessao.agora();
+  }
+
+  /// A fase que esta' desenhada.
+  Fase? _faseNaTela;
+
+  /// A sessao ja' mudou de fase, e ate' o proximo quadro a tela de antes ainda esta' embaixo do dedo e com o foco: nem o
+  /// toque que trancou nem o seguinte (o duplo) podem chegar a ela. Entre os dois o bloqueio pode ate' ter terminado.
+  bool get _telaDeAntes => _faseNaTela != _sessao.fase;
+
+  void _aoTocar(PointerDownEvent toque) {
+    _mexeu();
+    if (_telaDeAntes) GestureBinding.instance.cancelPointer(toque.pointer);
+  }
 
   bool _aoTeclar(KeyEvent _) {
     _mexeu();
-    // so' ouve: a tecla segue para quem a usa
+    // so' ouve: a tecla segue para quem a usa ([_barrarATecla] e' quem segura)
     return false;
   }
+
+  /// O Enter no botao com o foco. Vem depois de [_aoTeclar].
+  KeyEventResult _barrarATecla(KeyEvent _) =>
+      _telaDeAntes ? .handled : .ignored;
 
   void _esperarAVirada() {
     final agora = _sessao.agora();
@@ -174,6 +219,34 @@ class _EstadoDoAplicativo extends State<Aplicativo>
     }
   }
 
+  /// O X da janela (no telefone o sistema nao pergunta). A gravacao e a troca do banco, da frase ou da senha que estao em
+  /// curso terminam antes. Com um formulario aberto, pergunta antes de jogar fora o
+  /// digitado; depois tranca, que e' quem faz o backup do dia, e so' entao deixa o programa sair.
+  @override
+  Future<AppExitResponse> didRequestAppExit() =>
+      _fechando ??= _fechar().whenComplete(() => _fechando = null);
+
+  Future<AppExitResponse> _fechar() async {
+    await _sessao.terminarTrocas();
+    await UmaDeCadaVez.terminarAcoes(esperaDoBackupAoSair);
+    if (!await _podeDescartar()) return .cancel;
+    // a troca pedida durante as esperas de cima
+    await _sessao.terminarTrocas();
+    await _sessao.preferencias.regravarSeFaltou();
+    // no meio de um bloqueio (carregando), espera por ele: o backup do dia pode estar gravando
+    if (_sessao.fase == .aberta || _sessao.fase == .carregando) {
+      await _sessao.bloquear();
+    }
+    return .exit;
+  }
+
+  /// Nada digitado se perde, ou quem usa disse que pode.
+  Future<bool> _podeDescartar() async {
+    final tela = _navegador.currentContext;
+    if (!NaoPerdeODigitado.haDigitado || tela == null) return true;
+    return querDescartar(tela);
+  }
+
   /// Fora da tela tempo demais, por qualquer dos dois relogios. O do aparelho para tras (diferenca negativa) foi
   /// recuado por alguem: bloqueia. O que nao volta nao conta o repouso do aparelho em todo sistema, por isso
   /// nao basta sozinho.
@@ -201,13 +274,13 @@ class _EstadoDoAplicativo extends State<Aplicativo>
           // todo toque, em qualquer tela ou dialogo, zera a ociosidade; o toque segue para quem esta' embaixo
           builder: (context, filho) => Listener(
             behavior: HitTestBehavior.translucent,
-            onPointerDown: (_) => _mexeu(),
+            onPointerDown: _aoTocar,
             onPointerSignal: (_) => _mexeu(),
             child: filho,
           ),
           home: ListenableBuilder(
             listenable: _sessao,
-            builder: (context, _) => switch (_sessao.fase) {
+            builder: (context, _) => switch (_faseNaTela = _sessao.fase) {
               Fase.carregando => _Carregando(sessao: _sessao),
               Fase.primeiraVez => PrimeiraVez(sessao: _sessao),
               Fase.bloqueada => TelaBloqueio(sessao: _sessao),

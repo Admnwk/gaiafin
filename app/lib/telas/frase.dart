@@ -152,7 +152,13 @@ class MostrarFrase extends StatelessWidget {
                 const SizedBox(height: 20),
                 LayoutBuilder(
                   builder: (context, espaco) {
-                    final colunas = espaco.maxWidth >= 480 ? 3 : 2;
+                    // cada coluna precisa caber o numero e uma palavra de oito letras, no tamanho de letra de quem usa
+                    final letra =
+                        MediaQuery.textScalerOf(context).scale(16) / 16;
+                    final minima = 24 + 98 * letra;
+                    final colunas = ((espaco.maxWidth + 8) / (minima + 8))
+                        .floor()
+                        .clamp(1, 3);
                     final largura =
                         (espaco.maxWidth - (colunas - 1) * 8) / colunas;
                     return Wrap(
@@ -206,7 +212,7 @@ class _Palavra extends StatelessWidget {
       child: Row(
         children: [
           SizedBox(
-            width: 26,
+            width: MediaQuery.textScalerOf(context).scale(26),
             child: Text(
               '$numero',
               style: tema.textTheme.labelMedium?.copyWith(
@@ -215,12 +221,15 @@ class _Palavra extends StatelessWidget {
             ),
           ),
           Expanded(
-            child: Text(
-              palavra,
-              key: Key('palavra_$numero'),
-              style: tema.textTheme.titleMedium,
-              maxLines: 1,
-              overflow: .ellipsis,
+            // encolhe em vez de cortar: palavra pela metade anotada no papel nao abre os dados
+            child: FittedBox(
+              fit: .scaleDown,
+              alignment: .centerLeft,
+              child: Text(
+                palavra,
+                key: Key('palavra_$numero'),
+                style: tema.textTheme.titleMedium,
+              ),
             ),
           ),
         ],

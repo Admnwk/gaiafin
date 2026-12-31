@@ -767,6 +767,14 @@ pub fn descartar_item(item: String) -> Result<(), Falha> {
     com_banco(|banco| banco.descartar_item(id_de(&item)?))
 }
 
+/// Desfaz [`descartar_item`]: o item volta para a caixa como estava.
+///
+/// # Errors
+/// `registro.nao_encontrado` se o item nao estiver descartado; ou a [`Falha`] com o codigo do erro do nucleo.
+pub fn desfazer_descarte(item: String) -> Result<(), Falha> {
+    com_banco(|banco| banco.desfazer_descarte(id_de(&item)?))
+}
+
 /// O aviso e a linha do extrato, os dois pendentes, sao o mesmo gasto: o aviso sai da caixa e a linha fica.
 ///
 /// # Errors

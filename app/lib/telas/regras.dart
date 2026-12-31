@@ -9,6 +9,7 @@ import '../pecas.dart';
 import '../sessao.dart';
 import '../textos.dart';
 import '../uma_vez.dart';
+import 'desfazer.dart';
 import 'escolhas.dart';
 
 /// As regras de categoria: a linha importada cuja descricao tem o texto ja' vem com a categoria. A regra de texto
@@ -157,7 +158,8 @@ class TelaRegra extends StatefulWidget {
   State<TelaRegra> createState() => _EstadoDaRegra();
 }
 
-class _EstadoDaRegra extends State<TelaRegra> with UmaDeCadaVez {
+class _EstadoDaRegra extends State<TelaRegra>
+    with UmaDeCadaVez, NaoPerdeODigitado {
   late final _texto = TextEditingController(text: widget.regra?.contem);
   late String? _categoria = widget.regra?.categoria;
   String? _erro;
@@ -198,32 +200,23 @@ class _EstadoDaRegra extends State<TelaRegra> with UmaDeCadaVez {
     final regra = widget.regra!;
     return _fazer(() async {
       await _sessao.nucleo.excluir(TipoDeRegistro.regra, regra.id);
-      avisos.showSnackBar(
-        SnackBar(
-          content: Text('Regra "${regra.contem}" excluída.'),
-          action: SnackBarAction(
-            key: const Key('desfazer'),
-            label: 'Desfazer',
-            onPressed: () async {
-              try {
-                // uma vez: o Desfazer do aviso e' de um toque
-                await _sessao.nucleo.restaurar(TipoDeRegistro.regra, regra.id);
-                await _sessao.depoisDeGravar();
-              } on Object catch (erro, pilha) {
-                relatarSeNaoFalha(erro, pilha);
-                avisos.showSnackBar(
-                  SnackBar(content: Text(textoDaFalha(erro))),
-                );
-              }
-            },
-          ),
-        ),
+      avisarExcluido(
+        avisos,
+        _sessao,
+        'Regra "${regra.contem}" excluída.',
+        .regra,
+        regra.id,
       );
     });
   }
 
   @override
-  Widget build(BuildContext context) {
+  Object? get digitado => (_texto.text, _categoria);
+
+  @override
+  Widget build(BuildContext context) => guardado(_tela(context));
+
+  Widget _tela(BuildContext context) {
     final tema = Theme.of(context);
     final nova = widget.regra == null;
     final categoria = _sessao.categoria(_categoria);

@@ -225,6 +225,9 @@ abstract class Nucleo {
   Future<Movimento> confirmarItem(String item, AjusteDoItem ajuste);
   Future<List<Movimento>> confirmarItens(List<String> itens);
   Future<void> descartarItem(String item);
+
+  /// Desfaz [descartarItem]: o item volta para a caixa como estava.
+  Future<void> desfazerDescarte(String item);
   Future<Movimento> casarItem(String item, String lancamento);
 
   /// O [aviso] e a linha [doExtrato], os dois na caixa, sao o mesmo gasto: o aviso sai e a linha fica.
@@ -621,6 +624,10 @@ class NucleoDaPonte implements Nucleo {
   @override
   Future<void> descartarItem(String item) =>
       importacao.descartarItem(item: item);
+
+  @override
+  Future<void> desfazerDescarte(String item) =>
+      importacao.desfazerDescarte(item: item);
 
   @override
   Future<Movimento> casarItem(String item, String lancamento) =>

@@ -11,6 +11,7 @@ import '../sessao.dart';
 import '../tema.dart';
 import '../textos.dart';
 import '../uma_vez.dart';
+import 'desfazer.dart';
 import 'escolhas.dart';
 import 'importar.dart';
 
@@ -80,8 +81,9 @@ class _EstadoDaCaixa extends State<TelaCaixa> with UmaDeCadaVez {
   Future<void> _gravar(
     ItemDaCaixa item,
     Future<void> Function() acao,
-    String aviso,
-  ) {
+    String aviso, {
+    Future<void> Function()? desfazer,
+  }) {
     final avisos = ScaffoldMessenger.of(context);
     return umaVezPor(
       item.id,
@@ -89,6 +91,10 @@ class _EstadoDaCaixa extends State<TelaCaixa> with UmaDeCadaVez {
         _tirar(item);
         await acao();
         await _sessao.depoisDeGravar();
+        if (desfazer != null) {
+          avisarComDesfazer(avisos, _sessao, aviso, desfazer);
+          return;
+        }
         avisos
           ..hideCurrentSnackBar()
           ..showSnackBar(SnackBar(content: Text(aviso)));
@@ -113,6 +119,8 @@ class _EstadoDaCaixa extends State<TelaCaixa> with UmaDeCadaVez {
     item,
     () => _sessao.nucleo.descartarItem(item.id),
     'Descartado. Não volta nas próximas importações.',
+    // uma vez: SnackBarAction, um toque so'
+    desfazer: () => _sessao.nucleo.desfazerDescarte(item.id),
   );
 
   Future<void> _casar(ItemDaCaixa item) async {
@@ -121,7 +129,7 @@ class _EstadoDaCaixa extends State<TelaCaixa> with UmaDeCadaVez {
       final hoje = _sessao.dia;
       final i = await escolherOpcao(context, 'Qual já foi lançado?', [
         for (final m in item.candidatos)
-          '${m.descricao} · ${diaCurto(m.data, hoje)} · ${dinheiro(m.valor)}',
+          '${m.descricao} · ${diaCurto(m.data, hoje)} · ${_valor(m.valor)}',
       ]);
       if (i == null || !mounted) return;
       candidato = item.candidatos[i];
@@ -139,7 +147,7 @@ class _EstadoDaCaixa extends State<TelaCaixa> with UmaDeCadaVez {
       final hoje = _sessao.dia;
       final i = await escolherOpcao(context, 'Qual linha do extrato?', [
         for (final l in item.noExtrato)
-          '${l.descricao} · ${diaCurto(l.data, hoje)} · ${dinheiro(l.valor)}',
+          '${l.descricao} · ${diaCurto(l.data, hoje)} · ${_valor(l.valor)}',
       ]);
       if (i == null || !mounted) return;
       linha = item.noExtrato[i];
@@ -154,6 +162,9 @@ class _EstadoDaCaixa extends State<TelaCaixa> with UmaDeCadaVez {
   /// O nome da conta para a tela.
   String _nomeDa(String? conta) => _nomeNa(_sessao, conta);
 
+  String _valor(int centavos) =>
+      textoDoValor(centavos, oculto: _sessao.preferencias.ocultarValores);
+
   Future<void> _casarTransferencia(ItemDaCaixa item) async {
     var feita = item.transferencias.first;
     if (item.transferencias.length > 1) {
@@ -161,7 +172,7 @@ class _EstadoDaCaixa extends State<TelaCaixa> with UmaDeCadaVez {
       final i = await escolherOpcao(context, 'Qual transferência?', [
         for (final t in item.transferencias)
           '${_nomeDa(t.conta)} → ${_nomeDa(t.destino)} · '
-              '${diaCurto(t.data, hoje)} · ${dinheiro(t.valor)}',
+              '${diaCurto(t.data, hoje)} · ${_valor(t.valor)}',
       ]);
       if (i == null || !mounted) return;
       feita = item.transferencias[i];
@@ -442,7 +453,7 @@ class _LinhaDaCaixa extends StatelessWidget {
         _Pergunta(
           chave: 'outro_valor',
           texto:
-              'O banco já tinha mandado uma linha com este código, de ${dinheiro(antes.valor)} em ${dia(antes.data)}. '
+              'O banco já tinha mandado uma linha com este código, de ${textoDoValor(antes.valor, oculto: sessao.preferencias.ocultarValores)} em ${dia(antes.data)}. '
               'Se for a mesma compra, descarte esta${antes.valor == item.valor ? '' : ' e corrija o valor da outra'}.',
         ),
       if (item.candidatos.firstOrNull case final candidato?)
@@ -503,7 +514,12 @@ class _LinhaDaCaixa extends StatelessWidget {
         '${conta?.dados.nome ?? 'Conta excluída'} · ${diaCurto(item.data, sessao.dia)} · '
         '${categoria?.dados.nome ?? 'Sem categoria'}',
       ),
-      trailing: Valor(item.valor, comCor: true),
+      trailing: Valor(
+        naLinha: true,
+        item.valor,
+        oculto: sessao.preferencias.ocultarValores,
+        comCor: true,
+      ),
       onTap: aoAjustar,
     );
     final corpo = Column(
@@ -553,7 +569,8 @@ class TelaAjusteDoItem extends StatefulWidget {
   State<TelaAjusteDoItem> createState() => _EstadoDoAjuste();
 }
 
-class _EstadoDoAjuste extends State<TelaAjusteDoItem> with UmaDeCadaVez {
+class _EstadoDoAjuste extends State<TelaAjusteDoItem>
+    with UmaDeCadaVez, NaoPerdeODigitado {
   late final _descricao = TextEditingController(text: widget.item.descricao);
   late String? _categoria = widget.item.categoria;
   late int _centavos = widget.item.valor.abs();
@@ -605,6 +622,7 @@ class _EstadoDoAjuste extends State<TelaAjusteDoItem> with UmaDeCadaVez {
         fatura: _fatura,
       ),
     );
+    _gravado = true;
     await _sessao.depoisDeGravar();
     final categoria = _categoria;
     if (categoria != null && categoria != _item.categoria && mounted) {
@@ -613,6 +631,12 @@ class _EstadoDoAjuste extends State<TelaAjusteDoItem> with UmaDeCadaVez {
     }
     sair();
   }, aoFalhar: (erro) => setState(() => _erro = textoDaFalha(erro)));
+
+  /// O item ja' virou lancamento: com a oferta da regra aberta nao ha' mais o que perder.
+  bool _gravado = false;
+
+  @override
+  bool get mudou => !_gravado && super.mudou;
 
   Future<void> _oferecerRegra(String categoria) async {
     final regra = await showDialog<String>(
@@ -645,7 +669,13 @@ class _EstadoDoAjuste extends State<TelaAjusteDoItem> with UmaDeCadaVez {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Object? get digitado =>
+      (_descricao.text, _categoria, _centavos, _data, _fatura, _outraConta);
+
+  @override
+  Widget build(BuildContext context) => guardado(_tela(context));
+
+  Widget _tela(BuildContext context) {
     final tema = Theme.of(context);
     final hoje = _sessao.dia;
     final categoria = _sessao.categoria(_categoria);
@@ -679,7 +709,10 @@ class _EstadoDoAjuste extends State<TelaAjusteDoItem> with UmaDeCadaVez {
                 ListTile(
                   key: const Key('valor_da_linha'),
                   contentPadding: .zero,
-                  title: Valor(_item.valor.abs()),
+                  title: Valor(
+                    _item.valor.abs(),
+                    oculto: _sessao.preferencias.ocultarValores,
+                  ),
                   subtitle: const Text('Valor (o do extrato)'),
                 ),
               const SizedBox(height: 12),
@@ -826,6 +859,22 @@ class _EstadoDoAjuste extends State<TelaAjusteDoItem> with UmaDeCadaVez {
   }
 }
 
+/// Quantas letras, no maximo, o nucleo aceita no texto de uma regra.
+const int letrasDaRegra = 60;
+
+/// O comeco da [descricao] que cabe numa regra, cortado entre palavras: a do extrato costuma passar do limite, e a regra
+/// inteira era recusada.
+String textoParaARegra(String descricao) {
+  final letras = descricao.trim().runes;
+  if (letras.length <= letrasDaRegra) return descricao.trim();
+  // uma letra a mais: se ela for o espaco, a ultima palavra coube inteira
+  final corte = String.fromCharCodes(letras.take(letrasDaRegra + 1));
+  final espaco = corte.lastIndexOf(' ');
+  return espaco > 0
+      ? corte.substring(0, espaco).trimRight()
+      : String.fromCharCodes(letras.take(letrasDaRegra));
+}
+
 /// "Sempre que a descricao tiver ..." depois de trocar a categoria sugerida. Devolve o texto, ou `null`.
 class _OfertaDeRegra extends StatefulWidget {
   const _OfertaDeRegra({required this.descricao, required this.categoria});
@@ -838,7 +887,9 @@ class _OfertaDeRegra extends StatefulWidget {
 }
 
 class _EstadoDaOferta extends State<_OfertaDeRegra> {
-  late final _texto = TextEditingController(text: widget.descricao);
+  late final _texto = TextEditingController(
+    text: textoParaARegra(widget.descricao),
+  );
 
   @override
   void dispose() {
@@ -864,7 +915,12 @@ class _EstadoDaOferta extends State<_OfertaDeRegra> {
             key: const Key('texto_da_regra'),
             controller: _texto,
             autofocus: true,
-            decoration: const InputDecoration(labelText: 'Quando tiver'),
+            maxLength: letrasDaRegra,
+            decoration: const InputDecoration(
+              labelText: 'Quando tiver',
+              counterText: '',
+            ),
+            onChanged: (_) => setState(() {}),
           ),
         ],
       ),
@@ -876,7 +932,9 @@ class _EstadoDaOferta extends State<_OfertaDeRegra> {
         ),
         FilledButton(
           key: const Key('regra_sim'),
-          onPressed: () => Navigator.pop(context, _texto.text),
+          onPressed: _texto.text.trim().isEmpty
+              ? null
+              : () => Navigator.pop(context, _texto.text),
           child: const Text('Criar a regra'),
         ),
       ],

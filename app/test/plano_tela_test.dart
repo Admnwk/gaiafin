@@ -63,7 +63,7 @@ Future<Finder> _ver(
     await tester.scrollUntilVisible(
       alvo,
       subir ? -120 : 120,
-      scrollable: find.byType(Scrollable).first,
+      scrollable: primeiraLista(),
     );
   }
   return alvo;

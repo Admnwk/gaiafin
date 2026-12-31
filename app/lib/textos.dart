@@ -108,6 +108,7 @@ const Map<String, String> _erros = {
       'Esse backup não tem senha própria. Use a frase de recuperação.',
   'backup.senha_errada': 'Essa não é a senha deste backup.',
   'backup.pasta_perdida': 'A pasta do backup sumiu ou não aceita mais gravar. Escolha a pasta de novo.',
+  'backup.sem_resposta': 'A pasta do backup não respondeu. Confira se ela está ligada ou conectada e tente de novo.',
   'backup.sem_pasta': 'Escolha antes a pasta do backup.',
   'backup.sem_copia_do_atual':
       'Nada mudou: sem guardar antes os dados atuais, o backup não entra.',

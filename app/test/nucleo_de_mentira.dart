@@ -345,6 +345,7 @@ class NucleoDeMentira
     String segredo,
     TipoDeSegredo tipo,
   ) async {
+    await seguraRecuperar?.future;
     _exigirForte(segredo, tipo);
     if (this.segredo == null) throw _recusa('guarda.ausente');
     if (_fraseLimpa(frase) != this.frase) {
@@ -582,12 +583,16 @@ class NucleoDeMentira
     return lidas;
   }
 
+  /// A gravacao da conta espera ate' completar.
+  Completer<void>? seguraConta;
+
   @override
   Future<Conta> salvarConta(
     String espaco,
     Conta? antes,
     DadosDaConta dados,
   ) async {
+    await seguraConta?.future;
     _gravar();
     if (antes == null) return _criarConta(espaco, dados);
     final atual = _atual(_dados.contas, antes.id, (c) => c.id);
@@ -1403,8 +1408,13 @@ class NucleoDeMentira
     return movimento;
   }
 
+  /// O pulo e a recuperacao pela frase esperam ate' completar.
+  Completer<void>? seguraPular;
+  Completer<void>? seguraRecuperar;
+
   @override
   Future<String> pular(String fixa, String competencia) async {
+    await seguraPular?.future;
     _gravar();
     _ocorrencia(fixa, competencia);
     if (_resolvida(fixa, competencia)) {

@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import 'dart:io';
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
@@ -443,7 +444,7 @@ class TelaRestaurar extends StatefulWidget {
 }
 
 class _EstadoDeRestaurar extends State<TelaRestaurar>
-    with UmaDeCadaVez, SemVoltar {
+    with UmaDeCadaVez, SemVoltar, NaoPerdeODigitado {
   _PassoDaRestauracao _passo = .arquivo;
   Uint8List? _bytes;
   ResumoDoBackup? _resumo;
@@ -456,6 +457,22 @@ class _EstadoDeRestaurar extends State<TelaRestaurar>
   String? _erroDoSegredo;
 
   Sessao get _sessao => widget.sessao;
+
+  /// A frase, de 24 palavras; a senha se digita de novo num instante.
+  @override
+  Object? get digitado => _frase.text;
+
+  /// Restaurado, o aplicativo ja' esta' em outra fase, e esta tela so' espera sair.
+  @override
+  bool get mudou => _sessao.fase == _faseAoAbrir && super.mudou;
+
+  late final Fase _faseAoAbrir;
+
+  @override
+  void initState() {
+    super.initState();
+    _faseAoAbrir = _sessao.fase;
+  }
 
   @override
   void dispose() {
@@ -577,9 +594,10 @@ class _EstadoDeRestaurar extends State<TelaRestaurar>
   Widget build(BuildContext context) {
     final noComeco = _passo == .arquivo;
     return PopScope(
-      canPop: noComeco,
+      canPop: false,
       onPopInvokedWithResult: (saiu, _) {
-        if (!saiu) _voltar();
+        if (saiu) return;
+        noComeco ? unawaited(tentarSair()) : _voltar();
       },
       child: Scaffold(
         appBar: AppBar(

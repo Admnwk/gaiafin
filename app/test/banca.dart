@@ -266,14 +266,24 @@ Future<void> digitar(WidgetTester tester, String digitos) async {
   await tester.pumpAndSettle();
 }
 
+/// A primeira rolagem da tela que nao e' a das faixas de aviso do alto.
+Finder primeiraLista() {
+  final faixas = find
+      .descendant(
+        of: find.byKey(const Key('faixas')),
+        matching: find.byType(Scrollable),
+      )
+      .evaluate()
+      .toSet();
+  return find
+      .byElementPredicate((e) => e.widget is Scrollable && !faixas.contains(e))
+      .first;
+}
+
 /// Toca no alvo. Se ele esta' numa lista e ainda nao foi montado, rola ate' ele aparecer.
 Future<void> tocar(WidgetTester tester, Finder alvo) async {
   if (alvo.evaluate().isEmpty) {
-    await tester.scrollUntilVisible(
-      alvo,
-      120,
-      scrollable: find.byType(Scrollable).first,
-    );
+    await tester.scrollUntilVisible(alvo, 120, scrollable: primeiraLista());
   }
   // so' rola se o toque nao alcanca o alvo (fora da tela, ou embaixo do pe' fixo): rolar sempre tiraria da vista
   // o que o teste olha em seguida

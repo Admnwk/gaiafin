@@ -10,6 +10,7 @@ import '../pecas.dart';
 import '../sessao.dart';
 import '../textos.dart';
 import '../uma_vez.dart';
+import 'desfazer.dart';
 import 'escolhas.dart';
 
 /// A chave de uma sugestao para lembrar que foi dispensada: a conta e a descricao sem acento nem maiuscula.
@@ -270,6 +271,7 @@ class _EstadoDasFixas extends State<TelaFixas> with UmaDeCadaVez {
                           ' · ${_sessao.conta(fixa.dados.conta)?.dados.nome ?? ''}',
                         ),
                         trailing: Valor(
+                          naLinha: true,
                           fixa.dados.valor,
                           oculto: oculto,
                           comCor: true,
@@ -368,7 +370,8 @@ class TelaFixa extends StatefulWidget {
   State<TelaFixa> createState() => _EstadoDaFixa();
 }
 
-class _EstadoDaFixa extends State<TelaFixa> with UmaDeCadaVez {
+class _EstadoDaFixa extends State<TelaFixa>
+    with UmaDeCadaVez, NaoPerdeODigitado {
   late final DadosDaContaFixa? _base = widget.fixa?.dados ?? widget.rascunho;
   late final _descricao = TextEditingController(text: _base?.descricao);
   late bool _entrada = (_base?.valor ?? -1) > 0;
@@ -414,6 +417,22 @@ class _EstadoDaFixa extends State<TelaFixa> with UmaDeCadaVez {
     sair();
   }, aoFalhar: (erro) => setState(() => _erro = textoDaFalha(erro)));
 
+  Future<void> _excluir() {
+    final avisos = ScaffoldMessenger.of(context);
+    final fixa = widget.fixa!;
+    final nome = fixa.dados.descricao;
+    return _fazer(() async {
+      await _sessao.nucleo.excluir(.contaFixa, fixa.id);
+      avisarExcluido(
+        avisos,
+        _sessao,
+        nome.isEmpty ? 'Conta fixa excluída.' : 'Conta fixa "$nome" excluída.',
+        .contaFixa,
+        fixa.id,
+      );
+    });
+  }
+
   Future<void> _salvar() async {
     final conta = _conta;
     final falta = _centavos == 0
@@ -447,7 +466,23 @@ class _EstadoDaFixa extends State<TelaFixa> with UmaDeCadaVez {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Object? get digitado => (
+    _descricao.text,
+    _entrada,
+    _centavos,
+    _conta,
+    _categoria,
+    _frequencia,
+    _intervalo,
+    _dia,
+    _inicio,
+    _fim,
+  );
+
+  @override
+  Widget build(BuildContext context) => guardado(_tela(context));
+
+  Widget _tela(BuildContext context) {
     final tema = Theme.of(context);
     final nova = widget.fixa == null;
     final hoje = _sessao.dia;
@@ -465,11 +500,7 @@ class _EstadoDaFixa extends State<TelaFixa> with UmaDeCadaVez {
               key: const Key('excluir'),
               tooltip: 'Excluir',
               icon: const Icon(Icons.delete_outline),
-              onPressed: ocupado
-                  ? null
-                  : () => _fazer(
-                      () => _sessao.nucleo.excluir(.contaFixa, widget.fixa!.id),
-                    ),
+              onPressed: ocupado ? null : _excluir,
             ),
         ],
       ),

@@ -16,6 +16,7 @@ import '../tema.dart';
 import '../textos.dart';
 import '../uma_vez.dart';
 import 'camera.dart';
+import 'desfazer.dart';
 import 'escolhas.dart';
 
 /// O que a tela de lancar fez com o movimento.
@@ -55,15 +56,19 @@ void avisarMovimento(
   final registro = _registroDe(movimento);
   final nome = movimento.transferencia ? 'Transferência' : 'Lançamento';
   final grupo = movimento.grupo;
+  final valor = textoDoValor(
+    movimento.valor.abs(),
+    oculto: sessao.preferencias.ocultarValores,
+  );
   final (texto, desfazer) = switch (feito) {
     Feito.criado when grupo != null => (
       // o movimento e' a 1a parcela, que pode levar o centavo a mais: "Nx de" ela inflaria o total
-      'Compra em ${movimento.parcelas}x salva, a 1ª de ${dinheiro(movimento.valor.abs())}',
+      'Compra em ${movimento.parcelas}x salva, a 1ª de $valor',
       // uma vez: SnackBarAction, um toque so'
       () => sessao.nucleo.excluirCompra(grupo),
     ),
     Feito.criado => (
-      '$nome de ${dinheiro(movimento.valor.abs())} ${movimento.transferencia ? 'salva' : 'salvo'}',
+      '$nome de $valor ${movimento.transferencia ? 'salva' : 'salvo'}',
       // uma vez: SnackBarAction, um toque so'
       () => sessao.nucleo.excluir(registro, movimento.id),
     ),
@@ -77,31 +82,13 @@ void avisarMovimento(
       null,
     ),
   };
-  avisos
-    ..hideCurrentSnackBar()
-    ..showSnackBar(
-      SnackBar(
-        content: Text(texto),
-        duration: const Duration(seconds: 6),
-        // aviso com acao, por padrao, fica ate' alguem fechar: este some sozinho
-        persist: false,
-        action: desfazer == null
-            ? null
-            : SnackBarAction(
-                label: 'Desfazer',
-                onPressed: () async {
-                  try {
-                    await desfazer();
-                    await sessao.depoisDeGravar();
-                  } on Object catch (erro) {
-                    avisos.showSnackBar(
-                      SnackBar(content: Text(textoDaFalha(erro))),
-                    );
-                  }
-                },
-              ),
-      ),
-    );
+  if (desfazer == null) {
+    avisos
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(texto)));
+    return;
+  }
+  avisarComDesfazer(avisos, sessao, texto, desfazer);
 }
 
 /// Lancar rapido: o valor no teclado do aplicativo, ou tudo numa linha (`mercado 84,90 carteira`), e salvar.
@@ -117,13 +104,15 @@ class TelaLancar extends StatefulWidget {
   State<TelaLancar> createState() => _EstadoDeLancar();
 }
 
-class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
+class _EstadoDeLancar extends State<TelaLancar>
+    with UmaDeCadaVez, NaoPerdeODigitado {
   late _Tipo _tipo;
   int _centavos = 0;
   String? _conta;
   String? _destino;
   String? _categoria;
   late String _data;
+  late final String _dataAoAbrir;
   final _linha = TextEditingController();
   final _focoDaLinha = FocusNode();
 
@@ -167,7 +156,7 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
   void initState() {
     super.initState();
     final movimento = widget.movimento;
-    _data = movimento?.data ?? _sessao.hoje;
+    _data = _dataAoAbrir = movimento?.data ?? _sessao.hoje;
     if (movimento == null) {
       _tipo = .despesa;
       _conta = _sessao.contasEmUso.firstOrNull?.id;
@@ -592,7 +581,27 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Object? get digitado =>
+      (_tipo, _centavos, _conta, _destino, _categoria, _data, _linha.text);
+
+  /// Ao criar, a conta e a categoria chegam sugeridas depois de a tela abrir: so' conta o que quem usa escolheu ou leu do
+  /// QR. O tipo sozinho nao conta: e' um toque.
+  @override
+  bool get mudou => _alterando
+      ? super.mudou
+      : _centavos != 0 ||
+            _linha.text.trim().isNotEmpty ||
+            _contaEscolhida ||
+            (_categoriaEscolhida && _categoria != null) ||
+            _destino != null ||
+            _parcelas != 1 ||
+            _data != _dataAoAbrir ||
+            _siteDaNota != null;
+
+  @override
+  Widget build(BuildContext context) => guardado(_tela(context));
+
+  Widget _tela(BuildContext context) {
     final tema = Theme.of(context);
     final aparencia = Aparencia.de(context);
     final transferencia = _tipo == .transferencia;
@@ -655,12 +664,264 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
       ]);
     }
 
+    final deitada = telaDeitada(context);
+    final campos = <Widget>[
+      Expanded(
+        child: ListView(
+          padding: const .fromLTRB(20, 4, 20, 12),
+          children: [
+            SegmentedButton<_Tipo>(
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(value: .despesa, label: Text('Despesa')),
+                ButtonSegment(value: .receita, label: Text('Receita')),
+                ButtonSegment(value: .transferencia, label: Text('Transferir')),
+              ],
+              selected: {_tipo},
+              // um lancamento nao vira transferencia (nem o contrario): sao registros diferentes
+              onSelectionChanged: (escolha) {
+                final novo = escolha.first;
+                if (_alterando && (novo == .transferencia) != transferencia) {
+                  return;
+                }
+                _mudarTipo(novo);
+              },
+            ),
+            const SizedBox(height: 16),
+            Center(
+              child: FittedBox(
+                child: Text(
+                  dinheiro(_tipo == .despesa ? -_centavos : _centavos),
+                  key: const Key('valor'),
+                  style: tema.textTheme.displaySmall?.copyWith(
+                    color: corDoValor,
+                    fontFeatures: algarismosDeTabela,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              key: const Key('linha'),
+              controller: _linha,
+              focusNode: _focoDaLinha,
+              autofocus: !noBolso,
+              textCapitalization: .sentences,
+              textInputAction: .done,
+              maxLength: 200,
+              decoration: InputDecoration(
+                counterText: '',
+                labelText: 'Descrição',
+                hintText: transferencia
+                    ? 'Ex.: saque'
+                    : 'Ex.: mercado 84,90 carteira',
+                helperText: transferencia || _alterando ? null : 'Dá para escrever tudo numa linha: o que foi, o valor e a conta.',
+                helperMaxLines: 2,
+              ),
+              onChanged: _aoEscrever,
+              onSubmitted: (_) => _salvar(),
+            ),
+            if (_duvida case final duvida?)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  key: const Key('usar_valor'),
+                  icon: const Icon(Icons.payments_outlined),
+                  label: Text(
+                    'Usar ${dinheiro(duvida.valor.abs())} como valor',
+                  ),
+                  onPressed: ocupado ? null : _usarDuvida,
+                ),
+              ),
+            if (_siteDaNota != null && !transferencia)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  key: const Key('ver_nota'),
+                  icon: const Icon(Icons.open_in_new),
+                  label: const Text('Ver a nota no site da SEFAZ'),
+                  onPressed: _verNota,
+                ),
+              ),
+            titulo(transferencia ? 'Sai de' : 'Conta'),
+            contas(_conta, chave: 'conta', (id) {
+              setState(() {
+                _conta = id;
+                _contaEscolhida = true;
+                if (_destino == id) _destino = null;
+                _aviso = null;
+              });
+            }),
+            if (transferencia) ...[
+              titulo('Entra em'),
+              contas(_destino, chave: 'destino', menos: _conta, (id) {
+                setState(() {
+                  _destino = id;
+                  _aviso = null;
+                });
+              }),
+            ] else ...[
+              titulo('Categoria'),
+              fila([
+                ActionChip(
+                  key: const Key('outra_categoria'),
+                  avatar: const Icon(Icons.list, size: 18),
+                  label: const Text('Todas'),
+                  onPressed: () async {
+                    final id = await escolherCategoria(
+                      context,
+                      _sessao,
+                      natureza: _natureza,
+                    );
+                    if (id == null || !mounted) return;
+                    setState(() {
+                      _categoria = id;
+                      _categoriaEscolhida = true;
+                    });
+                  },
+                ),
+                for (final categoria in _sugeridas())
+                  ChoiceChip(
+                    key: Key('categoria_${categoria.dados.nome}'),
+                    showCheckmark: false,
+                    avatar: Icon(
+                      iconeDoSimbolo(categoria.dados.icone),
+                      size: 18,
+                      color: corDoSimbolo(categoria.dados.cor, tema.brightness),
+                    ),
+                    label: Text(categoria.dados.nome),
+                    selected: categoria.id == _categoria,
+                    onSelected: (marcou) => setState(() {
+                      _categoria = marcou ? categoria.id : null;
+                      _categoriaEscolhida = true;
+                    }),
+                  ),
+              ]),
+            ],
+            titulo('Dia'),
+            fila([
+              ChoiceChip(
+                showCheckmark: false,
+                label: const Text('Hoje'),
+                // o dia suposto pela nota nao aparece escolhido
+                selected: !_diaSuposto && _data == _sessao.hoje,
+                onSelected: (_) => setState(() {
+                  _data = _sessao.hoje;
+                  _diaSuposto = false;
+                }),
+              ),
+              ChoiceChip(
+                showCheckmark: false,
+                label: const Text('Ontem'),
+                selected: !_diaSuposto && _data == ontem,
+                onSelected: (_) => setState(() {
+                  _data = ontem;
+                  _diaSuposto = false;
+                }),
+              ),
+              ChoiceChip(
+                key: const Key('outro_dia'),
+                showCheckmark: false,
+                avatar: const Icon(Icons.event_outlined, size: 18),
+                label: Text(
+                  _data == _sessao.hoje || _data == ontem
+                      ? 'Outro dia'
+                      : diaCurto(_data, _sessao.dia),
+                ),
+                selected:
+                    !_diaSuposto && _data != _sessao.hoje && _data != ontem,
+                onSelected: (_) => _escolherData(),
+              ),
+            ]),
+            if (_diaSuposto)
+              Padding(
+                padding: const .only(top: 4),
+                child: Text(
+                  'A nota não traz o dia: toque no dia da compra.',
+                  key: const Key('dia_suposto'),
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ),
+            if (_tipo == .despesa && !_alterando) ...[
+              titulo(
+                _parcelas == 1 || _centavos == 0
+                    ? 'Parcelas'
+                    : 'Parcelas: ${textoDasParcelas(_centavos, _parcelas)}',
+              ),
+              fila([
+                for (final n in const [1, 2, 3, 4, 5, 6, 10, 12])
+                  ChoiceChip(
+                    key: Key('parcelas_$n'),
+                    showCheckmark: false,
+                    label: Text(n == 1 ? 'À vista' : '${n}x'),
+                    selected: _parcelas == n,
+                    onSelected: (_) => setState(() => _parcelas = n),
+                  ),
+                ActionChip(
+                  key: const Key('outras_parcelas'),
+                  label: Text(
+                    const [1, 2, 3, 4, 5, 6, 10, 12].contains(_parcelas)
+                        ? 'Outro'
+                        : '${_parcelas}x',
+                  ),
+                  onPressed: () async {
+                    final opcoes = [for (var n = 2; n <= 48; n++) n];
+                    final i = await escolherOpcao(context, 'Parcelas', [
+                      for (final n in opcoes) '${n}x',
+                    ]);
+                    if (i != null && mounted) {
+                      setState(() => _parcelas = opcoes[i]);
+                    }
+                  },
+                ),
+              ]),
+            ],
+          ],
+        ),
+      ),
+      if (_aviso != null)
+        Padding(
+          padding: const .symmetric(horizontal: 20, vertical: 4),
+          child: Text(
+            _aviso!,
+            key: const Key('aviso_do_lancar'),
+            style: tema.textTheme.bodyMedium?.copyWith(
+              color: tema.colorScheme.error,
+            ),
+          ),
+        ),
+    ];
+    final pe = <Widget>[
+      if (!tecladoDoSistema)
+        Padding(
+          padding: const .symmetric(horizontal: 16),
+          child: TecladoNumerico(
+            aoDigitar: _digito,
+            aoApagar: _apagar,
+            aoConfirmar: _salvar,
+            comFoco: noBolso,
+            ligado: !ocupado,
+            alturaDaTecla: deitada ? teclaDeitada : 54,
+          ),
+        ),
+      Padding(
+        padding: const .fromLTRB(20, 8, 20, 12),
+        child: SizedBox(
+          width: double.infinity,
+          child: FilledButton(
+            key: const Key('salvar'),
+            onPressed: ocupado ? null : _salvar,
+            child: Text(_alterando ? 'Salvar alteração' : 'Salvar'),
+          ),
+        ),
+      ),
+    ];
     return Scaffold(
       appBar: AppBar(
         leading: IconButton(
           tooltip: 'Fechar',
           icon: const Icon(Icons.close),
-          onPressed: () => Navigator.pop(context),
+          onPressed: () => Navigator.maybePop(context),
         ),
         title: Text(_alterando ? 'Alterar' : 'Lançar'),
         actions: [
@@ -681,269 +942,21 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
         ],
       ),
       body: SafeArea(
-        child: Coluna(
-          child: Column(
-            children: [
-              Expanded(
-                child: ListView(
-                  padding: const .fromLTRB(20, 4, 20, 12),
-                  children: [
-                    SegmentedButton<_Tipo>(
-                      showSelectedIcon: false,
-                      segments: const [
-                        ButtonSegment(value: .despesa, label: Text('Despesa')),
-                        ButtonSegment(value: .receita, label: Text('Receita')),
-                        ButtonSegment(
-                          value: .transferencia,
-                          label: Text('Transferir'),
-                        ),
-                      ],
-                      selected: {_tipo},
-                      // um lancamento nao vira transferencia (nem o contrario): sao registros diferentes
-                      onSelectionChanged: (escolha) {
-                        final novo = escolha.first;
-                        if (_alterando &&
-                            (novo == .transferencia) != transferencia) {
-                          return;
-                        }
-                        _mudarTipo(novo);
-                      },
-                    ),
-                    const SizedBox(height: 16),
-                    Center(
-                      child: FittedBox(
-                        child: Text(
-                          dinheiro(_tipo == .despesa ? -_centavos : _centavos),
-                          key: const Key('valor'),
-                          style: tema.textTheme.displaySmall?.copyWith(
-                            color: corDoValor,
-                            fontFeatures: algarismosDeTabela,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      key: const Key('linha'),
-                      controller: _linha,
-                      focusNode: _focoDaLinha,
-                      autofocus: !noBolso,
-                      textCapitalization: .sentences,
-                      textInputAction: .done,
-                      maxLength: 200,
-                      decoration: InputDecoration(
-                        counterText: '',
-                        labelText: 'Descrição',
-                        hintText: transferencia
-                            ? 'Ex.: saque'
-                            : 'Ex.: mercado 84,90 carteira',
-                        helperText: transferencia || _alterando ? null : 'Dá para escrever tudo numa linha: o que foi, o valor e a conta.',
-                        helperMaxLines: 2,
-                      ),
-                      onChanged: _aoEscrever,
-                      onSubmitted: (_) => _salvar(),
-                    ),
-                    if (_duvida case final duvida?)
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: TextButton.icon(
-                          key: const Key('usar_valor'),
-                          icon: const Icon(Icons.payments_outlined),
-                          label: Text(
-                            'Usar ${dinheiro(duvida.valor.abs())} como valor',
-                          ),
-                          onPressed: ocupado ? null : _usarDuvida,
-                        ),
-                      ),
-                    if (_siteDaNota != null && !transferencia)
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: TextButton.icon(
-                          key: const Key('ver_nota'),
-                          icon: const Icon(Icons.open_in_new),
-                          label: const Text('Ver a nota no site da SEFAZ'),
-                          onPressed: _verNota,
-                        ),
-                      ),
-                    titulo(transferencia ? 'Sai de' : 'Conta'),
-                    contas(_conta, chave: 'conta', (id) {
-                      setState(() {
-                        _conta = id;
-                        _contaEscolhida = true;
-                        if (_destino == id) _destino = null;
-                        _aviso = null;
-                      });
-                    }),
-                    if (transferencia) ...[
-                      titulo('Entra em'),
-                      contas(_destino, chave: 'destino', menos: _conta, (id) {
-                        setState(() {
-                          _destino = id;
-                          _aviso = null;
-                        });
-                      }),
-                    ] else ...[
-                      titulo('Categoria'),
-                      fila([
-                        ActionChip(
-                          key: const Key('outra_categoria'),
-                          avatar: const Icon(Icons.list, size: 18),
-                          label: const Text('Todas'),
-                          onPressed: () async {
-                            final id = await escolherCategoria(
-                              context,
-                              _sessao,
-                              natureza: _natureza,
-                            );
-                            if (id == null || !mounted) return;
-                            setState(() {
-                              _categoria = id;
-                              _categoriaEscolhida = true;
-                            });
-                          },
-                        ),
-                        for (final categoria in _sugeridas())
-                          ChoiceChip(
-                            key: Key('categoria_${categoria.dados.nome}'),
-                            showCheckmark: false,
-                            avatar: Icon(
-                              iconeDoSimbolo(categoria.dados.icone),
-                              size: 18,
-                              color: corDoSimbolo(
-                                categoria.dados.cor,
-                                tema.brightness,
-                              ),
-                            ),
-                            label: Text(categoria.dados.nome),
-                            selected: categoria.id == _categoria,
-                            onSelected: (marcou) => setState(() {
-                              _categoria = marcou ? categoria.id : null;
-                              _categoriaEscolhida = true;
-                            }),
-                          ),
-                      ]),
-                    ],
-                    titulo('Dia'),
-                    fila([
-                      ChoiceChip(
-                        showCheckmark: false,
-                        label: const Text('Hoje'),
-                        // o dia suposto pela nota nao aparece escolhido
-                        selected: !_diaSuposto && _data == _sessao.hoje,
-                        onSelected: (_) => setState(() {
-                          _data = _sessao.hoje;
-                          _diaSuposto = false;
-                        }),
-                      ),
-                      ChoiceChip(
-                        showCheckmark: false,
-                        label: const Text('Ontem'),
-                        selected: !_diaSuposto && _data == ontem,
-                        onSelected: (_) => setState(() {
-                          _data = ontem;
-                          _diaSuposto = false;
-                        }),
-                      ),
-                      ChoiceChip(
-                        key: const Key('outro_dia'),
-                        showCheckmark: false,
-                        avatar: const Icon(Icons.event_outlined, size: 18),
-                        label: Text(
-                          _data == _sessao.hoje || _data == ontem
-                              ? 'Outro dia'
-                              : diaCurto(_data, _sessao.dia),
-                        ),
-                        selected:
-                            !_diaSuposto &&
-                            _data != _sessao.hoje &&
-                            _data != ontem,
-                        onSelected: (_) => _escolherData(),
-                      ),
-                    ]),
-                    if (_diaSuposto)
-                      Padding(
-                        padding: const .only(top: 4),
-                        child: Text(
-                          'A nota não traz o dia: toque no dia da compra.',
-                          key: const Key('dia_suposto'),
-                          style: TextStyle(
-                            color: Theme.of(context).colorScheme.error,
-                          ),
-                        ),
-                      ),
-                    if (_tipo == .despesa && !_alterando) ...[
-                      titulo(
-                        _parcelas == 1 || _centavos == 0
-                            ? 'Parcelas'
-                            : 'Parcelas: ${textoDasParcelas(_centavos, _parcelas)}',
-                      ),
-                      fila([
-                        for (final n in const [1, 2, 3, 4, 5, 6, 10, 12])
-                          ChoiceChip(
-                            key: Key('parcelas_$n'),
-                            showCheckmark: false,
-                            label: Text(n == 1 ? 'À vista' : '${n}x'),
-                            selected: _parcelas == n,
-                            onSelected: (_) => setState(() => _parcelas = n),
-                          ),
-                        ActionChip(
-                          key: const Key('outras_parcelas'),
-                          label: Text(
-                            const [1, 2, 3, 4, 5, 6, 10, 12].contains(_parcelas)
-                                ? 'Outro'
-                                : '${_parcelas}x',
-                          ),
-                          onPressed: () async {
-                            final opcoes = [for (var n = 2; n <= 48; n++) n];
-                            final i = await escolherOpcao(context, 'Parcelas', [
-                              for (final n in opcoes) '${n}x',
-                            ]);
-                            if (i != null && mounted) {
-                              setState(() => _parcelas = opcoes[i]);
-                            }
-                          },
-                        ),
-                      ]),
-                    ],
-                  ],
-                ),
-              ),
-              if (_aviso != null)
-                Padding(
-                  padding: const .symmetric(horizontal: 20, vertical: 4),
-                  child: Text(
-                    _aviso!,
-                    key: const Key('aviso_do_lancar'),
-                    style: tema.textTheme.bodyMedium?.copyWith(
-                      color: tema.colorScheme.error,
+        child: deitada
+            ? Row(
+                crossAxisAlignment: .start,
+                children: [
+                  Expanded(child: Column(children: campos)),
+                  // se nem ao lado couber (celular pequeno), o teclado rola
+                  SizedBox(
+                    width: 300,
+                    child: SingleChildScrollView(
+                      child: Column(mainAxisSize: .min, children: pe),
                     ),
                   ),
-                ),
-              if (!tecladoDoSistema)
-                Padding(
-                  padding: const .symmetric(horizontal: 16),
-                  child: TecladoNumerico(
-                    aoDigitar: _digito,
-                    aoApagar: _apagar,
-                    aoConfirmar: _salvar,
-                    comFoco: noBolso,
-                    ligado: !ocupado,
-                  ),
-                ),
-              Padding(
-                padding: const .fromLTRB(20, 8, 20, 12),
-                child: SizedBox(
-                  width: double.infinity,
-                  child: FilledButton(
-                    key: const Key('salvar'),
-                    onPressed: ocupado ? null : _salvar,
-                    child: Text(_alterando ? 'Salvar alteração' : 'Salvar'),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
+                ],
+              )
+            : Coluna(child: Column(children: [...campos, ...pe])),
       ),
     );
   }

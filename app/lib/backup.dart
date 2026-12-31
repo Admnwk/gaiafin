@@ -137,6 +137,63 @@ abstract class DestinoDoBackup {
   Future<Uint8List?> escolherBackup();
 }
 
+/// Quanto se espera por uma resposta da pasta do backup. Passa do prazo que o lado Android ja' da' a cada pedido: la' quem
+/// desiste primeiro e' ele, que ainda desfaz o que chegar tarde.
+const Duration prazoDaPasta = Duration(seconds: 150);
+
+/// O [destino] com hora para responder: a pasta que nao responde vira a falha `backup.sem_resposta`, em vez de prender
+/// quem espera. O que quem usa escolhe num seletor nao tem prazo.
+class DestinoComPrazo implements DestinoDoBackup {
+  DestinoComPrazo(this.destino);
+
+  final DestinoDoBackup destino;
+
+  /// Quantos pedidos a pasta recebeu e quantas respostas deu, bem ou mal: quem espera distingue a lenta da que parou.
+  int pedidos = 0;
+  int respostas = 0;
+
+  Future<T> _comPrazo<T>(Future<T> pedido) {
+    pedidos++;
+    return pedido
+        .timeout(
+          prazoDaPasta,
+          onTimeout: () =>
+              throw const Falha(codigo: 'backup.sem_resposta', esperaS: 0),
+        )
+        .whenComplete(() => respostas++);
+  }
+
+  @override
+  Future<String?> escolherPasta() => destino.escolherPasta();
+
+  @override
+  Future<bool> pastaValida(String pasta) =>
+      _comPrazo(destino.pastaValida(pasta));
+
+  @override
+  Future<String> gravar(String pasta, String nome, Uint8List bytes) =>
+      _comPrazo(destino.gravar(pasta, nome, bytes));
+
+  @override
+  Future<Uint8List> ler(String pasta, String nome) =>
+      _comPrazo(destino.ler(pasta, nome));
+
+  @override
+  Future<List<BackupNaPasta>> listar(String pasta) =>
+      _comPrazo(destino.listar(pasta));
+
+  @override
+  Future<void> apagar(String pasta, String nome) =>
+      _comPrazo(destino.apagar(pasta, nome));
+
+  @override
+  Future<bool> exportar(String nomeSugerido, Uint8List bytes) =>
+      destino.exportar(nomeSugerido, bytes);
+
+  @override
+  Future<Uint8List?> escolherBackup() => destino.escolherBackup();
+}
+
 /// O destino de cada sistema.
 DestinoDoBackup destinoDoSistema() =>
     Platform.isAndroid ? const DestinoDoCanal() : const DestinoEmDisco();
