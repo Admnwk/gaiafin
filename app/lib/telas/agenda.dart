@@ -12,6 +12,7 @@ import '../tema.dart';
 import '../textos.dart';
 import '../uma_vez.dart';
 import 'cartao.dart';
+import 'desfazer.dart';
 import 'fixas.dart';
 import 'lancar.dart';
 
@@ -37,6 +38,9 @@ class ItemDaAgenda {
   final Conta? cartao;
   final Movimento? lancamento;
 
+  /// O dinheiro muda de conta: nao e' entrada nem saida.
+  bool get transferencia => lancamento?.transferencia ?? false;
+
   String get data => prevista?.data ?? lancamento?.data ?? fatura!.vencimento;
 
   /// Em centavos, com sinal: a fatura e' sempre saida.
@@ -55,7 +59,8 @@ class ItemDaAgenda {
       final parcela = l.parcela != null && l.parcelas != null
           ? ' (${l.parcela}/${l.parcelas})'
           : '';
-      return '${l.descricao.isEmpty ? 'Lançamento' : l.descricao}$parcela';
+      final semDescricao = l.transferencia ? 'Transferência' : 'Lançamento';
+      return '${l.descricao.isEmpty ? semDescricao : l.descricao}$parcela';
     }
     return 'Fatura ${cartao!.dados.nome}';
   }
@@ -104,7 +109,8 @@ Future<List<ItemDaAgenda>> lerAgenda(
         ),
       );
       for (final m in pagina) {
-        if (m.transferencia || sessao.conta(m.conta)?.dados.tipo == .cartao) {
+        // a compra no cartao ja' esta' na fatura dele; a transferencia nao esta' em lista nenhuma ate' o dia
+        if (!m.transferencia && sessao.conta(m.conta)?.dados.tipo == .cartao) {
           continue;
         }
         itens.add(ItemDaAgenda.lancamento(m));
@@ -223,6 +229,9 @@ class TelaAgenda extends StatefulWidget {
 
 class _EstadoDaAgenda extends State<TelaAgenda> {
   late DateTime _mes = _mesDeHoje;
+
+  /// O mes de hoje na ultima vez que a sessao avisou: quem estava nele acompanha a virada.
+  late DateTime _mesVisto;
   DateTime? _dia;
   List<ItemDaAgenda>? _itens;
   List<DiaProjetado> _projecao = const [];
@@ -245,6 +254,7 @@ class _EstadoDaAgenda extends State<TelaAgenda> {
   @override
   void initState() {
     super.initState();
+    _mesVisto = _mesDeHoje;
     _sessao.addListener(_aoMudar);
     _ler();
   }
@@ -256,6 +266,19 @@ class _EstadoDaAgenda extends State<TelaAgenda> {
   }
 
   void _aoMudar() {
+    final mesDeHoje = _mesDeHoje;
+    if (_sessao.fase == .aberta && mesDeHoje != _mesVisto) {
+      final acompanha = _mes == _mesVisto;
+      _mesVisto = mesDeHoje;
+      if (acompanha) {
+        setState(() {
+          _mes = mesDeHoje;
+          _dia = null;
+          _itens = null;
+          _erro = null;
+        });
+      }
+    }
     if (_sessao.versao != _versaoLida) {
       _ler();
     } else if (mounted) {
@@ -470,7 +493,11 @@ class LinhaDaAgenda extends StatelessWidget {
     final categoria = sessao.categoria(
       prevista?.fixa.dados.categoria ?? lancamento?.categoria,
     );
-    final quando = diaDaLista(item.data, hoje);
+    final entre = item.transferencia
+        ? ' · ${sessao.conta(lancamento?.conta)?.dados.nome ?? 'Conta excluída'} → '
+              '${sessao.conta(lancamento?.destino)?.dados.nome ?? 'Conta excluída'}'
+        : '';
+    final quando = '${diaDaLista(item.data, hoje)}$entre';
     // a entrada atrasada nao e' divida: falta so' dizer se caiu (e ela fica fora do saldo previsto ate' la')
     final naoConfirmada = atrasada && prevista != null && item.valor > 0;
     return ListTile(
@@ -481,6 +508,8 @@ class LinhaDaAgenda extends StatelessWidget {
               cor: item.cartao!.dados.cor,
               icone: item.cartao!.dados.icone ?? 'cartao',
             )
+          : item.transferencia
+          ? const Marca(cor: 'cinza', dado: Icons.swap_horiz)
           : Marca(
               cor: categoria?.dados.cor,
               icone: categoria?.dados.icone ?? 'repetir',
@@ -501,7 +530,12 @@ class LinhaDaAgenda extends StatelessWidget {
       trailing: Row(
         mainAxisSize: .min,
         children: [
-          Valor(item.valor, oculto: oculto, comCor: true),
+          Valor(
+            item.valor,
+            naLinha: true,
+            oculto: oculto,
+            comCor: !item.transferencia,
+          ),
           if (prevista != null)
             PopupMenuButton<int>(
               key: Key('acoes_${item.titulo}_${item.data}'),
@@ -553,12 +587,17 @@ class _Calendario extends StatelessWidget {
     final dias = DateTime(mes.year, mes.month + 1, 0).day;
     // DateTime.weekday: segunda = 1 ... domingo = 7; a grade comeca no domingo
     final vazios = DateTime(mes.year, mes.month).weekday % 7;
-    final marcas = <int, (bool, bool)>{};
+    final marcas = <int, (bool, bool, bool)>{};
     for (final item in itens) {
       final d = deIso(item.data);
       if (d.year != mes.year || d.month != mes.month) continue;
-      final (sai, entra) = marcas[d.day] ?? (false, false);
-      marcas[d.day] = (sai || item.valor < 0, entra || item.valor > 0);
+      final (sai, entra, muda) = marcas[d.day] ?? (false, false, false);
+      final transferencia = item.transferencia;
+      marcas[d.day] = (
+        sai || (!transferencia && item.valor < 0),
+        entra || (!transferencia && item.valor > 0),
+        muda || transferencia,
+      );
     }
     final celulas = <Widget>[
       for (final letra in const ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'])
@@ -580,6 +619,8 @@ class _Calendario extends StatelessWidget {
           sai: marcas[d]?.$1 ?? false,
           // CALADO-OK: dia sem lancamento fica sem ponto de entrada
           entra: marcas[d]?.$2 ?? false,
+          // CALADO-OK: dia sem transferencia fica sem o ponto dela
+          transfere: marcas[d]?.$3 ?? false,
           corDeSaida: aparencia.saida,
           corDeEntrada: aparencia.entrada,
           aoEscolher: aoEscolher,
@@ -603,6 +644,7 @@ class _Dia extends StatelessWidget {
     required this.escolhido,
     required this.sai,
     required this.entra,
+    required this.transfere,
     required this.corDeSaida,
     required this.corDeEntrada,
     required this.aoEscolher,
@@ -613,6 +655,7 @@ class _Dia extends StatelessWidget {
   final DateTime? escolhido;
   final bool sai;
   final bool entra;
+  final bool transfere;
   final Color corDeSaida;
   final Color corDeEntrada;
   final ValueChanged<DateTime> aoEscolher;
@@ -632,7 +675,7 @@ class _Dia extends StatelessWidget {
       button: true,
       selected: ehEscolhido,
       label:
-          '${dia.day}${ehHoje ? ', hoje' : ''}${sai ? ', tem saída' : ''}${entra ? ', tem entrada' : ''}',
+          '${dia.day}${ehHoje ? ', hoje' : ''}${sai ? ', tem saída' : ''}${entra ? ', tem entrada' : ''}${transfere ? ', tem transferência' : ''}',
       child: InkWell(
         key: Key('dia_${dia.day}'),
         customBorder: const CircleBorder(),
@@ -665,6 +708,7 @@ class _Dia extends StatelessWidget {
                   children: [
                     if (sai) ponto(corDeSaida),
                     if (entra) ponto(corDeEntrada),
+                    if (transfere) ponto(tema.colorScheme.outline),
                   ],
                 ),
               ),
@@ -808,7 +852,8 @@ class _Confirmar extends StatefulWidget {
   State<_Confirmar> createState() => _EstadoDeConfirmar();
 }
 
-class _EstadoDeConfirmar extends State<_Confirmar> with UmaDeCadaVez {
+class _EstadoDeConfirmar extends State<_Confirmar>
+    with UmaDeCadaVez, NaoPerdeODigitado {
   late int _valor = widget.prevista.fixa.dados.valor.abs();
   late String _data = widget.prevista.atrasada
       ? widget.sessao.hoje
@@ -834,7 +879,12 @@ class _EstadoDeConfirmar extends State<_Confirmar> with UmaDeCadaVez {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Object? get digitado => (_valor, _data);
+
+  @override
+  Widget build(BuildContext context) => guardado(_tela(context));
+
+  Widget _tela(BuildContext context) {
     final tema = Theme.of(context);
     final hoje = widget.sessao.dia;
     final fixa = widget.prevista.fixa.dados;
@@ -956,25 +1006,31 @@ Future<void> resolverAtrasadas(
   Sessao sessao,
   List<Prevista> atrasadas,
 ) async {
-  final feitas = await showModalBottomSheet<int>(
+  final avisos = ScaffoldMessenger.of(context);
+  final feito = await showModalBottomSheet<(int, List<String>)>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
     builder: (_) => _ResolverAtrasadas(sessao: sessao, atrasadas: atrasadas),
   );
-  if (feitas != null && feitas > 0 && context.mounted) {
-    ScaffoldMessenger.of(context)
+  if (feito == null) return;
+  final (feitas, pulos) = feito;
+  if (feitas == 0) return;
+  final texto = feitas == 1
+      ? '1 conta fixa resolvida.'
+      : '$feitas contas fixas resolvidas.';
+  if (pulos.isEmpty) {
+    avisos
       ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(
-            feitas == 1
-                ? '1 conta fixa resolvida.'
-                : '$feitas contas fixas resolvidas.',
-          ),
-        ),
-      );
+      ..showSnackBar(SnackBar(content: Text(texto)));
+    return;
   }
+  avisarComDesfazer(avisos, sessao, texto, () async {
+    for (final pulo in pulos) {
+      // uma vez: SnackBarAction, um toque so'
+      await sessao.nucleo.excluir(.pulo, pulo);
+    }
+  });
 }
 
 class _ResolverAtrasadas extends StatefulWidget {
@@ -987,11 +1043,15 @@ class _ResolverAtrasadas extends StatefulWidget {
   State<_ResolverAtrasadas> createState() => _EstadoDeResolver();
 }
 
-class _EstadoDeResolver extends State<_ResolverAtrasadas> with UmaDeCadaVez {
+class _EstadoDeResolver extends State<_ResolverAtrasadas>
+    with UmaDeCadaVez, NaoPerdeODigitado {
   /// As que ainda faltam: a que deu certo sai da lista, para a 2a tentativa nao repetir a 1a.
   late final List<Prevista> _restantes = [...widget.atrasadas];
   late final Set<Prevista> _marcadas = {...widget.atrasadas};
   var _feitas = 0;
+
+  /// Os pulos gravados, para o Desfazer.
+  final _pulados = <String>[];
   String? _erro;
 
   Future<void> _aplicar({required bool lancar}) {
@@ -1008,7 +1068,7 @@ class _EstadoDeResolver extends State<_ResolverAtrasadas> with UmaDeCadaVez {
               const AjusteDaPrevista(),
             );
           } else {
-            await nucleo.pular(p.fixa.id, p.competencia);
+            _pulados.add(await nucleo.pular(p.fixa.id, p.competencia));
           }
           _restantes.remove(p);
           _marcadas.remove(p);
@@ -1018,12 +1078,17 @@ class _EstadoDeResolver extends State<_ResolverAtrasadas> with UmaDeCadaVez {
         // o que ja' foi gravado aparece nas outras telas mesmo se uma do meio falhar
         if (_feitas > 0) await widget.sessao.depoisDeGravar();
       }
-      sair(_feitas);
+      sair((_feitas, _pulados));
     }, aoFalhar: (erro) => setState(() => _erro = textoDaFalha(erro)));
   }
 
   @override
-  Widget build(BuildContext context) {
+  Object? get digitado => null;
+
+  @override
+  Widget build(BuildContext context) => guardado(_tela(context));
+
+  Widget _tela(BuildContext context) {
     final tema = Theme.of(context);
     final hoje = widget.sessao.dia;
     final oculto = widget.sessao.preferencias.ocultarValores;
@@ -1072,6 +1137,7 @@ class _EstadoDeResolver extends State<_ResolverAtrasadas> with UmaDeCadaVez {
                     ),
                     subtitle: Text(diaDaLista(p.data, hoje)),
                     secondary: Valor(
+                      naLinha: true,
                       p.fixa.dados.valor,
                       oculto: oculto,
                       comCor: true,

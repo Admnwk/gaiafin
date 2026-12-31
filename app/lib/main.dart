@@ -9,9 +9,9 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
     show ExternalLibrary;
 import 'package:path_provider/path_provider.dart';
 
-import 'aplicativo.dart';
 import 'cofre.dart';
 import 'nucleo.dart';
+import 'partida.dart';
 import 'ponte/frb_generated.dart';
 import 'preferencias.dart';
 import 'sessao.dart';
@@ -31,20 +31,37 @@ Future<String> pastaDosDados() async {
   return escolhida;
 }
 
-Future<void> main() async {
-  WidgetsFlutterBinding.ensureInitialized();
-  await RustLib.init(externalLibrary: ExternalLibrary.open(nomeDaBiblioteca()));
+/// O nucleo so' liga uma vez por programa: a segunda tentativa da partida nao o liga de novo.
+bool _nucleoLigado = false;
+
+/// A reserva da pasta dos dados, guardada enquanto o programa roda.
+RandomAccessFile? _reserva;
+
+Future<Sessao> _ligar() async {
+  if (!_nucleoLigado) {
+    await RustLib.init(
+      externalLibrary: ExternalLibrary.open(nomeDaBiblioteca()),
+    );
+    _nucleoLigado = true;
+  }
   final pasta = await pastaDosDados();
+  // no telefone o sistema ja' abre um so'
+  if (!Platform.isAndroid && !Platform.isIOS) {
+    _reserva ??= await reservarPasta(pasta);
+  }
   final temporaria = (await getTemporaryDirectory()).path;
   final preferencias = Preferencias(
     ArquivoDePreferencias('$pasta${Platform.pathSeparator}preferencias.json'),
   );
   await preferencias.carregar();
-  final sessao = Sessao(
+  return Sessao(
     nucleo: NucleoDaPonte(pasta: pasta, pastaTemporaria: temporaria),
     cofre: const CofreDoCanal(),
     preferencias: preferencias,
   );
-  runApp(Aplicativo(sessao: sessao));
-  await sessao.iniciar();
+}
+
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(const Partida(ligar: _ligar));
 }

@@ -566,6 +566,7 @@ class _ContasDoResumo extends StatelessWidget {
                   ),
                   title: Text(saldo.conta.dados.nome),
                   trailing: Valor(
+                    naLinha: true,
                     saldo.saldo,
                     oculto: sessao.preferencias.ocultarValores,
                     estilo: tema.textTheme.bodyLarge,
@@ -636,6 +637,7 @@ class _Linha extends StatelessWidget {
         title: Text(titulo, maxLines: 1, overflow: .ellipsis),
         subtitle: Text(detalhe, maxLines: 1, overflow: .ellipsis),
         trailing: Valor(
+          naLinha: true,
           movimento.valor,
           oculto: sessao.preferencias.ocultarValores,
           comCor: !movimento.transferencia,

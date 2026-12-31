@@ -242,6 +242,7 @@ class _EstadoDoCartao extends State<TelaCartao> with UmaDeCadaVez {
               leading: const Marca(dado: Icons.swap_horiz),
               title: const Text('Saído do cartão por transferência'),
               trailing: Valor(
+                naLinha: true,
                 -fatura.transferido,
                 comCor: true,
                 oculto: oculto,
@@ -591,7 +592,12 @@ class _LinhaDaFatura extends StatelessWidget {
       leading: Marca(cor: categoria?.dados.cor, icone: categoria?.dados.icone),
       title: Text(titulo, maxLines: 1, overflow: .ellipsis),
       subtitle: Text('${diaCurto(m.data, hoje)}$parcela'),
-      trailing: Valor(m.valor, oculto: oculto, comCor: m.valor > 0),
+      trailing: Valor(
+        naLinha: true,
+        m.valor,
+        oculto: oculto,
+        comCor: m.valor > 0,
+      ),
       onLongPress: aoExcluirCompra,
       onTap: aoExcluirCompra == null
           ? null
@@ -641,7 +647,8 @@ class _Pagar extends StatefulWidget {
   State<_Pagar> createState() => _EstadoDePagar();
 }
 
-class _EstadoDePagar extends State<_Pagar> with UmaDeCadaVez {
+class _EstadoDePagar extends State<_Pagar>
+    with UmaDeCadaVez, NaoPerdeODigitado {
   late int _valor = widget.fatura.restante;
   late String? _de = _pagadoraInicial();
   String? _erro;
@@ -678,7 +685,12 @@ class _EstadoDePagar extends State<_Pagar> with UmaDeCadaVez {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Object? get digitado => (_valor, _de);
+
+  @override
+  Widget build(BuildContext context) => guardado(_tela(context));
+
+  Widget _tela(BuildContext context) {
     final tema = Theme.of(context);
     final pagadoras = _pagadoras;
     return Padding(

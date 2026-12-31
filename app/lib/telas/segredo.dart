@@ -132,94 +132,123 @@ class _EstadoDeEscolherSegredo extends State<EscolherSegredo>
   Widget _conteudo(BuildContext context) {
     final tema = Theme.of(context);
     final pin = _tipo == .pin;
+    final deitada = pin && telaDeitada(context);
+    final pedido = <Widget>[
+      Text(
+        pin && _repetindo ? 'Repita o PIN' : widget.titulo,
+        style: tema.textTheme.headlineSmall,
+        textAlign: .center,
+      ),
+      const SizedBox(height: 8),
+      Text(
+        widget.explicacao ??
+            (pin
+                ? '$digitosDoPin dígitos que só você sabe. Ele abre o aplicativo neste aparelho.'
+                : 'Pelo menos 8 caracteres. Ela abre o aplicativo neste aparelho.'),
+        style: tema.textTheme.bodyMedium?.copyWith(
+          color: tema.colorScheme.onSurfaceVariant,
+        ),
+        textAlign: .center,
+      ),
+      const SizedBox(height: 24),
+    ];
+    final trocar = <Widget>[
+      const SizedBox(height: 8),
+      TextButton(
+        onPressed: ocupado ? null : _trocarTipo,
+        child: Text(pin ? 'Prefiro uma senha' : 'Prefiro um PIN'),
+      ),
+    ];
+    final pontos = PontosDoPin(
+      digitados: _digitado.length,
+      total: digitosDoPin,
+    );
+    final aviso = _Aviso(erro: _erro, ocupado: ocupado);
+    final teclado = TecladoNumerico(
+      aoDigitar: _digito,
+      aoApagar: _apagar,
+      ligado: !ocupado,
+      alturaDaTecla: deitada ? teclaDeitada : 54,
+    );
     return Coluna(
       rolavel: true,
-      largura: 420,
+      largura: deitada ? 760 : 420,
       child: Padding(
         padding: const .fromLTRB(24, 8, 24, 16),
-        child: Column(
-          children: [
-            Text(
-              pin && _repetindo ? 'Repita o PIN' : widget.titulo,
-              style: tema.textTheme.headlineSmall,
-              textAlign: .center,
-            ),
-            const SizedBox(height: 8),
-            Text(
-              widget.explicacao ??
-                  (pin
-                      ? '$digitosDoPin dígitos que só você sabe. Ele abre o aplicativo neste aparelho.'
-                      : 'Pelo menos 8 caracteres. Ela abre o aplicativo neste aparelho.'),
-              style: tema.textTheme.bodyMedium?.copyWith(
-                color: tema.colorScheme.onSurfaceVariant,
-              ),
-              textAlign: .center,
-            ),
-            const SizedBox(height: 24),
-            if (pin) ...[
-              PontosDoPin(digitados: _digitado.length, total: digitosDoPin),
-              _Aviso(erro: _erro, ocupado: ocupado),
-              const Spacer(),
-              TecladoNumerico(
-                aoDigitar: _digito,
-                aoApagar: _apagar,
-                ligado: !ocupado,
-              ),
-            ] else ...[
-              TextField(
-                key: const Key('senha'),
-                controller: _senha,
-                obscureText: !_aMostra,
-                enabled: !ocupado,
-                autofocus: true,
-                autocorrect: false,
-                enableSuggestions: false,
-                textInputAction: .next,
-                decoration: InputDecoration(
-                  labelText: 'Senha',
-                  suffixIcon: IconButton(
-                    tooltip: _aMostra ? 'Esconder' : 'Mostrar',
-                    icon: Icon(
-                      _aMostra
-                          ? Icons.visibility_off_outlined
-                          : Icons.visibility_outlined,
+        child: deitada
+            ? Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      mainAxisAlignment: .center,
+                      children: [...pedido, pontos, aviso, ...trocar],
                     ),
-                    onPressed: () => setState(() => _aMostra = !_aMostra),
                   ),
-                ),
-                onChanged: (_) => setState(() => _erro = null),
+                  const SizedBox(width: 24),
+                  Expanded(child: teclado),
+                ],
+              )
+            : Column(
+                children: [
+                  ...pedido,
+                  if (pin) ...[
+                    pontos,
+                    aviso,
+                    const Spacer(),
+                    teclado,
+                  ] else ...[
+                    TextField(
+                      key: const Key('senha'),
+                      controller: _senha,
+                      obscureText: !_aMostra,
+                      enabled: !ocupado,
+                      autofocus: true,
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      textInputAction: .next,
+                      decoration: InputDecoration(
+                        labelText: 'Senha',
+                        suffixIcon: IconButton(
+                          tooltip: _aMostra ? 'Esconder' : 'Mostrar',
+                          icon: Icon(
+                            _aMostra
+                                ? Icons.visibility_off_outlined
+                                : Icons.visibility_outlined,
+                          ),
+                          onPressed: () => setState(() => _aMostra = !_aMostra),
+                        ),
+                      ),
+                      onChanged: (_) => setState(() => _erro = null),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      key: const Key('senha_repetida'),
+                      controller: _repetida,
+                      obscureText: !_aMostra,
+                      enabled: !ocupado,
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      decoration: const InputDecoration(
+                        labelText: 'Repita a senha',
+                      ),
+                      onChanged: (_) => setState(() => _erro = null),
+                      onSubmitted: (_) => _conferirSenha(),
+                    ),
+                    aviso,
+                    const Spacer(),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton(
+                        onPressed: ocupado || _senha.text.isEmpty
+                            ? null
+                            : _conferirSenha,
+                        child: const Text('Continuar'),
+                      ),
+                    ),
+                  ],
+                  ...trocar,
+                ],
               ),
-              const SizedBox(height: 12),
-              TextField(
-                key: const Key('senha_repetida'),
-                controller: _repetida,
-                obscureText: !_aMostra,
-                enabled: !ocupado,
-                autocorrect: false,
-                enableSuggestions: false,
-                decoration: const InputDecoration(labelText: 'Repita a senha'),
-                onChanged: (_) => setState(() => _erro = null),
-                onSubmitted: (_) => _conferirSenha(),
-              ),
-              _Aviso(erro: _erro, ocupado: ocupado),
-              const Spacer(),
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton(
-                  onPressed: ocupado || _senha.text.isEmpty
-                      ? null
-                      : _conferirSenha,
-                  child: const Text('Continuar'),
-                ),
-              ),
-            ],
-            const SizedBox(height: 8),
-            TextButton(
-              onPressed: ocupado ? null : _trocarTipo,
-              child: Text(pin ? 'Prefiro uma senha' : 'Prefiro um PIN'),
-            ),
-          ],
-        ),
       ),
     );
   }

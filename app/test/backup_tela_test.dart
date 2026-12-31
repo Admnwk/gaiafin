@@ -120,6 +120,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('cartao_do_backup')), findsOneWidget);
 
+      // sete dias sem um toque: o primeiro tranca
+      await banca.sessao.bloquear();
+      await tester.pumpAndSettle();
+      await digitar(tester, pin);
       await tocar(tester, find.byKey(const Key('abrir_backup_do_inicio')));
       banca.destino.proximaPasta = _pasta;
       await tocar(tester, find.byKey(const Key('pasta_do_backup')));

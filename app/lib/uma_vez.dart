@@ -9,6 +9,8 @@
 /// [UmaDeCadaVez.umaVezPor] ou [Trava.umaVez].
 library;
 
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'nucleo.dart';
@@ -77,11 +79,16 @@ mixin UmaDeCadaVez<T extends StatefulWidget> on State<T> {
     return feito;
   }
 
-  /// Fecha a tela com o [resultado], de dentro de [umaVez]: a trava fica ate' ela sumir.
+  /// Fecha a tela com o [resultado], de dentro de [umaVez]: a trava fica ate' ela sumir. So' ela: se ja' saiu da pilha (a
+  /// animacao da saida ainda corre), nada fecha, porque o pop levaria a de baixo; o que abriu por cima sai junto.
   void sair([Object? resultado]) {
     if (!mounted) return;
     segurar();
-    Navigator.pop(context, resultado);
+    final rota = ModalRoute.of(context);
+    if (rota == null || !rota.isActive) return;
+    final navegador = Navigator.of(context);
+    if (!rota.isCurrent) navegador.popUntil((r) => identical(r, rota));
+    navegador.pop(resultado);
   }
 
   /// De dentro de [umaVez]: quem chamou leva esta tela embora (troca de passo, de fase, fecha a rota de cima); a
@@ -104,6 +111,81 @@ mixin UmaDeCadaVez<T extends StatefulWidget> on State<T> {
   }
 
   void _avisar(Object erro) => mostrarFalha(context, erro);
+}
+
+/// Pergunta antes de jogar fora o que foi digitado. Fechada sem escolha, fica como estava.
+Future<bool> querDescartar(BuildContext context) async {
+  final descartar = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      scrollable: true,
+      title: const Text('Descartar o que você digitou?'),
+      content: const Text('Nada disso foi salvo ainda.'),
+      actions: [
+        TextButton(
+          key: const Key('descartar_digitado'),
+          onPressed: () => Navigator.pop(context, true),
+          child: const Text('Descartar'),
+        ),
+        FilledButton(
+          key: const Key('continuar_digitando'),
+          onPressed: () => Navigator.pop(context, false),
+          child: const Text('Continuar aqui'),
+        ),
+      ],
+    ),
+  );
+  // CALADO-OK: dialogo fechado sem escolha (toque fora, voltar) = o formulario continua na tela, com tudo
+  return descartar ?? false;
+}
+
+/// O formulario: o Voltar (do sistema, da barra, o toque fora da folha) espera a gravacao que esta' em curso e pergunta
+/// antes de jogar fora o que mudou.
+mixin NaoPerdeODigitado<T extends StatefulWidget> on UmaDeCadaVez<T> {
+  static final _abertos = <NaoPerdeODigitado<StatefulWidget>>{};
+
+  /// Algum formulario aberto tem o que perder (para o fechar da janela).
+  static bool get haDigitado => _abertos.any((f) => f.mudou);
+
+  Object? _aoAbrir;
+  bool _abriu = false;
+
+  /// O que quem usa pode mudar nesta tela, num valor que se compara (um record dos campos).
+  Object? get digitado;
+
+  /// Ha' o que perder: algo esta' diferente de quando a tela abriu.
+  bool get mudou => digitado != _aoAbrir;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_abriu) return;
+    _abriu = true;
+    _aoAbrir = digitado;
+    _abertos.add(this);
+  }
+
+  @override
+  void dispose() {
+    _abertos.remove(this);
+    super.dispose();
+  }
+
+  Future<void> tentarSair() async {
+    if (ocupado) return;
+    if (mudou && !await querDescartar(context)) return;
+    // a gravacao pode ter comecado (o Enter) ou a tela ter saido (o bloqueio) enquanto a pergunta estava aberta
+    if (mounted && !ocupado) sair();
+  }
+
+  /// Envolve a tela: quem fecha com resposta e' o [sair].
+  Widget guardado(Widget tela) => PopScope(
+    canPop: false,
+    onPopInvokedWithResult: (saiu, _) {
+      if (!saiu) unawaited(tentarSair());
+    },
+    child: tela,
+  );
 }
 
 /// A tela que nao se deixa fechar nem voltar um passo enquanto grava: o Voltar no meio tirava da vista o que so' a tela

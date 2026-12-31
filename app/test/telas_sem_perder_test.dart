@@ -1,0 +1,765 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+/// As telas que perdiam o digitado, travavam ou nao cabiam: o Voltar no meio, a exclusao sem volta, a tela deitada, a
+/// letra grande, o valor escondido, a virada do mes, a pasta que nao responde e o fechar da janela.
+library;
+
+import 'dart:async';
+import 'dart:typed_data';
+import 'dart:ui' show AppExitResponse;
+
+import 'package:flutter/rendering.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:gaiafin/aplicativo.dart';
+import 'package:gaiafin/backup.dart' show prazoDaPasta;
+import 'package:gaiafin/nucleo.dart';
+import 'package:gaiafin/sessao.dart';
+import 'package:gaiafin/telas/frase.dart';
+import 'package:gaiafin/tema.dart';
+import 'package:gaiafin/uma_vez.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'banca.dart';
+import 'importar_de_mentira.dart';
+
+Future<Banca> _aberta(
+  WidgetTester tester, {
+  Size tamanho = const Size(390, 844),
+}) async {
+  final banca = await montar(tester, comBanco: true, tamanho: tamanho);
+  await digitar(tester, pin);
+  expect(banca.sessao.fase, Fase.aberta);
+  return banca;
+}
+
+Future<Movimento> _lancar(
+  Banca b, {
+  int valor = -25000,
+  String descricao = 'mercado',
+  String? data,
+}) async {
+  final m = await b.nucleo.salvarLancamento(
+    b.sessao.espaco,
+    null,
+    DadosDoLancamento(
+      conta: b.sessao.contas.first.id,
+      valor: valor,
+      data: data ?? b.sessao.hoje,
+      descricao: descricao,
+    ),
+  );
+  await b.sessao.depoisDeGravar();
+  return m;
+}
+
+Future<Conta> _conta(Banca b, String nome) async {
+  final conta = await b.nucleo.salvarConta(
+    b.sessao.espaco,
+    null,
+    DadosDaConta(
+      nome: nome,
+      tipo: .corrente,
+      saldoInicial: 0,
+      arquivada: false,
+    ),
+  );
+  await b.sessao.depoisDeGravar();
+  return conta;
+}
+
+Future<void> _importar(Banca b, List<LinhaDoExtrato> linhas) async {
+  await b.nucleo.importarArquivo(
+    b.sessao.espaco,
+    arquivoDeMentira(
+      contas: [ContaDeMentira(numero: '1', linhas: linhas)],
+    ),
+    null,
+    [
+      DestinoDaConta(
+        indice: 0,
+        conta: b.sessao.contas.first.id,
+        comoReais: false,
+      ),
+    ],
+  );
+  await b.sessao.depoisDeGravar();
+}
+
+const _posto = LinhaDoExtrato(
+  data: '2026-12-09',
+  valor: -4590,
+  descricao: 'POSTO BOA VIAGEM',
+  fitid: 'C2',
+);
+
+Future<void> _voltar(WidgetTester tester) async {
+  await tester.binding.handlePopRoute();
+  await tester.pumpAndSettle();
+}
+
+final _pergunta = find.byKey(const Key('descartar_digitado'));
+
+/// O Voltar com algo digitado pergunta; "Continuar" deixa tudo como estava e "Descartar" sai.
+Future<void> _perguntaAntesDeSair(WidgetTester tester, Finder tela) async {
+  await _voltar(tester);
+  expect(_pergunta, findsOneWidget);
+  await tocar(tester, find.byKey(const Key('continuar_digitando')));
+  expect(tela, findsOneWidget);
+  await _voltar(tester);
+  await tocar(tester, _pergunta);
+  expect(tela, findsNothing);
+}
+
+/// A pasta na nuvem que nao responde.
+class _SemResposta extends DestinoDeMentira {
+  _SemResposta(super.agora);
+
+  final pedido = Completer<String>();
+
+  @override
+  Future<String> gravar(String pasta, String nome, Uint8List bytes) =>
+      pedido.future;
+}
+
+Future<(Sessao, _SemResposta)> _comPastaSemResposta(Banca b) async {
+  final destino = _SemResposta(() => b.agora);
+  final sessao = Sessao(
+    nucleo: b.nucleo,
+    cofre: b.cofre,
+    preferencias: b.preferencias,
+    destino: destino,
+    avisos: b.avisos,
+    agora: () => b.agora,
+  );
+  await sessao.iniciar();
+  await sessao.criar(pin, TipoDeSegredo.pin);
+  await sessao.concluirPrimeiraVez();
+  destino.pastas['p'] = {};
+  await b.preferencias.usarPastaDoBackup('p');
+  return (sessao, destino);
+}
+
+/// Uma tela que grava e sai, com uma gravacao que o teste segura.
+class _Gravadora extends StatefulWidget {
+  const _Gravadora(this.gravar);
+
+  final Future<void> Function() gravar;
+
+  @override
+  State<_Gravadora> createState() => _EstadoDaGravadora();
+}
+
+class _EstadoDaGravadora extends State<_Gravadora> with UmaDeCadaVez {
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: TextButton(
+      onPressed: () => umaVez(() async {
+        await widget.gravar();
+        sair('feito');
+      }),
+      child: const Text('gravar'),
+    ),
+  );
+}
+
+void main() {
+  group('o Voltar durante a gravacao', () {
+    testWidgets('nao fecha a tela de baixo', (tester) async {
+      final banca = await _aberta(tester);
+      await _lancar(banca);
+      await tester.pumpAndSettle();
+      await tocar(tester, find.text('mercado').first);
+      banca.nucleo.atrasoAoInterpretar = const Duration(milliseconds: 300);
+      await tester.enterText(find.byKey(const Key('linha')), 'feira');
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('salvar')));
+      await tester.pump(const Duration(milliseconds: 150));
+      await tester.binding.handlePopRoute();
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pumpAndSettle();
+      expect(find.byType(NavigationBar), findsOneWidget);
+      expect(_pergunta, findsNothing);
+      expect(find.text('feira'), findsWidgets);
+    });
+
+    for (final (nome, porCima) in [
+      ('a tela que ja saiu nao fecha a de baixo', false),
+      ('o que abriu por cima sai junto', true),
+    ]) {
+      testWidgets(nome, (tester) async {
+        final gravacao = Completer<void>();
+        final navegador = GlobalKey<NavigatorState>();
+        await tester.pumpWidget(
+          MaterialApp(
+            navigatorKey: navegador,
+            home: const Scaffold(body: Text('inicio')),
+          ),
+        );
+        Object? devolvido;
+        unawaited(
+          navegador.currentState!
+              .push<Object?>(
+                MaterialPageRoute(
+                  builder: (_) => _Gravadora(() => gravacao.future),
+                ),
+              )
+              .then((r) => devolvido = r),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('gravar'));
+        await tester.pump();
+        if (porCima) {
+          unawaited(
+            navegador.currentState!.push<void>(
+              MaterialPageRoute(builder: (_) => const Text('por cima')),
+            ),
+          );
+          await tester.pumpAndSettle();
+          gravacao.complete();
+        } else {
+          navegador.currentState!.pop();
+          // a animacao da saida ainda corre: a tela existe, mas nao esta' mais na pilha
+          await tester.pump(const Duration(milliseconds: 20));
+          gravacao.complete();
+        }
+        await tester.pumpAndSettle();
+        expect(find.text('inicio'), findsOneWidget);
+        expect(find.text('por cima'), findsNothing);
+        expect(devolvido, porCima ? 'feito' : null);
+      });
+    }
+  });
+
+  group('digitou e tocou em Voltar', () {
+    testWidgets('a conta pergunta, e o que foi digitado fica', (tester) async {
+      final banca = await _aberta(tester);
+      await tocar(tester, find.text('Contas'));
+      await tocar(tester, find.byKey(const Key('nova_conta')));
+      final nome = find.byKey(const Key('nome'));
+      await _voltar(tester);
+      expect(_pergunta, findsNothing);
+      expect(nome, findsNothing);
+      await tocar(tester, find.byKey(const Key('nova_conta')));
+      await tester.enterText(nome, 'Conta da viagem');
+      await _perguntaAntesDeSair(tester, nome);
+      expect(banca.sessao.contas, hasLength(1));
+    });
+
+    testWidgets('a pergunta fechada sem escolha fica na tela', (tester) async {
+      await _aberta(tester);
+      await tocar(tester, find.text('Contas'));
+      await tocar(tester, find.byKey(const Key('nova_conta')));
+      await tester.enterText(find.byKey(const Key('nome')), 'Viagem');
+      await _voltar(tester);
+      await _voltar(tester);
+      expect(_pergunta, findsNothing);
+      expect(find.text('Viagem'), findsOneWidget);
+    });
+
+    testWidgets('a conta que voltou ao que era nao pergunta', (tester) async {
+      final banca = await _aberta(tester);
+      final nome = banca.sessao.contas.first.dados.nome;
+      await tocar(tester, find.text('Contas'));
+      await tocar(tester, find.byKey(Key('conta_$nome')));
+      await tester.enterText(find.byKey(const Key('nome')), 'outro');
+      await tester.enterText(find.byKey(const Key('nome')), nome);
+      await _voltar(tester);
+      expect(_pergunta, findsNothing);
+      expect(find.byKey(const Key('nome')), findsNothing);
+    });
+
+    testWidgets('o lancar, pelo Voltar e pelo X', (tester) async {
+      await _aberta(tester);
+      final linha = find.byKey(const Key('linha'));
+      await tocar(tester, find.byKey(const Key('lancar')));
+      await tocar(tester, find.byTooltip('Fechar'));
+      expect(_pergunta, findsNothing);
+      expect(linha, findsNothing);
+      await tocar(tester, find.byKey(const Key('lancar')));
+      await digitar(tester, '1500');
+      await tocar(tester, find.byTooltip('Fechar'));
+      expect(_pergunta, findsOneWidget);
+      await tocar(tester, find.byKey(const Key('continuar_digitando')));
+      expect(textoDe(tester, 'valor'), contains('15,00'));
+      await _perguntaAntesDeSair(tester, linha);
+    });
+
+    testWidgets('o lancamento alterado', (tester) async {
+      final banca = await _aberta(tester);
+      await _lancar(banca);
+      await tester.pumpAndSettle();
+      final linha = find.byKey(const Key('linha'));
+      await tocar(tester, find.text('mercado').first);
+      await _voltar(tester);
+      expect(linha, findsNothing);
+      await tocar(tester, find.text('mercado').first);
+      await escrever(tester, const Key('linha'), 'feira');
+      await _perguntaAntesDeSair(tester, linha);
+    });
+
+    testWidgets('a categoria, a fixa, a meta e a regra', (tester) async {
+      await _aberta(tester);
+      await tocar(tester, find.text('Agenda').last);
+      await tocar(tester, find.byKey(const Key('abrir_fixas')));
+      await tocar(tester, find.byKey(const Key('nova_fixa')));
+      final descricao = find.byKey(const Key('descricao'));
+      await tester.enterText(descricao, 'Aluguel');
+      await _perguntaAntesDeSair(tester, descricao);
+      await _voltar(tester);
+
+      await tocar(tester, find.text('Plano').last);
+      await tocar(tester, find.byKey(const Key('nova_meta')));
+      final nome = find.byKey(const Key('nome'));
+      await tester.enterText(nome, 'Viagem');
+      await _perguntaAntesDeSair(tester, nome);
+
+      await tocar(tester, find.text('Ajustes').last);
+      await tocar(tester, find.text('Categorias'));
+      await tocar(tester, find.byKey(const Key('nova_categoria')));
+      await tester.enterText(nome, 'Pets');
+      await _perguntaAntesDeSair(tester, nome);
+      await _voltar(tester);
+
+      await tocar(tester, find.text('Regras de categoria'));
+      await tocar(tester, find.byKey(const Key('nova_regra')));
+      final texto = find.byKey(const Key('texto_da_regra'));
+      await tester.enterText(texto, 'posto');
+      await _perguntaAntesDeSair(tester, texto);
+    });
+
+    testWidgets('o ajuste da linha importada', (tester) async {
+      final banca = await _aberta(tester);
+      await _importar(banca, const [_posto]);
+      await tester.pumpAndSettle();
+      await tocar(tester, find.byKey(const Key('caixa_no_inicio')));
+      await tocar(tester, find.text('POSTO BOA VIAGEM'));
+      final descricao = find.byKey(const Key('descricao'));
+      await tester.enterText(descricao, 'Gasolina');
+      await _perguntaAntesDeSair(tester, descricao);
+    });
+
+    testWidgets('a frase de recuperacao digitada no bloqueio', (tester) async {
+      await montar(tester, comBanco: true);
+      await tocar(tester, find.text('Esqueci o PIN'));
+      final frase = find.byKey(const Key('frase'));
+      await tester.enterText(frase, 'abacate abaixo');
+      await tester.pumpAndSettle();
+      await _perguntaAntesDeSair(tester, frase);
+      expect(find.text('Digite o seu PIN'), findsOneWidget);
+    });
+  });
+
+  group('excluir tem volta', () {
+    testWidgets('a conta', (tester) async {
+      final banca = await _aberta(tester);
+      final conta = await _conta(banca, 'Reserva');
+      await tester.pumpAndSettle();
+      await tocar(tester, find.text('Contas'));
+      await tocar(tester, find.byKey(const Key('conta_Reserva')));
+      await tocar(tester, find.byKey(const Key('excluir')));
+      expect(banca.sessao.conta(conta.id), isNull);
+      await tocar(tester, find.text('Desfazer'));
+      expect(banca.sessao.conta(conta.id), isNotNull);
+      expect(find.byKey(const Key('conta_Reserva')), findsOneWidget);
+    });
+
+    testWidgets('a categoria, a meta e a conta fixa', (tester) async {
+      final banca = await _aberta(tester);
+      final espaco = banca.sessao.espaco;
+      final conta = await _conta(banca, 'Reserva');
+      final categoria = await banca.nucleo.salvarCategoria(
+        espaco,
+        null,
+        const DadosDaCategoria(
+          nome: 'AAA pets',
+          natureza: .despesa,
+          arquivada: false,
+        ),
+      );
+      final meta = await banca.nucleo.salvarMeta(
+        espaco,
+        null,
+        DadosDaMeta(
+          nome: 'Viagem',
+          alvo: 10000,
+          inicio: '2026-12',
+          prazo: '2027-12',
+          conta: conta.id,
+        ),
+      );
+      await banca.nucleo.salvarContaFixa(
+        espaco,
+        null,
+        DadosDaContaFixa(
+          conta: conta.id,
+          valor: -5000,
+          descricao: 'Aluguel',
+          frequencia: .mensal,
+          intervalo: 1,
+          dia: 20,
+          inicio: '2026-12-20',
+        ),
+      );
+      await banca.sessao.depoisDeGravar();
+      await tester.pumpAndSettle();
+
+      Future<void> excluirEDesfazer(Finder linha) async {
+        await tocar(tester, linha);
+        await tocar(tester, find.byKey(const Key('excluir')));
+        expect(linha, findsNothing);
+        await tocar(tester, find.text('Desfazer'));
+        expect(linha, findsOneWidget);
+      }
+
+      await tocar(tester, find.text('Agenda').last);
+      await tocar(tester, find.byKey(const Key('abrir_fixas')));
+      await excluirEDesfazer(find.byKey(const Key('fixa_Aluguel')));
+      await _voltar(tester);
+      await tocar(tester, find.text('Plano').last);
+      await excluirEDesfazer(find.byKey(const Key('meta_Viagem')));
+      expect(banca.sessao.metas.single.id, meta.id);
+      await tocar(tester, find.text('Ajustes').last);
+      await tocar(tester, find.text('Categorias'));
+      await excluirEDesfazer(find.byKey(const Key('categoria_AAA pets')));
+      expect(banca.sessao.categoria(categoria.id), isNotNull);
+    });
+
+    testWidgets('a linha descartada da caixa', (tester) async {
+      final banca = await _aberta(tester);
+      await _importar(banca, const [_posto]);
+      await tester.pumpAndSettle();
+      await tocar(tester, find.byKey(const Key('caixa_no_inicio')));
+      await tester.drag(find.text('POSTO BOA VIAGEM'), const Offset(-600, 0));
+      await tester.pumpAndSettle();
+      expect(find.text('POSTO BOA VIAGEM'), findsNothing);
+      await tocar(tester, find.text('Desfazer'));
+      expect(find.text('POSTO BOA VIAGEM'), findsOneWidget);
+    });
+
+    testWidgets('as marcadas puladas de uma vez', (tester) async {
+      final banca = await _aberta(tester);
+      await banca.nucleo.salvarContaFixa(
+        banca.sessao.espaco,
+        null,
+        DadosDaContaFixa(
+          conta: banca.sessao.contas.first.id,
+          valor: -5000,
+          descricao: 'Aluguel',
+          frequencia: .mensal,
+          intervalo: 1,
+          dia: 5,
+          inicio: '2026-09-05',
+        ),
+      );
+      await banca.sessao.depoisDeGravar();
+      await tester.pumpAndSettle();
+      await tocar(tester, find.text('Agenda').last);
+      final aviso = find.byKey(const Key('resolver_atrasadas')).last;
+      await tocar(tester, aviso);
+      await tocar(tester, find.byKey(const Key('pular_marcadas')));
+      expect(find.byKey(const Key('resolver_atrasadas')), findsNothing);
+      await tocar(tester, find.text('Desfazer'));
+      expect(find.byKey(const Key('resolver_atrasadas')), findsWidgets);
+    });
+  });
+
+  group('cabe na tela', () {
+    for (final (largura, altura, letra) in [
+      (640.0, 360.0, 1.0),
+      (640.0, 360.0, 1.5),
+      (568.0, 320.0, 1.0),
+      (844.0, 390.0, 1.0),
+      (320.0, 568.0, 2.0),
+    ]) {
+      testWidgets(
+        'o PIN e o Lancar em ${largura.toInt()} x ${altura.toInt()}, letra $letra',
+        (tester) async {
+          tester.platformDispatcher.textScaleFactorTestValue = letra;
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          // o estouro de uma tela reprova o teste sozinho; aqui se confere que o que se toca esta' ao alcance
+          await montar(tester, comBanco: true, tamanho: Size(largura, altura));
+          for (final d in pin.split('')) {
+            await tocar(tester, find.byKey(Key('tecla_$d')));
+          }
+          await tocar(tester, find.byKey(const Key('lancar')));
+          for (final d in '1500'.split('')) {
+            await tocar(tester, find.byKey(Key('tecla_$d')));
+          }
+          // na tela pequena com letra grande o valor pode estar acima ou abaixo da dobra
+          await tester.scrollUntilVisible(
+            find.byKey(const Key('valor')),
+            40,
+            scrollable: primeiraLista(),
+          );
+          expect(textoDe(tester, 'valor'), contains('15,00'));
+          await tocar(tester, find.byKey(const Key('linha')));
+          await tocar(tester, find.byKey(const Key('salvar')));
+          expect(find.byKey(const Key('linha')), findsNothing);
+        },
+      );
+    }
+
+    for (final (largura, letra) in [(360.0, 2.0), (320.0, 2.0), (360.0, 1.0)]) {
+      testWidgets(
+        'as palavras da frase inteiras em ${largura.toInt()}, letra $letra',
+        (tester) async {
+          tester.view.physicalSize = Size(largura, 640);
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.reset);
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: temaDe(.light),
+              home: MediaQuery(
+                data: MediaQueryData(
+                  size: Size(largura, 640),
+                  textScaler: TextScaler.linear(letra),
+                ),
+                child: Scaffold(
+                  body: MostrarFrase(
+                    // oito letras largas: a palavra mais comprida da lista tem oito
+                    frase: List.filled(24, 'mmmmmmmm').join(' '),
+                    aoAnotar: () {},
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.scrollUntilVisible(
+            find.byKey(const Key('palavra_1')),
+            120,
+          );
+          final palavra = tester.renderObject<RenderParagraph>(
+            find.descendant(
+              of: find.byKey(const Key('palavra_1')),
+              matching: find.byType(RichText),
+            ),
+          );
+          expect(palavra.didExceedMaxLines, isFalse);
+          expect(
+            palavra.size.width,
+            greaterThanOrEqualTo(palavra.getMaxIntrinsicWidth(double.infinity)),
+          );
+        },
+      );
+    }
+  });
+
+  group('valores escondidos', () {
+    testWidgets('a caixa de entrada nao mostra nenhum', (tester) async {
+      final banca = await _aberta(tester);
+      await _lancar(
+        banca,
+        valor: -4590,
+        descricao: 'gasolina',
+        data: '2026-12-09',
+      );
+      await _importar(banca, const [_posto]);
+      await banca.preferencias.ocultar(true);
+      await tester.pumpAndSettle();
+      await tocar(tester, find.byKey(const Key('caixa_no_inicio')));
+      expect(find.text('POSTO BOA VIAGEM'), findsOneWidget);
+      expect(find.textContaining('45,90'), findsNothing);
+    });
+
+    testWidgets('o aviso do que foi salvo', (tester) async {
+      final banca = await _aberta(tester);
+      await banca.preferencias.ocultar(true);
+      await tocar(tester, find.byKey(const Key('lancar')));
+      await digitar(tester, '1500');
+      await tocar(tester, find.byKey(const Key('salvar')));
+      expect(find.textContaining('Lançamento de'), findsOneWidget);
+      expect(find.textContaining('15,00'), findsNothing);
+    });
+  });
+
+  testWidgets('a regra nasce da descricao com mais de 60 letras', (
+    tester,
+  ) async {
+    final banca = await _aberta(tester);
+    final comprida =
+        'COMPRA CARTAO DEBITO SUPERMERCADO BOM PRECO DO BAIRRO NOVO FILIAL 0123 SAO PAULO';
+    await _importar(banca, [
+      LinhaDoExtrato(
+        data: '2026-12-09',
+        valor: -4590,
+        descricao: comprida,
+        fitid: 'C2',
+      ),
+    ]);
+    await tester.pumpAndSettle();
+    await tocar(tester, find.byKey(const Key('caixa_no_inicio')));
+    await tocar(tester, find.text(comprida));
+    await tocar(tester, find.byKey(const Key('categoria')));
+    final categoria = banca.sessao.categoriasEmUso.firstWhere(
+      (c) => c.dados.natureza == .despesa && c.dados.pai == null,
+    );
+    await tocar(tester, find.text(categoria.dados.nome).last);
+    await tocar(tester, find.byKey(const Key('confirmar')));
+    await tocar(tester, find.byKey(const Key('regra_sim')));
+    final regra = (await banca.nucleo.regras(banca.sessao.espaco)).single;
+    expect(regra.contem.length, lessThanOrEqualTo(60));
+    expect(comprida.toLowerCase(), startsWith(regra.contem.toLowerCase()));
+    // corta entre palavras, e nao no meio de uma
+    expect(comprida[regra.contem.length], ' ');
+  });
+
+  group('o relogio', () {
+    testWidgets('a Agenda acompanha a virada do ano', (tester) async {
+      final banca = await montar(tester, comBanco: true);
+      banca.agora = DateTime(2026, 12, 31, 23, 50);
+      await digitar(tester, pin);
+      await tocar(tester, find.text('Agenda').last);
+      expect(textoDe(tester, 'mes_da_agenda'), contains('ezembro'));
+      banca.agora = DateTime(2027, 1, 1, 0, 1);
+      await banca.sessao.conferirODia();
+      await tester.pumpAndSettle();
+      expect(textoDe(tester, 'mes_da_agenda'), contains('aneiro'));
+    });
+
+    testWidgets('o mes que quem usa escolheu fica na virada', (tester) async {
+      final banca = await montar(tester, comBanco: true);
+      banca.agora = DateTime(2026, 12, 31, 23, 50);
+      await digitar(tester, pin);
+      await tocar(tester, find.text('Agenda').last);
+      await tocar(tester, find.byKey(const Key('mes_anterior')));
+      banca.agora = DateTime(2027, 1, 1, 0, 1);
+      await banca.sessao.conferirODia();
+      await tester.pumpAndSettle();
+      expect(textoDe(tester, 'mes_da_agenda'), contains('ovembro'));
+    });
+
+    testWidgets('o computador que dormiu acorda trancado', (tester) async {
+      final banca = await _aberta(tester);
+      // dormindo, o temporizador nao bate: so' o relogio do aparelho andou
+      banca.agora = banca.agora.add(const Duration(minutes: 30));
+      await tester.pump(passoOcioso);
+      await tester.pumpAndSettle();
+      expect(banca.sessao.fase, Fase.bloqueada);
+    });
+
+    testWidgets('o toque de quem achou o computador acordado tranca', (
+      tester,
+    ) async {
+      final banca = await _aberta(tester);
+      banca.agora = banca.agora.add(const Duration(minutes: 30));
+      await tester.tap(find.text('Contas').last);
+      await tester.pumpAndSettle();
+      expect(banca.sessao.fase, Fase.bloqueada);
+    });
+
+    testWidgets('o relogio que recua um pouco nao tranca', (tester) async {
+      final banca = await _aberta(tester);
+      banca.agora = banca.agora.subtract(const Duration(seconds: 2));
+      await tester.pump(passoOcioso);
+      await tester.tap(find.text('Contas').last);
+      await tester.pumpAndSettle();
+      expect(banca.sessao.fase, Fase.aberta);
+    });
+  });
+
+  testWidgets('a transferencia marcada para depois aparece na Agenda e abre', (
+    tester,
+  ) async {
+    final banca = await _aberta(tester);
+    final reserva = await _conta(banca, 'Reserva');
+    final carteira = banca.sessao.contas.firstWhere((c) => c.id != reserva.id);
+    await banca.nucleo.salvarTransferencia(
+      banca.sessao.espaco,
+      null,
+      DadosDaTransferencia(
+        origem: carteira.id,
+        destino: reserva.id,
+        valor: 7000,
+        data: '2026-12-20',
+        descricao: '',
+      ),
+    );
+    await banca.sessao.depoisDeGravar();
+    await tester.pumpAndSettle();
+    final entre = find.textContaining('${carteira.dados.nome} → Reserva');
+    expect(entre, findsOneWidget, reason: 'O que vem, no Inicio');
+    await tocar(tester, find.text('Agenda').last);
+    final linha = find.byKey(const Key('agenda_Transferência_2026-12-20'));
+    await tocar(tester, linha.last);
+    await tocar(tester, find.byKey(const Key('excluir')));
+    expect(linha, findsNothing);
+  });
+
+  group('a pasta do backup que nao responde', () {
+    testWidgets('nao segura o bloqueio', (tester) async {
+      final banca = Banca();
+      final (sessao, destino) = await _comPastaSemResposta(banca);
+      unawaited(sessao.bloquear());
+      await tester.pump(esperaDoBackupAoSair);
+      await tester.pump();
+      expect(sessao.fase, Fase.bloqueada);
+      expect(banca.preferencias.falhaDoBackup, isNotNull);
+      // abre de novo na hora, com a pasta ainda sem resposta
+      await sessao.abrir(pin);
+      expect(sessao.fase, Fase.aberta);
+      // e a segunda saida tambem nao espera pela primeira
+      unawaited(sessao.bloquear());
+      await tester.pump(esperaDoBackupAoSair);
+      await tester.pump();
+      expect(sessao.fase, Fase.bloqueada);
+      destino.pedido.complete('chegou tarde.gfbak');
+      await tester.pump(prazoDaPasta);
+      await tester.pump(prazoDaPasta);
+    });
+
+    testWidgets('vira falha dita a quem pediu o backup', (tester) async {
+      final banca = Banca();
+      final (sessao, _) = await _comPastaSemResposta(banca);
+      Object? falha;
+      unawaited(sessao.fazerBackup().catchError((Object e) => falha = e));
+      await tester.pump(prazoDaPasta);
+      await tester.pump();
+      expect(
+        falha,
+        isA<Falha>().having((f) => f.codigo, 'codigo', 'backup.sem_resposta'),
+      );
+    });
+  });
+
+  group('fechar a janela', () {
+    testWidgets('faz antes o backup do dia', (tester) async {
+      final banca = await _aberta(tester);
+      await _lancar(banca);
+      banca.destino.proximaPasta = 'p';
+      await banca.sessao.escolherPastaDoBackup();
+      await _lancar(banca, descricao: 'novo');
+      banca.agora = banca.agora.add(const Duration(days: 2));
+      final antes = banca.destino.pastas['p']!.length;
+      final resposta = await tester.binding.handleRequestAppExit();
+      await tester.pumpAndSettle();
+      expect(resposta, AppExitResponse.exit);
+      expect(banca.destino.pastas['p']!.length, antes + 1);
+      expect(banca.sessao.fase, Fase.bloqueada);
+    });
+
+    testWidgets('com algo digitado, pergunta', (tester) async {
+      await _aberta(tester);
+      await tocar(tester, find.text('Contas').last);
+      await tocar(tester, find.byKey(const Key('nova_conta')));
+      await tester.enterText(find.byKey(const Key('nome')), 'Viagem');
+      AppExitResponse? resposta;
+      unawaited(
+        tester.binding.handleRequestAppExit().then((r) => resposta = r),
+      );
+      await tester.pumpAndSettle();
+      expect(resposta, isNull);
+      await tocar(tester, find.byKey(const Key('continuar_digitando')));
+      expect(resposta, AppExitResponse.cancel);
+      expect(find.text('Viagem'), findsOneWidget);
+      unawaited(
+        tester.binding.handleRequestAppExit().then((r) => resposta = r),
+      );
+      await tester.pumpAndSettle();
+      await tocar(tester, _pergunta);
+      expect(resposta, AppExitResponse.exit);
+    });
+  });
+}

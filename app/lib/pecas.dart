@@ -20,6 +20,7 @@ class TecladoNumerico extends StatelessWidget {
     this.extra,
     this.comFoco = true,
     this.ligado = true,
+    this.alturaDaTecla = 54,
   });
 
   final ValueChanged<String> aoDigitar;
@@ -34,6 +35,7 @@ class TecladoNumerico extends StatelessWidget {
   /// Pega o foco ao aparecer, para o teclado de verdade valer sem um toque antes.
   final bool comFoco;
   final bool ligado;
+  final double alturaDaTecla;
 
   KeyEventResult _tecla(FocusNode no, KeyEvent evento) {
     if (!ligado || evento is KeyUpEvent) return .ignored;
@@ -59,6 +61,7 @@ class TecladoNumerico extends StatelessWidget {
   Widget build(BuildContext context) {
     Widget tecla(String digito) => _Tecla(
       key: Key('tecla_$digito'),
+      altura: alturaDaTecla,
       aoTocar: ligado ? () => aoDigitar(digito) : null,
       child: Text(digito),
     );
@@ -71,6 +74,7 @@ class TecladoNumerico extends StatelessWidget {
           tecla('0'),
           _Tecla(
             key: const Key('tecla_apagar'),
+            altura: alturaDaTecla,
             aoTocar: ligado ? aoApagar : null,
             rotulo: 'Apagar',
             child: const Icon(Icons.backspace_outlined),
@@ -89,10 +93,13 @@ class TecladoNumerico extends StatelessWidget {
 class _Tecla extends StatelessWidget {
   const _Tecla({
     super.key,
+    required this.altura,
     required this.aoTocar,
     required this.child,
     this.rotulo,
   });
+
+  final double altura;
 
   final VoidCallback? aoTocar;
   final Widget child;
@@ -119,7 +126,7 @@ class _Tecla extends StatelessWidget {
                       aoTocar!();
                     },
               child: SizedBox(
-                height: 54,
+                height: altura,
                 child: Center(
                   child: DefaultTextStyle.merge(
                     style: tema.textTheme.headlineSmall?.copyWith(
@@ -183,6 +190,7 @@ class Valor extends StatelessWidget {
     this.oculto = false,
     this.comCor = false,
     this.comMais = false,
+    this.naLinha = false,
   });
 
   /// `null` enquanto o saldo nao foi lido (ou a leitura falhou): aparece `R$ --`, nunca um zero que nao existe.
@@ -194,6 +202,9 @@ class Valor extends StatelessWidget {
   final bool comCor;
   final bool comMais;
 
+  /// Ao lado do titulo, numa linha de lista: com a letra grande encolhe, em vez de tomar a linha inteira.
+  final bool naLinha;
+
   @override
   Widget build(BuildContext context) {
     final aparencia = Aparencia.de(context);
@@ -201,7 +212,7 @@ class Valor extends StatelessWidget {
     final cor = !comCor || centavos == null || centavos == 0
         ? null
         : (centavos > 0 ? aparencia.entrada : aparencia.saida);
-    return Text(
+    final texto = Text(
       oculto
           ? valorOculto
           : centavos == null
@@ -217,8 +228,17 @@ class Valor extends StatelessWidget {
         fontFeatures: algarismosDeTabela,
       ),
     );
+    if (!naLinha) return texto;
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 170),
+      child: FittedBox(fit: .scaleDown, alignment: .centerRight, child: texto),
+    );
   }
 }
+
+/// O valor para o meio de uma frase: escondido, as bolinhas no lugar dos numeros, como em [Valor].
+String textoDoValor(int centavos, {required bool oculto}) =>
+    oculto ? valorOculto : dinheiro(centavos);
 
 /// O circulo com o icone e a cor que quem usa escolheu para uma conta ou uma categoria.
 class Marca extends StatelessWidget {
@@ -442,6 +462,16 @@ void mostrarFalha(BuildContext context, Object erro) {
 /// A largura a partir da qual o aplicativo usa o desenho de janela larga.
 const double larguraDeJanela = 760;
 
+/// O celular virado de lado: larga e baixa demais para o teclado de numeros ficar embaixo do resto. As telas o poem ao
+/// lado.
+bool telaDeitada(BuildContext context) {
+  final tela = MediaQuery.sizeOf(context);
+  return tela.height < 480 && tela.width >= 560;
+}
+
+/// A altura da tecla que cabe em [telaDeitada].
+const double teclaDeitada = 48;
+
 /// Centraliza o conteudo e limita a largura: numa janela larga, um formulario nao vira uma faixa esticada.
 class Coluna extends StatelessWidget {
   const Coluna({
@@ -463,31 +493,30 @@ class Coluna extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final coluna = Align(
-      alignment: .topCenter,
-      heightFactor: justa ? 1 : null,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: largura),
-        child: child,
-      ),
-    );
-    return rolavel ? Pagina(child: coluna) : coluna;
-  }
-}
-
-/// Da' ao filho a altura toda da tela e deixa rolar quando ele e' mais alto que ela.
-class Pagina extends StatelessWidget {
-  const Pagina({super.key, required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
+    if (!rolavel) {
+      return Align(
+        alignment: .topCenter,
+        heightFactor: justa ? 1 : null,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: largura),
+          child: child,
+        ),
+      );
+    }
     return LayoutBuilder(
       builder: (context, espaco) => SingleChildScrollView(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(minHeight: espaco.maxHeight),
-          child: IntrinsicHeight(child: child),
+        child: Align(
+          alignment: .topCenter,
+          heightFactor: 1,
+          // a largura limitada POR FORA da medida da altura: medido na largura da janela, o texto que quebra na coluna
+          // contava uma linha so', e a tela estourava pela diferenca
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: largura,
+              minHeight: espaco.maxHeight,
+            ),
+            child: IntrinsicHeight(child: child),
+          ),
         ),
       ),
     );

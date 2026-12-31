@@ -47,7 +47,9 @@ class _EstadoDaCasca extends State<Casca> {
   @override
   Widget build(BuildContext context) {
     final tema = Theme.of(context);
-    final larga = MediaQuery.sizeOf(context).width >= larguraDeJanela;
+    final tela = MediaQuery.sizeOf(context);
+    // no celular deitado o trilho com os cinco destinos nao cabe na altura: eles ficam embaixo
+    final larga = tela.width >= larguraDeJanela && !telaDeitada(context);
     // com o teclado do sistema aberto o botao flutuaria por cima da lista, tapando valor
     final comTeclado = MediaQuery.viewInsetsOf(context).bottom > 0;
     final lancar = FloatingActionButton.extended(
@@ -56,78 +58,89 @@ class _EstadoDaCasca extends State<Casca> {
       icon: const Icon(Icons.add),
       label: const Text('Lançar'),
     );
-    final corpo = Column(
-      children: [
-        if (_sessao.demonstracao)
-          Material(
-            color: tema.colorScheme.tertiaryContainer,
-            child: Padding(
-              padding: const .fromLTRB(16, 6, 8, 6),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.science_outlined,
-                    size: 20,
-                    color: tema.colorScheme.onTertiaryContainer,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      'Dados de exemplo. Nada aqui é seu, e nada fica gravado.',
-                      key: const Key('faixa_de_exemplo'),
-                      style: tema.textTheme.bodyMedium?.copyWith(
-                        color: tema.colorScheme.onTertiaryContainer,
-                      ),
+    final faixas = <Widget>[
+      if (_sessao.demonstracao)
+        Material(
+          color: tema.colorScheme.tertiaryContainer,
+          child: Padding(
+            padding: const .fromLTRB(16, 6, 8, 6),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.science_outlined,
+                  size: 20,
+                  color: tema.colorScheme.onTertiaryContainer,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    'Dados de exemplo. Nada aqui é seu, e nada fica gravado.',
+                    key: const Key('faixa_de_exemplo'),
+                    style: tema.textTheme.bodyMedium?.copyWith(
+                      color: tema.colorScheme.onTertiaryContainer,
                     ),
                   ),
-                  TextButton(
-                    key: const Key('sair_da_faixa'),
-                    style: TextButton.styleFrom(
-                      foregroundColor: tema.colorScheme.onTertiaryContainer,
-                    ),
-                    onPressed: () => unawaited(_sessao.bloquear()),
-                    child: const Text('Sair'),
+                ),
+                TextButton(
+                  key: const Key('sair_da_faixa'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: tema.colorScheme.onTertiaryContainer,
                   ),
-                ],
-              ),
+                  onPressed: () => unawaited(_sessao.bloquear()),
+                  child: const Text('Sair'),
+                ),
+              ],
             ),
           ),
-        // o que a entrega da fila de avisos do banco trouxe (ou deixou de fora), ate' quem usa dispensar
-        if (_sessao.entregaDosAvisos != null || _sessao.falhaDosAvisos != null)
-          FaixaDosAvisos(sessao: _sessao),
-        if (!_sessao.demonstracao && !_sessao.preferencias.fraseConferida)
-          Material(
-            color: tema.colorScheme.errorContainer,
-            child: Padding(
-              padding: const .fromLTRB(16, 6, 8, 6),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.key_outlined,
-                    size: 20,
-                    color: tema.colorScheme.onErrorContainer,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      'A frase de recuperação ainda não foi anotada e conferida.',
-                      key: const Key('faixa_da_frase'),
-                      style: tema.textTheme.bodyMedium?.copyWith(
-                        color: tema.colorScheme.onErrorContainer,
-                      ),
+        ),
+      // o que a entrega da fila de avisos do banco trouxe (ou deixou de fora), ate' quem usa dispensar
+      if (_sessao.entregaDosAvisos != null || _sessao.falhaDosAvisos != null)
+        FaixaDosAvisos(sessao: _sessao),
+      if (!_sessao.demonstracao && !_sessao.preferencias.fraseConferida)
+        Material(
+          color: tema.colorScheme.errorContainer,
+          child: Padding(
+            padding: const .fromLTRB(16, 6, 8, 6),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.key_outlined,
+                  size: 20,
+                  color: tema.colorScheme.onErrorContainer,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    'A frase de recuperação ainda não foi anotada e conferida.',
+                    key: const Key('faixa_da_frase'),
+                    style: tema.textTheme.bodyMedium?.copyWith(
+                      color: tema.colorScheme.onErrorContainer,
                     ),
                   ),
-                  TextButton(
-                    key: const Key('anotar_a_frase'),
-                    onPressed: () => Navigator.of(context).push<void>(
-                      MaterialPageRoute(
-                        builder: (_) => TelaNovaFrase(sessao: _sessao),
-                      ),
+                ),
+                TextButton(
+                  key: const Key('anotar_a_frase'),
+                  onPressed: () => Navigator.of(context).push<void>(
+                    MaterialPageRoute(
+                      builder: (_) => TelaNovaFrase(sessao: _sessao),
                     ),
-                    child: const Text('Anotar'),
                   ),
-                ],
-              ),
+                  child: const Text('Anotar'),
+                ),
+              ],
+            ),
+          ),
+        ),
+    ];
+    final corpo = Column(
+      children: [
+        // com a letra grande numa tela pequena as faixas tomariam tudo: passam a rolar
+        if (faixas.isNotEmpty)
+          ConstrainedBox(
+            key: const Key('faixas'),
+            constraints: BoxConstraints(maxHeight: tela.height * 0.4),
+            child: SingleChildScrollView(
+              child: Column(mainAxisSize: .min, children: faixas),
             ),
           ),
         Expanded(
@@ -150,10 +163,9 @@ class _EstadoDaCasca extends State<Casca> {
           child: Row(
             children: [
               NavigationRail(
-                extended: MediaQuery.sizeOf(context).width >= 1200,
-                labelType: MediaQuery.sizeOf(context).width >= 1200
-                    ? .none
-                    : .all,
+                scrollable: true,
+                extended: tela.width >= 1200,
+                labelType: tela.width >= 1200 ? .none : .all,
                 leading: Padding(
                   padding: const .symmetric(vertical: 12),
                   child: lancar,

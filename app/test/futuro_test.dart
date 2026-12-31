@@ -58,11 +58,7 @@ Future<List<Movimento>> compraEm3x(Banca banca, Conta cartao) async {
 /// Rola a lista ate' o alvo ser montado (o calendario de 6 semanas empurra a lista para baixo da tela).
 Future<Finder> ver(WidgetTester tester, Finder alvo) async {
   if (alvo.evaluate().isEmpty) {
-    await tester.scrollUntilVisible(
-      alvo,
-      120,
-      scrollable: find.byType(Scrollable).first,
-    );
+    await tester.scrollUntilVisible(alvo, 120, scrollable: primeiraLista());
   }
   return alvo;
 }
@@ -624,7 +620,7 @@ void main() {
       await tester.scrollUntilVisible(
         find.byKey(const Key('resolver_atrasadas')),
         -120,
-        scrollable: find.byType(Scrollable).first,
+        scrollable: primeiraLista(),
       );
       await tocar(tester, find.byKey(const Key('resolver_atrasadas')));
       await tocar(tester, find.byKey(Key('atrasada_${salario.id}_2026-09')));

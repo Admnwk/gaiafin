@@ -52,6 +52,10 @@ class EntregaDosAvisos {
   final bool recomecada;
 }
 
+/// Quanto o bloqueio e o fechar da janela esperam pelo backup que esta' gravando. A pasta pode ser de um servico na nuvem
+/// que nao responde: passado isso a tela tranca, e o que ficou no meio se resolve no proximo backup.
+const Duration esperaDoBackupAoSair = Duration(seconds: 10);
+
 /// O estado que as telas compartilham: a fase, o espaco em uso e as listas que quase toda tela mostra.
 class Sessao extends ChangeNotifier {
   Sessao({
@@ -68,7 +72,7 @@ class Sessao extends ChangeNotifier {
   }) : comCamera = comCamera ?? Platform.isAndroid,
        abrirEndereco = abrirEndereco ?? _abrirNoNavegador,
        agora = agora ?? DateTime.now,
-       destino = destino ?? _destinoDoSistema,
+       destino = DestinoComPrazo(destino ?? _destinoDoSistema),
        avisos = avisos ?? _avisosDoSistema;
 
   /// O destino do backup de cada sistema, quando quem cria a sessao nao da' outro.
@@ -497,7 +501,24 @@ class Sessao extends ChangeNotifier {
     }
   }
 
-  /// Fecha o banco. Dos dados de exemplo, volta para onde o aparelho estava (primeira abertura ou bloqueio).
+  /// As trocas do banco, da frase ou da senha que estao em curso.
+  int _trocas = 0;
+
+  Future<T> _naTroca<T>(Future<T> Function() trocar) async {
+    _trocas++;
+    try {
+      return await trocar();
+    } finally {
+      _trocas--;
+    }
+  }
+
+  /// Espera [feito] ate' o [limite]; `false` se ele ainda nao terminou (e segue por conta propria).
+  static Future<bool> _ate(Duration limite, Future<void> feito) =>
+      feito.then((_) => true).timeout(limite, onTimeout: () => false);
+
+  /// Fecha o banco. Dos dados de exemplo, volta para onde o aparelho estava (primeira abertura ou bloqueio). O backup que
+  /// a pasta nao responde nao segura a tela: passada a [esperaDoBackupAoSair], ela tranca e o aviso do backup conta.
   /// Nao lanca: quem chama e' o ciclo de vida e o botao Sair, que nao esperam a resposta.
   Future<void> bloquear() async {
     // fechar o banco no meio da entrada nos exemplos deixaria ela abrir depois do bloqueio. So' espera se ha' uma: a tela
@@ -507,8 +528,29 @@ class Sessao extends ChangeNotifier {
     final deQuemUsa = _fase == Fase.aberta && !_demonstracao;
     _sairDaTela();
     // com a tela ja' fechada, o automatico grava antes de o banco fechar (e o que estava gravando termina)
-    if (deQuemUsa) await _backupAutomatico();
-    await _fecharOBanco();
+    final backup = deQuemUsa
+        ? _backupAutomatico().then((_) => _filaDoBackup)
+        : _filaDoBackup;
+    // a restauracao e a troca da frase usam a mesma fila: fechar o banco no meio delas deixaria quem usa sem saber qual
+    // vale. Essas terminam (cada pedido a' pasta ja' tem prazo)
+    if (_trocas > 0) {
+      await backup;
+    } else if (!await _ate(esperaDoBackupAoSair, backup)) {
+      await _anotarSemResposta();
+    }
+    await _fecharOBanco(esperarOBackup: false);
+  }
+
+  Future<void> _anotarSemResposta() async {
+    try {
+      await preferencias.backupFalhou(
+        codigo: 'backup.sem_resposta',
+        ms: agora().millisecondsSinceEpoch,
+      );
+    } on Object catch (erro, pilha) {
+      // CALADO-OK: a memoria ja' guarda o motivo, e o Inicio e os Ajustes o mostram; o disco volta a ser tentado
+      _relatar(erro, pilha, 'ao anotar o backup sem resposta');
+    }
   }
 
   /// A tela sai ANTES de fechar ou trocar o banco: nada fica tocavel enquanto isso, e a leitura no meio nao volta.
@@ -542,8 +584,8 @@ class Sessao extends ChangeNotifier {
   }
 
   /// Fecha o banco e mostra a tela que a guarda pede. Nao lanca.
-  Future<void> _fecharOBanco() async {
-    await _filaDoBackup;
+  Future<void> _fecharOBanco({bool esperarOBackup = true}) async {
+    if (esperarOBackup) await _filaDoBackup;
     await _soFechar();
     try {
       await _lerGuarda();
@@ -608,18 +650,20 @@ class Sessao extends ChangeNotifier {
   /// Troca o que abre um backup. Na fila dele: um que ja' comecou, com o de antes, termina e so' entao a marca sai. E a
   /// marca sai antes da troca: se o programa morrer no meio, o automatico ainda grava um que abre com o novo.
   Future<void> _mudarAbertura(Future<void> Function() mudar) {
-    return _naFilaDoBackup(() async {
-      final marca = preferencias.marcaDoUltimoBackup;
-      await preferencias.aberturaDoBackupMudou();
-      try {
-        await mudar();
-      } on Object catch (erro) {
-        if (_recusadoAoConferir(erro)) {
-          await preferencias.aberturaDoBackupMudou(voltar: marca);
+    return _naTroca(
+      () => _naFilaDoBackup(() async {
+        final marca = preferencias.marcaDoUltimoBackup;
+        await preferencias.aberturaDoBackupMudou();
+        try {
+          await mudar();
+        } on Object catch (erro) {
+          if (_recusadoAoConferir(erro)) {
+            await preferencias.aberturaDoBackupMudou(voltar: marca);
+          }
+          rethrow;
         }
-        rethrow;
-      }
-    });
+      }),
+    );
   }
 
   /// A frase anotada e conferida passa a valer, e a de antes deixa de abrir.
@@ -975,7 +1019,12 @@ class Sessao extends ChangeNotifier {
       feito = nome;
       try {
         await nucleo.conferirBackup(await destino.ler(pasta, nome));
-      } on Object {
+      } on Object catch (erro) {
+        // o banco fechou antes de a pasta responder: o arquivo pode estar inteiro. Fica anotado como inacabado, e o
+        // proximo backup o confere
+        if (erro is Falha && erro.codigo == 'sessao.fechada') {
+          throw const Falha(codigo: 'backup.sem_resposta', esperaS: 0);
+        }
         // o que foi gravado e nao confere nao e' backup: sai da pasta (a falha da conferencia sobe abaixo)
         await destino.apagar(pasta, nome).then((_) {}, onError: (Object _) {});
         rethrow;
@@ -1256,7 +1305,9 @@ class Sessao extends ChangeNotifier {
     if (_restaurando) throw StateError('restauracao pedida no meio de outra');
     _restaurando = true;
     try {
-      return await _restaurarPorCima(bytes, abertura, texto, segredo);
+      return await _naTroca(
+        () => _restaurarPorCima(bytes, abertura, texto, segredo),
+      );
     } finally {
       _restaurando = false;
     }

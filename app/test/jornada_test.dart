@@ -476,7 +476,7 @@ void main() {
     await tester.scrollUntilVisible(
       find.text('Chaveiro'),
       600,
-      scrollable: find.byType(Scrollable).first,
+      scrollable: primeiraLista(),
     );
     expect(find.text('Chaveiro'), findsOneWidget);
 

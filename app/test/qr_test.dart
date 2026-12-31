@@ -210,7 +210,7 @@ void main() {
     await tester.scrollUntilVisible(
       find.byKey(const Key('dia_suposto')),
       120,
-      scrollable: find.byType(Scrollable).first,
+      scrollable: primeiraLista(),
     );
     expect(find.byKey(const Key('dia_suposto')), findsOneWidget);
     // nenhum dia aparece escolhido enquanto o dia e' suposto (jornada no emulador 21/12)

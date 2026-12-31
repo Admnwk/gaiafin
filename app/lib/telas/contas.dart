@@ -10,6 +10,7 @@ import '../sessao.dart';
 import '../textos.dart';
 import '../uma_vez.dart';
 import 'cartao.dart';
+import 'desfazer.dart';
 import 'escolhas.dart';
 import 'importar.dart';
 
@@ -52,6 +53,7 @@ class TelaContas extends StatelessWidget {
       title: Text(conta.dados.nome),
       subtitle: Text(subtituloDaConta(conta.dados)),
       trailing: Valor(
+        naLinha: true,
         // fora da posicao lida (a conta chegou depois da leitura): R$ --, nunca o saldo inicial como se fosse o atual
         saldos[conta.id],
         oculto: oculto,
@@ -86,6 +88,7 @@ class TelaContas extends StatelessWidget {
             contentPadding: const .symmetric(horizontal: 20),
             title: const Text('Total'),
             trailing: Valor(
+              naLinha: true,
               sessao.posicao?.total,
               oculto: oculto,
               estilo: tema.textTheme.titleLarge,
@@ -130,7 +133,8 @@ class TelaConta extends StatefulWidget {
   State<TelaConta> createState() => _EstadoDaConta();
 }
 
-class _EstadoDaConta extends State<TelaConta> with UmaDeCadaVez {
+class _EstadoDaConta extends State<TelaConta>
+    with UmaDeCadaVez, NaoPerdeODigitado {
   late final _nome = TextEditingController(text: widget.conta?.dados.nome);
   late TipoDeConta _tipo = widget.conta?.dados.tipo ?? .corrente;
   late int _saldo = widget.conta?.dados.saldoInicial ?? 0;
@@ -207,11 +211,40 @@ class _EstadoDaConta extends State<TelaConta> with UmaDeCadaVez {
     );
   }
 
-  Future<void> _excluir() =>
-      _fazer(() => widget.sessao.nucleo.excluir(.conta, widget.conta!.id));
+  Future<void> _excluir() {
+    final avisos = ScaffoldMessenger.of(context);
+    final conta = widget.conta!;
+    return _fazer(() async {
+      await widget.sessao.nucleo.excluir(.conta, conta.id);
+      avisarExcluido(
+        avisos,
+        widget.sessao,
+        'Conta "${conta.dados.nome}" excluída.',
+        .conta,
+        conta.id,
+      );
+    });
+  }
 
   @override
-  Widget build(BuildContext context) {
+  Object? get digitado => (
+    _nome.text,
+    _tipo,
+    _saldo,
+    _negativo,
+    _arquivada,
+    _cor,
+    _icone,
+    _fechamento,
+    _vencimento,
+    _limite,
+    _pagaCom,
+  );
+
+  @override
+  Widget build(BuildContext context) => guardado(_tela(context));
+
+  Widget _tela(BuildContext context) {
     final tema = Theme.of(context);
     final nova = widget.conta == null;
     return Scaffold(
