@@ -149,6 +149,7 @@ class _EstadoDaImportacao extends State<TelaImportar> with UmaDeCadaVez {
         ],
       ),
     );
+    // CALADO-OK: fechar a pergunta tocando fora vale como Voltar; a conta segue em "Nao entra"
     return sim ?? false;
   }
 

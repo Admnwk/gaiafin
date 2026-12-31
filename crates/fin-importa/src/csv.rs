@@ -223,7 +223,7 @@ fn linha(campos: &[String], molde: &Molde) -> Result<(Linha, bool), Motivo> {
             // a coluna que a linha nao usa vem vazia ou zerada, conforme o banco
             match (d, c) {
                 (None, None) => return Err(Motivo::Valor),
-                (d, None | Some(Dinheiro::ZERO)) => negativo(d.unwrap_or_default()),
+                (Some(d), None | Some(Dinheiro::ZERO)) => negativo(d),
                 (None | Some(Dinheiro::ZERO), Some(c)) => {
                     negativo(c).oposto().map_err(|_| Motivo::Valor)?
                 }

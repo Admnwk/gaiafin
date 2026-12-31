@@ -13,11 +13,30 @@ O formato segue a ideia de um registro por versão, do mais novo para o mais ant
 - O nome do backup automático diz de que aparelho ele é, e cada aparelho guarda os 7 dele: dois na mesma pasta não
   apagam mais os backups um do outro. Os backups gravados pelas versões anteriores continuam abrindo e ficam na pasta;
   o aplicativo não os apaga mais.
+- Na tela de lançar, um número que pode ser parte do nome ("loja 24 horas", "99 táxi") vira a pergunta "Usar como
+  valor", em vez de entrar calado como valor. Ao alterar um lançamento, a descrição não mexe mais no valor.
+- Cada conta fixa atrasada fica na agenda até ser lançada ou pulada: resolver a mais nova não tira as de antes.
+- Extrato em outra moeda só entra depois de quem usa dizer que os valores valem como reais; o aplicativo não converte.
+- A fatura separa o que foi pago do pagamento marcado para depois: a vencida só aparece como paga quando ele acontece.
 - A frase de recuperação nova só passa a valer depois de anotada e conferida; até lá, a antiga continua. Com a frase na
   tela, o bloqueio por falta de uso espera 15 minutos.
 
 ### Corrigido
 
+- Escolher Receita e depois escrever "freela 500" gravava uma despesa. O tipo e o valor escolhidos na tela agora ficam.
+- "0.500" não é mais lido como 500.
+- O número que o banco reaproveita em outra compra não faz mais essa compra sumir na importação. A linha que o banco
+  manda de novo com outro valor pede a decisão de quem usa.
+- "Já lançado?" é conferido na hora, também para o que foi digitado depois de o extrato chegar, e a confirmação de várias
+  linhas de uma vez para se alguma passou a ter dúvida, em vez de duplicar o lançamento.
+- O aviso do banco que chega depois do extrato pergunta se é o mesmo gasto. Dois avisos do mesmo valor não casam mais com
+  o mesmo lançamento.
+- Planilha: aspas no meio da descrição não engolem mais as linhas seguintes; débito e crédito com zero na coluna vazia e
+  coluna de valor em moeda estrangeira são lidos certos.
+- O crédito que sobra no cartão cobre as contas fixas previstas nele antes de a projeção tirar dinheiro da conta.
+- A conta fixa aceita da sugestão começa no mês seguinte ao último pagamento, também quando ele foi feito antes do dia.
+- Com duas janelas abertas, alterar um campo numa não desfaz o que a outra gravou nos outros; o mesmo campo mudado nas
+  duas é recusado, com aviso.
 - Restaurar com o PIN ou a frase errados não grava nem apaga mais nada na pasta do backup. O backup feito antes de uma
   restauração tem nome próprio e nunca é apagado pelo aplicativo.
 - Restaurar um backup destes mesmos dados mantém a frase de recuperação e a senha do backup de agora; antes, voltavam as

@@ -302,7 +302,7 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
       final valor = rascunho.valor;
       // o teclado pode ter sido tocado enquanto o nucleo lia: o que foi escolhido fica
       if (!_valorEscolhido) {
-        // o numero que saiu da linha leva junto o valor que veio dele
+        // CALADO-OK: o numero que saiu da linha leva junto o valor que veio dele; a tela mostra zero e pede o valor
         _centavos = valor?.abs() ?? 0;
         _duvida = rascunho.duvida;
         if (valor != null) {
