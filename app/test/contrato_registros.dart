@@ -4,6 +4,22 @@
 
 part of 'contrato.dart';
 
+/// Troca o tipo da conta, sem os dias do cartao quando deixa de ser um.
+Future<void> _trocarDeTipo(Cena c, String conta, TipoDeConta tipo) async {
+  final antes = (await c.n.contas(c.espaco)).firstWhere((x) => x.id == conta);
+  final cartao = tipo == TipoDeConta.cartao;
+  await c.n.salvarConta(
+    c.espaco,
+    antes,
+    c.dadosDaConta(
+      antes.dados.nome,
+      tipo: tipo,
+      fecha: cartao ? 10 : null,
+      vence: cartao ? 20 : null,
+    ),
+  );
+}
+
 final casosDosRegistros = <Caso>[
   // ------------------------------------------------------------ contas e categorias
   Caso('conta sem nome', 'texto.invalido', (c) => c.conta('  ')),
@@ -266,11 +282,10 @@ final casosDosRegistros = <Caso>[
     );
     await c.n.excluir(.conta, conta);
   }),
-  Caso('excluir conta com item na caixa', 'na caixa 1 contador 1', (c) async {
+  Caso('excluir conta com item na caixa', 'registro.em_uso', (c) async {
     final conta = await c.conta();
     await c.extrato(conta, [linha()]);
     await c.n.excluir(.conta, conta);
-    return 'na caixa ${(await c.n.caixa(c.espaco)).length} contador ${await c.n.itensNaCaixa(c.espaco)}';
   }),
   Caso('excluir categoria com lancamento', 'registro.em_uso', (c) async {
     final categoria = (await c.categoria('Mercado')).id;
@@ -506,12 +521,6 @@ final casosDosRegistros = <Caso>[
     final item = (await c.extrato(await c.conta(), [linha()])).single.id;
     await c.n.confirmarItem(item, const AjusteDoItem(categoria: ninguem));
   }),
-  Caso('confirmar item de conta excluida', 'registro.referencia', (c) async {
-    final conta = await c.conta();
-    final item = (await c.extrato(conta, [linha()])).single.id;
-    await c.n.excluir(.conta, conta);
-    await c.n.confirmarItem(item, const AjusteDoItem());
-  }),
   Caso('confirmar item que nao existe', 'registro.nao_encontrado', (c) {
     return c.n.confirmarItem(ninguem, const AjusteDoItem());
   }),
@@ -540,6 +549,42 @@ final casosDosRegistros = <Caso>[
     await c.n.descartarItem(item);
     await c.n.desfazerDescarte(item);
     return 'na caixa ${(await c.daCaixa(conta)).length}';
+  }),
+  Caso('desfazer o descarte com a conta excluida', 'registro.referencia', (
+    c,
+  ) async {
+    final conta = await c.conta();
+    final item = (await c.extrato(conta, [linha()])).single.id;
+    await c.n.descartarItem(item);
+    await c.n.excluir(.conta, conta);
+    await c.n.desfazerDescarte(item);
+  }),
+  Caso('a conta que guarda meta nao vira cartao', 'conta.tipo', (c) async {
+    final conta = await c.conta();
+    await c.meta(conta);
+    await _trocarDeTipo(c, conta, .cartao);
+  }),
+  Caso('a conta que paga um cartao nao vira cartao', 'conta.tipo', (c) async {
+    final conta = await c.conta();
+    await c.n.salvarConta(
+      c.espaco,
+      null,
+      c.dadosDaConta(
+        'Visa',
+        tipo: .cartao,
+        fecha: 10,
+        vence: 20,
+        pagamento: conta,
+      ),
+    );
+    await _trocarDeTipo(c, conta, .cartao);
+  }),
+  Caso('a compra do cartao que virou corrente se edita', 'null', (c) async {
+    final cartao = await c.cartao();
+    final compra = await c.lancar(cartao);
+    await _trocarDeTipo(c, cartao, .corrente);
+    final editada = await c.lancar(cartao, descricao: 'Feira', antes: compra);
+    return '${editada.fatura}';
   }),
   Caso('desfazer o descarte de item pendente', 'registro.nao_encontrado', (
     c,

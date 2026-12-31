@@ -146,6 +146,26 @@ impl Regra {
         }
     }
 
+    /// As duas regras passam pelas mesmas competencias (fora o que o inicio e o fim cortam): a mesma frequencia, o
+    /// mesmo intervalo e o inicio num periodo que a outra tambem conta. O dia do vencimento nao entra nisso.
+    #[must_use]
+    pub fn mesma_sequencia(&self, outra: &Self) -> bool {
+        if self.frequencia != outra.frequencia || self.intervalo != outra.intervalo {
+            return false;
+        }
+        let distancia = match self.frequencia {
+            Frequencia::Semanal => self.inicio.dias_ate(outra.inicio),
+            Frequencia::Mensal => self
+                .inicio
+                .mes_inteiro()
+                .meses_ate(outra.inicio.mes_inteiro()),
+            Frequencia::Anual => {
+                (i64::from(outra.inicio.ano()) - i64::from(self.inicio.ano())) * 12
+            }
+        };
+        distancia.checked_rem_euclid(self.passo()) == Some(0)
+    }
+
     /// A `k`-esima data da regra contando do inicio (pode cair antes dele, no mes do inicio) e a competencia dela.
     fn candidata(&self, k: i64) -> Result<Ocorrencia, Invalido> {
         let avanco = k.checked_mul(self.passo()).ok_or(Invalido::Data)?;

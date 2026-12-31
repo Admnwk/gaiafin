@@ -17,8 +17,7 @@ const Map<String, String> _erros = {
   'banco.chave_errada': 'A chave não abre este banco.',
   'banco.nao_cifrado': 'O arquivo do banco não está cifrado.',
   'banco.sem_cifra': 'Este programa foi montado sem a cifra do banco.',
-  'banco.versao_mais_nova':
-      'O banco foi gravado por uma versão mais nova do programa.',
+  'banco.versao_mais_nova': 'Isto foi gravado por uma versão mais nova do gaiafin. Atualize o programa para abrir.',
   'banco.sumiu':
       'O arquivo com os seus dados não está mais no lugar dele neste aparelho.',
   'banco.falha': 'O banco recusou a operação.',
@@ -35,11 +34,11 @@ const Map<String, String> _erros = {
   'sessao.fechada': 'O aplicativo está bloqueado.',
   'sessao.demonstracao': 'Isto não existe nos dados de exemplo.',
   'registro.nao_encontrado': 'Esse registro não existe mais.',
-  'registro.em_uso':
-      'Ainda há lançamentos usando isto. Arquive em vez de excluir.',
+  'registro.em_uso': 'Ainda há lançamentos ou linhas a confirmar usando isto. Arquive em vez de excluir.',
   'registro.referencia': 'A conta ou a categoria escolhida não existe mais.',
   'registro.incompleto': 'Falta preencher um campo.',
   'registro.mudou': 'Isso foi mudado em outra janela enquanto você editava. Feche e abra de novo para ver como ficou.',
+  'conta.tipo': 'Esta conta guarda uma meta ou paga um cartão, e por isso não vira cartão. Troque antes a conta da meta ou a do pagamento.',
   'categoria.nivel':
       'Uma categoria que já é parte de outra não pode ter partes.',
   'categoria.natureza':

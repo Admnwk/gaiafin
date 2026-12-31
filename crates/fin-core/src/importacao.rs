@@ -631,6 +631,34 @@ fn substituidos(
         .collect())
 }
 
+/// O que a conta ja' viu com o numero do banco (`?2`), do mais novo para o mais antigo. `$` e' o caractere seguinte ao `#`:
+/// a faixa do indice pega o numero e os `#N` dele. O lancamento e a transferencia sem item do extrato na caixa sao os
+/// que vieram prontos, com o numero do banco.
+pub(crate) const OUTRO_VALOR: &str =
+    "SELECT fitid, data, valor, descricao, criado_em AS quando, id FROM caixa
+     WHERE conta_id = ?1 AND fitid >= ?2 AND fitid < ?2 || '$' AND importacao_id <> ?3
+       AND (situacao IN ('confirmada', 'casada')
+            OR (situacao = 'pendente'
+                AND (criado_em, id) < (SELECT criado_em, id FROM caixa WHERE id = ?4)))
+     UNION ALL
+     SELECT fitid, data, valor, descricao, 0, id FROM lancamento
+     WHERE conta_id = ?1 AND fitid >= ?2 AND fitid < ?2 || '$' AND excluido = 0
+       AND NOT EXISTS (SELECT 1 FROM caixa
+                       WHERE lancamento_id = lancamento.id AND importacao_id IS NOT NULL)
+     UNION ALL
+     SELECT fitid_origem, data, -valor, descricao, 0, id FROM transferencia
+     WHERE origem_id = ?1 AND fitid_origem >= ?2 AND fitid_origem < ?2 || '$' AND excluido = 0
+       AND NOT EXISTS (SELECT 1 FROM caixa
+                       WHERE transferencia_id = transferencia.id AND importacao_id IS NOT NULL
+                         AND conta_id = ?1)
+     UNION ALL
+     SELECT fitid_destino, data, valor, descricao, 0, id FROM transferencia
+     WHERE destino_id = ?1 AND fitid_destino >= ?2 AND fitid_destino < ?2 || '$' AND excluido = 0
+       AND NOT EXISTS (SELECT 1 FROM caixa
+                       WHERE transferencia_id = transferencia.id AND importacao_id IS NOT NULL
+                         AND conta_id = ?1)
+     ORDER BY quando DESC, id DESC";
+
 /// O dia e o valor com que o banco ja' tinha mandado, em outro arquivo, o que pode ser a linha do item: o mesmo numero a
 /// ate' [`JANELA_DO_JA_LANCADO`] dias, com o mesmo texto ou com o mesmo valor. O numero que o banco ja'
 /// tinha usado ganha `#N` na chegada (ver [`planejar`]): sem ele nao ha' o que procurar.
@@ -641,33 +669,7 @@ fn outro_valor(con: &Connection, item: &Pendente) -> Result<Option<(Data, Dinhei
     let Some((numero, _)) = item.fitid.as_deref().and_then(|f| f.rsplit_once('#')) else {
         return Ok(None);
     };
-    // `$` e' o caractere seguinte ao `#`: a faixa do indice pega o numero e os `#N` dele. O lancamento e a
-    // transferencia sem item do extrato na caixa sao os que vieram prontos, com o numero do banco
-    let mut consulta = con.prepare(
-        "SELECT fitid, data, valor, descricao, criado_em AS quando, id FROM caixa
-         WHERE conta_id = ?1 AND fitid >= ?2 AND fitid < ?2 || '$' AND importacao_id <> ?3
-           AND (situacao IN ('confirmada', 'casada')
-                OR (situacao = 'pendente'
-                    AND (criado_em, id) < (SELECT criado_em, id FROM caixa WHERE id = ?4)))
-         UNION ALL
-         SELECT fitid, data, valor, descricao, 0, id FROM lancamento
-         WHERE conta_id = ?1 AND fitid >= ?2 AND fitid < ?2 || '$' AND excluido = 0
-           AND id NOT IN (SELECT lancamento_id FROM caixa
-                          WHERE lancamento_id IS NOT NULL AND importacao_id IS NOT NULL)
-         UNION ALL
-         SELECT fitid_origem, data, -valor, descricao, 0, id FROM transferencia
-         WHERE origem_id = ?1 AND fitid_origem >= ?2 AND fitid_origem < ?2 || '$' AND excluido = 0
-           AND id NOT IN (SELECT transferencia_id FROM caixa
-                          WHERE transferencia_id IS NOT NULL AND importacao_id IS NOT NULL
-                            AND conta_id = ?1)
-         UNION ALL
-         SELECT fitid_destino, data, valor, descricao, 0, id FROM transferencia
-         WHERE destino_id = ?1 AND fitid_destino >= ?2 AND fitid_destino < ?2 || '$' AND excluido = 0
-           AND id NOT IN (SELECT transferencia_id FROM caixa
-                          WHERE transferencia_id IS NOT NULL AND importacao_id IS NOT NULL
-                            AND conta_id = ?1)
-         ORDER BY quando DESC, id DESC",
-    )?;
+    let mut consulta = con.prepare(OUTRO_VALOR)?;
     let outras = consulta
         .query_map(
             (
@@ -725,11 +727,27 @@ fn itens_pendentes(con: &Connection, espaco: Id) -> Result<Vec<ItemDaCaixa>, Err
         ),
     )?;
     let mut ofertas = ofertas(con, &pendentes, &avisados)?;
+    // pelo valor: cada linha olha so' as que podem ser ela, e nao a caixa inteira
+    let mut feitas_por_valor: HashMap<Dinheiro, Vec<&Transferencia>> = HashMap::new();
+    for t in &feitas {
+        feitas_por_valor.entry(t.valor).or_default().push(t);
+    }
+    // a linha cuja conta saiu (noutro aparelho) nao vira transferencia: oferece-la prenderia a outra na duvida
+    let vivas: HashSet<Id> = con
+        .prepare("SELECT id FROM conta WHERE espaco_id = ?1 AND excluido = 0")?
+        .query_map([espaco.to_string()], |l| ler_id(l, 0))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut pendentes_por_valor: HashMap<Dinheiro, Vec<&Pendente>> = HashMap::new();
+    for p in &pendentes {
+        pendentes_por_valor.entry(p.valor).or_default().push(p);
+    }
     pendentes
         .iter()
         .map(|p| {
-            let transferencias: Vec<Opcao> = feitas
-                .iter()
+            let transferencias: Vec<Opcao> = feitas_por_valor
+                .get(&sem_sinal(p.valor)?)
+                .into_iter()
+                .flatten()
                 .filter(|t| serve_a_transferencia(t, p, &avisados))
                 .map(|t| Opcao {
                     id: t.id,
@@ -737,9 +755,13 @@ fn itens_pendentes(con: &Connection, espaco: Id) -> Result<Vec<ItemDaCaixa>, Err
                     valor: t.valor,
                 })
                 .collect();
-            let pares: Vec<Opcao> = pendentes
-                .iter()
-                .filter(|o| o.conta != p.conta)
+            let pares: Vec<Opcao> = pendentes_por_valor
+                .get(&p.valor.oposto()?)
+                .into_iter()
+                .flatten()
+                .filter(|o| {
+                    o.conta != p.conta && vivas.contains(&o.conta) && vivas.contains(&p.conta)
+                })
                 .map(|o| Opcao {
                     id: o.id,
                     data: o.data,
@@ -955,24 +977,29 @@ impl Banco {
             .map(|item| pendente(&tx, *item))
             .collect::<Result<Vec<_>, _>>()?;
         let espacos: HashSet<Id> = pedidos.iter().map(|p| p.espaco).collect();
+        let no_lote: HashSet<Id> = itens.iter().copied().collect();
+        // a categoria sugerida ja' vem da caixa: as regras se leem uma vez, e nao a cada linha
+        let mut sugeridas: HashMap<Id, Option<Id>> = HashMap::with_capacity(itens.len());
         for espaco in espacos {
-            let com_duvida = itens_pendentes(&tx, espaco)?
-                .iter()
-                .any(|i| i.tem_duvida() && itens.contains(&i.id));
-            if com_duvida {
-                return Err(Erro::TemDuvida);
+            for item in itens_pendentes(&tx, espaco)? {
+                if !no_lote.contains(&item.id) {
+                    continue;
+                }
+                if item.tem_duvida() {
+                    return Err(Erro::TemDuvida);
+                }
+                sugeridas.insert(item.id, item.categoria);
             }
         }
         let mut lancamentos = Vec::with_capacity(itens.len());
         for item in itens {
             // lido de novo: o mesmo item duas vezes no pedido ja' estaria resolvido
             let item = pendente(&tx, *item)?;
-            lancamentos.push(confirmar_na(
-                &tx,
-                agora,
-                &item,
-                CamposLancamento::default(),
-            )?);
+            let ajuste = CamposLancamento {
+                categoria: sugeridas.get(&item.id).copied(),
+                ..CamposLancamento::default()
+            };
+            lancamentos.push(confirmar_na(&tx, agora, &item, ajuste)?);
         }
         tx.commit()?;
         Ok(lancamentos)
@@ -990,18 +1017,24 @@ impl Banco {
     /// Desfaz [`Banco::descartar_item`]: o item volta para a caixa como estava.
     ///
     /// # Errors
-    /// [`Erro::NaoEncontrado`] se o item nao existir ou nao estiver descartado.
+    /// [`Erro::NaoEncontrado`] se o item nao existir ou nao estiver descartado; [`Erro::Referencia`] se a conta dele
+    /// foi excluida depois do descarte.
     pub fn desfazer_descarte(&mut self, item: Id) -> Result<(), Erro> {
-        let mudou = self.con.execute(
+        let tx = self
+            .con
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let mudou = tx.execute(
             "UPDATE caixa SET situacao = 'pendente', resolvido_em = NULL
              WHERE id = ?1 AND situacao = 'descartada'",
             [item.to_string()],
         )?;
-        if mudou == 1 {
-            Ok(())
-        } else {
-            Err(Erro::NaoEncontrado)
+        if mudou != 1 {
+            return Err(Erro::NaoEncontrado);
         }
+        let item = pendente(&tx, item)?;
+        vivo_no_espaco::<Conta>(&tx, item.conta, item.espaco)?;
+        tx.commit()?;
+        Ok(())
     }
 
     /// O aviso do banco e a linha do extrato, os dois pendentes, sao o mesmo gasto: o aviso sai da caixa e a linha do

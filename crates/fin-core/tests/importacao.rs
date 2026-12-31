@@ -10,8 +10,8 @@ mod comum;
 
 use comum::{bancada, c, cartao, categoria, conta, dia, espaco, id_que_nao_existe, lancamento};
 use fin_core::tipos::{
-    CamposCategoria, CamposLancamento, CamposMoldePlanilha, CamposRegraDeCategoria, Id, Lancamento,
-    Mes, MoldePlanilha, Mudanca, RegraDeCategoria,
+    CamposCategoria, CamposLancamento, CamposMoldePlanilha, CamposRegraDeCategoria, Conta, Id,
+    Lancamento, Mes, MoldePlanilha, Mudanca, RegraDeCategoria,
 };
 use fin_core::{identidade_do_arquivo, Erro, Formato};
 use fin_importa::{ColunaDeValor, Decimal, FormatoDeData, Linha, Molde, Motivo, NaoLida};
@@ -1419,4 +1419,69 @@ fn a_linha_de_uma_transferencia_que_veio_pronta_de_outro_aparelho_pergunta_dos_d
             Some((comum::dia("2026-12-01"), c(valor)))
         );
     }
+}
+
+#[test]
+fn a_conta_com_linha_a_confirmar_nao_se_exclui() {
+    let mut b = bancada();
+    let casa = espaco(&mut b.banco, "Casa").id;
+    let banco_x = conta(&mut b.banco, casa, "Banco X").id;
+    b.banco
+        .importar(casa, banco_x, Formato::Ofx, ARQUIVO, &extrato()[..1], &[])
+        .expect("importar");
+    // excluida, a linha ficava na caixa sem conta, e o lote inteiro era recusado por causa dela
+    assert_eq!(
+        b.banco.excluir::<Conta>(banco_x).map(|_| ()),
+        Err(Erro::EmUso)
+    );
+    // decidida a linha, a conta sai (a descartada nao segura)
+    let item = b.banco.caixa(casa).expect("caixa")[0].id;
+    b.banco.descartar_item(item).expect("descartar");
+    assert!(b.banco.excluir::<Conta>(banco_x).is_ok());
+    // com a conta fora, desfazer o descarte devolveria a linha sem conta
+    assert_eq!(b.banco.desfazer_descarte(item), Err(Erro::Referencia));
+    b.banco.restaurar::<Conta>(banco_x).expect("restaurar");
+    assert_eq!(b.banco.desfazer_descarte(item), Ok(()));
+}
+
+/// O outro aparelho nao sabe da linha que espera aqui: a exclusao dele chega e vale. A linha fica, sem conta, e so' se
+/// descarta.
+#[test]
+fn a_linha_cuja_conta_foi_excluida_noutro_aparelho_so_se_descarta() {
+    let (mut aqui, mut la) = (bancada(), bancada());
+    let casa = espaco(&mut aqui.banco, "Casa").id;
+    let banco_x = conta(&mut aqui.banco, casa, "Banco X").id;
+    let banco_y = conta(&mut aqui.banco, casa, "Banco Y").id;
+    la.banco
+        .receber(&aqui.banco.operacoes().expect("operacoes"))
+        .expect("receber la'");
+    la.banco.excluir::<Conta>(banco_x).expect("excluir la'");
+    let saida = [linha("2026-12-10", -1000, "PIX", None)];
+    let entrada = [linha("2026-12-10", 1000, "PIX", None)];
+    for (conta, linhas) in [(banco_x, &saida), (banco_y, &entrada)] {
+        aqui.banco
+            .importar(casa, conta, Formato::Ofx, ARQUIVO, linhas, &[])
+            .expect("importar");
+    }
+    aqui.banco
+        .receber(&la.banco.operacoes().expect("operacoes de la'"))
+        .expect("receber aqui");
+
+    let caixa = aqui.banco.caixa(casa).expect("caixa");
+    let da_conta = |id| caixa.iter().find(|i| i.conta == id).expect("item").id;
+    let (orfa, outra) = (da_conta(banco_x), da_conta(banco_y));
+    // nenhuma das duas e' oferecida como o outro lado: a boa entra no lote
+    assert!(caixa.iter().all(|i| i.pares.is_empty()), "{caixa:?}");
+    assert_eq!(
+        aqui.banco
+            .confirmar_item(orfa, CamposLancamento::default())
+            .map(|_| ()),
+        Err(Erro::Referencia)
+    );
+    assert_eq!(
+        aqui.banco.parear_itens(orfa, outra).map(|_| ()),
+        Err(Erro::Referencia)
+    );
+    aqui.banco.descartar_item(orfa).expect("descartar");
+    assert_eq!(aqui.banco.caixa(casa).expect("caixa").len(), 1);
 }

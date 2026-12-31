@@ -86,6 +86,9 @@ pub enum Erro {
     /// O arquivo da guarda da chave nao pode ser lido.
     #[error("o arquivo da guarda da chave esta' ilegivel")]
     GuardaIlegivel,
+    /// A conta guarda uma meta ou paga um cartao, e por isso nao pode virar cartao.
+    #[error("a conta guarda uma meta ou paga um cartao: nao pode virar cartao")]
+    TipoDaConta,
     /// Fatura em lancamento de conta que nao e' cartao, ou cartao sem os dias do fechamento e do vencimento.
     #[error("fatura so' em cartao com fechamento e vencimento")]
     Fatura,
@@ -158,6 +161,7 @@ impl Erro {
             Self::GuardaJaExiste => "guarda.ja_existe",
             Self::SemGuarda => "guarda.ausente",
             Self::GuardaIlegivel => "guarda.ilegivel",
+            Self::TipoDaConta => "conta.tipo",
             Self::Fatura => "cartao.fatura",
             Self::Competencia => "recorrencia.competencia",
             Self::JaResolvida => "recorrencia.ja_resolvida",

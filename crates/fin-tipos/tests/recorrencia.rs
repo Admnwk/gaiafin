@@ -325,3 +325,87 @@ fn competencia_le_escreve_e_recusa() {
         assert_eq!(Frequencia::de_texto(f.texto()), Some(*f));
     }
 }
+
+#[test]
+fn a_mesma_sequencia_e_a_que_passa_pelas_mesmas_competencias() {
+    use Frequencia::{Anual, Mensal, Semanal};
+    let base = |f, n, inicio| regra(f, n, None, inicio);
+    // (de, para, a mesma)
+    let casos = [
+        (
+            base(Mensal, 1, "2026-01-05"),
+            base(Mensal, 1, "2026-04-20"),
+            true,
+        ),
+        (
+            base(Mensal, 1, "2026-01-05"),
+            base(Semanal, 1, "2026-01-05"),
+            false,
+        ),
+        (
+            base(Mensal, 1, "2026-01-05"),
+            base(Mensal, 2, "2026-01-05"),
+            false,
+        ),
+        // de dois em dois meses: pular dois da' na mesma, pular um nao; para tras tambem
+        (
+            base(Mensal, 2, "2026-01-05"),
+            base(Mensal, 2, "2026-05-05"),
+            true,
+        ),
+        (
+            base(Mensal, 2, "2026-05-05"),
+            base(Mensal, 2, "2025-11-05"),
+            true,
+        ),
+        (
+            base(Mensal, 2, "2026-01-05"),
+            base(Mensal, 2, "2025-12-05"),
+            false,
+        ),
+        // a semanal e' o dia da semana
+        (
+            base(Semanal, 1, "2026-01-05"),
+            base(Semanal, 1, "2026-01-19"),
+            true,
+        ),
+        (
+            base(Semanal, 1, "2026-01-05"),
+            base(Semanal, 1, "2025-12-29"),
+            true,
+        ),
+        (
+            base(Semanal, 1, "2026-01-05"),
+            base(Semanal, 1, "2026-01-06"),
+            false,
+        ),
+        (
+            base(Semanal, 2, "2026-01-05"),
+            base(Semanal, 2, "2026-01-12"),
+            false,
+        ),
+        // a anual e' o ano: mudar o mes muda a data da mesma ocorrencia
+        (
+            base(Anual, 1, "2026-01-05"),
+            base(Anual, 1, "2026-07-05"),
+            true,
+        ),
+        (
+            base(Anual, 2, "2026-01-05"),
+            base(Anual, 2, "2028-07-05"),
+            true,
+        ),
+        (
+            base(Anual, 2, "2026-01-05"),
+            base(Anual, 2, "2027-01-05"),
+            false,
+        ),
+    ];
+    for (de, para, mesma) in casos {
+        assert_eq!(de.mesma_sequencia(&para), mesma, "{de:?} {para:?}");
+        assert_eq!(para.mesma_sequencia(&de), mesma, "{para:?} {de:?}");
+    }
+    // o dia do vencimento e o fim nao mudam a sequencia
+    let com_dia = regra(Mensal, 1, Some(20), "2026-01-05");
+    assert!(com_dia.mesma_sequencia(&base(Mensal, 1, "2026-01-05")));
+}

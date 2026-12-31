@@ -10,6 +10,7 @@ import 'dart:typed_data';
 import 'package:gaiafin/cofre.dart';
 import 'package:gaiafin/nucleo.dart';
 import 'package:gaiafin/preferencias.dart';
+import 'package:gaiafin/telas/fixas.dart' show mudaASequencia;
 
 import 'importar_de_mentira.dart';
 import 'plano_de_mentira.dart';
@@ -630,6 +631,11 @@ class NucleoDeMentira
       ),
     );
     if (alterada == atual) return atual;
+    if (alterada.dados.tipo == TipoDeConta.cartao &&
+        atual.dados.tipo != TipoDeConta.cartao &&
+        _guardaMetaOuPagaCartao(atual.id)) {
+      throw _recusa('conta.tipo');
+    }
     _confereConta(alterada);
     return _dados.contas[_dados.contas.indexOf(atual)] = alterada;
   }
@@ -714,7 +720,7 @@ class NucleoDeMentira
       ),
       fatura: mudouDeLugar
           ? _cicloDe(conta)?.faturaDaCompra(data)
-          : atual.fatura,
+          : _faturaQueVale(atual),
       grupo: atual.grupo,
       parcela: atual.parcela,
       parcelas: atual.parcelas,
@@ -832,6 +838,9 @@ class NucleoDeMentira
     _dados.excluidos.add(id);
   }
 
+  /// O registro some sem a conferencia de uso, como num banco de antes dela.
+  void excluirSemConferir(String id) => _dados.excluidos.add(id);
+
   @override
   Future<void> restaurar(TipoDeRegistro tipo, String id) async {
     _gravar();
@@ -889,7 +898,6 @@ class NucleoDeMentira
     final palavras = paraBusca(filtro.texto ?? '')
         .split(RegExp(r'\s+'))
         .where((p) => p.isNotEmpty)
-        .take(6)
         .toList();
     bool passa(Movimento m) {
       if (_dados.excluidos.contains(m.id)) return false;
@@ -1231,12 +1239,7 @@ class NucleoDeMentira
       final nova = montar(_novoId(), dados);
       _confereFixa(espaco, nova.dados);
       _dados.espacoDe[nova.id] = espaco;
-      if (relogio case final agora?) {
-        final dia = agora().toUtc();
-        _dados.cadastros[nova.id] = _iso(
-          DateTime.utc(dia.year, dia.month, dia.day - 1),
-        );
-      }
+      _cadastrarAgora(nova.id);
       _dados.fixas.add(nova);
       return nova;
     }
@@ -1262,7 +1265,63 @@ class NucleoDeMentira
     );
     if (alterada == atual) return atual;
     _confereFixa(_dados.espacoDe[atual.id]!, alterada.dados);
+    if (mudaASequencia(atual.dados, alterada.dados)) {
+      _cadastrarAgora(atual.id);
+    } else {
+      _manterOQueEDevido(atual, alterada.dados);
+    }
     return _dados.fixas[_dados.fixas.indexOf(atual)] = alterada;
+  }
+
+  /// A conta fixa conta a partir da vespera de hoje: a recem cadastrada e a que mudou de repeticao.
+  void _cadastrarAgora(String fixa) {
+    if (relogio case final agora?) {
+      final dia = agora().toUtc();
+      _dados.cadastros[fixa] = _iso(
+        DateTime.utc(dia.year, dia.month, dia.day - 1),
+      );
+    }
+  }
+
+  /// O corte do cadastro e' por dia, e o que se deve e' por competencia (`cadastro_com_o_dia_novo` do nucleo).
+  void _manterOQueEDevido(ContaFixa antes, DadosDaContaFixa nova) {
+    final corte = _dados.cadastros[antes.id];
+    final agora = relogio;
+    if (corte == null || agora == null) return;
+    final hoje = _iso(agora().toUtc());
+    if (corte.compareTo(hoje) > 0) return;
+    String diaSeguinte(String dia, int dias) {
+      final d = _data(dia);
+      return _iso(DateTime.utc(d.year, d.month, d.day + dias));
+    }
+
+    final novas = {
+      for (final (c, d) in _ocorrencias(
+        nova,
+        '0001-01-01',
+        diaSeguinte(hoje, 14 * 366),
+      ))
+        c: d,
+    };
+    final devida = _ocorrencias(
+      antes.dados,
+      corte,
+      diaSeguinte(corte, 13 * 366),
+    ).firstOrNull;
+    final paga = _ocorrencias(
+      antes.dados,
+      '0001-01-01',
+      diaSeguinte(corte, -1),
+    ).lastOrNull;
+    final dePagar = novas[devida?.$1];
+    final jaPaga = novas[paga?.$1];
+    if (dePagar != null && dePagar.compareTo(corte) < 0) {
+      _dados.cadastros[antes.id] = dePagar;
+    } else if (jaPaga != null &&
+        jaPaga.compareTo(corte) >= 0 &&
+        jaPaga.compareTo(diaSeguinte(hoje, -1)) < 0) {
+      _dados.cadastros[antes.id] = diaSeguinte(jaPaga, 1);
+    }
   }
 
   /// As ocorrencias da regra entre as duas datas (as duas entram): (competencia, dia).
@@ -1313,8 +1372,21 @@ class NucleoDeMentira
   /// (`null`), a conta fixa vale desde o inicio dela: a data do teste nao depende do dia em que ele roda.
   DateTime Function()? relogio;
 
+  /// Os periodos que as telas pediram em [previstas], na ordem (o plano as conta por dentro).
+  final pedidosDePrevistas = <(String, String)>[];
+
   @override
   Future<List<Prevista>> previstas(
+    String espaco,
+    String de,
+    String ate,
+    String hoje,
+  ) {
+    pedidosDePrevistas.add((de, ate));
+    return _previstas(espaco, de, ate, hoje);
+  }
+
+  Future<List<Prevista>> _previstas(
     String espaco,
     String de,
     String ate,
@@ -1618,7 +1690,7 @@ class NucleoDeMentira
       }
     }
     var entradasPrevistas = 0;
-    for (final p in await previstas(espaco, '1900-01-01', ate, hoje)) {
+    for (final p in await _previstas(espaco, '1900-01-01', ate, hoje)) {
       final valor = p.fixa.dados.valor;
       // como o lancamento que a confirmacao grava: pela natureza da categoria, sem ela pelo sinal
       final mae = daMae(p.fixa.dados.categoria);
@@ -1680,6 +1752,9 @@ class NucleoDeMentira
     );
   }
 
+  /// Quantas vezes a projecao foi pedida: a leitura mais cara, que a tela escondida nao faz.
+  int projecoes = 0;
+
   @override
   Future<List<DiaProjetado>> projecao(
     String espaco,
@@ -1687,6 +1762,7 @@ class NucleoDeMentira
     String fim,
   ) async {
     _lancar(() => excecaoNaProjecao, () => excecaoNaProjecao = null);
+    projecoes++;
     _Regras._dia(hoje);
     _Regras._dia(fim);
     if (fim.compareTo(hoje) < 0) return [];
@@ -1729,7 +1805,7 @@ class NucleoDeMentira
     }
     final nasFaturas = <String, Map<String, int>>{};
     // como o nucleo: todas as atrasadas; a entrada atrasada nao pesa
-    for (final p in await previstas(espaco, '1900-01-01', ate, hoje)) {
+    for (final p in await _previstas(espaco, '1900-01-01', ate, hoje)) {
       if (p.atrasada && p.fixa.dados.valor > 0) continue;
       final conta = contas[p.fixa.dados.conta];
       if (conta == null) continue;

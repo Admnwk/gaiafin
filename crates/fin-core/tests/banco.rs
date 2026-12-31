@@ -235,7 +235,7 @@ fn banco_da_versao_anterior_e_atualizado_sem_perder_nada() {
     }
     let chave = Chave::de_bytes([9u8; 32]);
     let mut banco = Banco::abrir(&caminho, &chave).expect("atualizar");
-    assert_eq!(ESQUEMA, 10);
+    assert_eq!(ESQUEMA, 11);
     assert_eq!(banco.esquema(), Ok(ESQUEMA));
     assert_eq!(banco.ler_meta("saudacao"), Ok(Some("bom dia".to_string())));
     let aparelho = banco.aparelho().expect("aparelho");
@@ -518,6 +518,22 @@ fn as_tabelas_tambem_recusam_valor_e_data_que_o_programa_recusa() {
     assert_eq!(pular(1), Ok(1));
 }
 
+/// Volta o arquivo da versao 11 para a 10 (a migracao refaz).
+const DESFAZ_A_VERSAO_11: &str = "DROP INDEX lancamento_saldo;
+     DROP INDEX lancamento_criacao;
+     DROP INDEX lancamento_busca;
+     DROP INDEX transferencia_origem;
+     DROP INDEX transferencia_destino;
+     DROP INDEX transferencia_fitid_origem;
+     DROP INDEX transferencia_fitid_destino;
+     DROP INDEX caixa_lancamento;
+     DROP INDEX caixa_transferencia;
+     ALTER TABLE lancamento DROP COLUMN busca;
+     CREATE INDEX lancamento_conta_data ON lancamento (conta_id, data);
+     CREATE INDEX transferencia_origem_data ON transferencia (origem_id, data);
+     CREATE INDEX transferencia_destino_data ON transferencia (destino_id, data);
+     PRAGMA user_version = 10;";
+
 /// Leva um banco do desenho atual ao da versao 3: tira o que as versoes 5 e 4 puseram.
 /// Leva um banco da versao 8 de volta a' 7: sem os avisos do banco (os itens que vieram de aviso saem da caixa).
 /// Volta o arquivo da versao 10 para a 9: a conta fixa sem o dia do cadastro.
@@ -614,6 +630,8 @@ fn banco_da_versao_7_ganha_os_avisos_sem_perder_a_caixa() {
     };
     {
         let con = abrir_cru(&caminho, chave);
+        con.execute_batch(DESFAZ_A_VERSAO_11)
+            .expect("desfazer a versao 11");
         con.execute_batch(DESFAZ_A_VERSAO_10)
             .expect("desfazer a versao 10");
         con.execute_batch(DESFAZ_A_VERSAO_9)
@@ -787,6 +805,8 @@ fn banco_da_versao_6_ganha_a_transferencia_do_extrato_sem_perder_a_caixa() {
     };
     {
         let con = abrir_cru(&caminho, chave);
+        con.execute_batch(DESFAZ_A_VERSAO_11)
+            .expect("desfazer a versao 11");
         con.execute_batch(DESFAZ_A_VERSAO_10)
             .expect("desfazer a versao 10");
         con.execute_batch(DESFAZ_A_VERSAO_9)
@@ -861,6 +881,8 @@ fn banco_da_versao_5_ganha_a_importacao_sem_perder_o_que_tinha() {
     };
     {
         let con = abrir_cru(&caminho, chave);
+        con.execute_batch(DESFAZ_A_VERSAO_11)
+            .expect("desfazer a versao 11");
         con.execute_batch(DESFAZ_A_VERSAO_10)
             .expect("desfazer a versao 10");
         con.execute_batch(DESFAZ_A_VERSAO_9)
@@ -900,6 +922,8 @@ fn banco_da_versao_4_ganha_teto_e_meta_sem_perder_o_que_tinha() {
     };
     {
         let con = abrir_cru(&caminho, chave);
+        con.execute_batch(DESFAZ_A_VERSAO_11)
+            .expect("desfazer a versao 11");
         con.execute_batch(DESFAZ_A_VERSAO_10)
             .expect("desfazer a versao 10");
         con.execute_batch(DESFAZ_A_VERSAO_9)
@@ -963,6 +987,8 @@ fn banco_da_versao_3_ganha_cartao_e_fixas_sem_perder_o_que_tinha() {
     };
     {
         let con = abrir_cru(&caminho, chave);
+        con.execute_batch(DESFAZ_A_VERSAO_11)
+            .expect("desfazer a versao 11");
         con.execute_batch(DESFAZ_A_VERSAO_10)
             .expect("desfazer a versao 10");
         con.execute_batch(DESFAZ_A_VERSAO_9)
@@ -1046,6 +1072,8 @@ fn banco_da_versao_2_ganha_cor_e_icone_sem_perder_o_que_tinha() {
     };
     {
         let con = abrir_cru(&caminho, chave);
+        con.execute_batch(DESFAZ_A_VERSAO_11)
+            .expect("desfazer a versao 11");
         con.execute_batch(DESFAZ_A_VERSAO_10)
             .expect("desfazer a versao 10");
         con.execute_batch(DESFAZ_A_VERSAO_9)
@@ -1297,9 +1325,13 @@ fn da_versao_9_a_conta_fixa_criada_no_futuro_ganha_o_cadastro() {
             banco.criar(casa, campos(conta.id)).expect("fixa");
         (boa, adiantada)
     };
-    abrir_cru(&caminho, chave)
-        .execute_batch(DESFAZ_A_VERSAO_10)
-        .expect("desfazer a versao 10");
+    {
+        let con = abrir_cru(&caminho, chave);
+        con.execute_batch(DESFAZ_A_VERSAO_11)
+            .expect("desfazer a versao 11");
+        con.execute_batch(DESFAZ_A_VERSAO_10)
+            .expect("desfazer a versao 10");
+    }
 
     let antes = fin_core::banco::agora_ms();
     let banco = Banco::abrir(&caminho, &Chave::de_bytes(chave)).expect("atualizar");
@@ -1307,4 +1339,92 @@ fn da_versao_9_a_conta_fixa_criada_no_futuro_ganha_o_cadastro() {
     assert_eq!(ler(boa.id).cadastro, None);
     let cadastro = ler(adiantada.id).cadastro.expect("o cadastro").ms();
     assert!((antes..=fin_core::banco::agora_ms()).contains(&cadastro));
+}
+
+/// O banco de quem ja' usava: o que foi lancado antes e' achado pela busca e pela linha digitada, e as somas nao mudam.
+#[test]
+fn da_versao_10_a_busca_e_a_linha_digitada_acham_o_que_ja_estava_lancado() {
+    use fin_core::tipos::{
+        CamposCategoria, CamposConta, CamposLancamento, Categoria, Conta, Data, Dinheiro,
+        Lancamento, Natureza, TipoConta,
+    };
+    let pasta = pasta();
+    let caminho = pasta.path().join("banco.db");
+    let chave = [12u8; 32];
+    let dia = Data::de_iso("2026-12-05").expect("data");
+    let (casa, conta, feira, antigo) = {
+        let mut banco = Banco::abrir(&caminho, &Chave::de_bytes(chave)).expect("criar");
+        let casa = banco.criar_espaco(espaco_de_teste()).expect("espaco").id;
+        let conta: Conta = banco
+            .criar(
+                casa,
+                CamposConta {
+                    nome: Some("Carteira".to_string()),
+                    tipo: Some(TipoConta::Dinheiro),
+                    ..Default::default()
+                },
+            )
+            .expect("conta");
+        let feira: Categoria = banco
+            .criar(
+                casa,
+                CamposCategoria {
+                    nome: Some("Compras".to_string()),
+                    natureza: Some(Natureza::Despesa),
+                    ..Default::default()
+                },
+            )
+            .expect("categoria");
+        let antigo: Lancamento = banco
+            .criar(
+                casa,
+                CamposLancamento {
+                    conta: Some(conta.id),
+                    categoria: Some(Some(feira.id)),
+                    valor: Some(Dinheiro::de_centavos(-1290)),
+                    data: Some(dia),
+                    descricao: Some("P\u{00e3}o de A\u{00e7}\u{00fa}car".to_string()),
+                    ..Default::default()
+                },
+            )
+            .expect("lancamento");
+        (casa, conta.id, feira.id, antigo)
+    };
+    abrir_cru(&caminho, chave)
+        .execute_batch(DESFAZ_A_VERSAO_11)
+        .expect("voltar para a versao 10");
+
+    let mut banco = Banco::abrir(&caminho, &Chave::de_bytes(chave)).expect("atualizar");
+    assert_eq!(banco.esquema(), Ok(ESQUEMA));
+    assert_eq!(banco.obter::<Lancamento>(antigo.id), Ok(antigo.clone()));
+    assert_eq!(banco.saldo(conta, None), Ok(Dinheiro::de_centavos(-1290)));
+    let achados = |banco: &Banco, texto: &str| {
+        banco
+            .movimentos(
+                casa,
+                &fin_core::Filtro {
+                    texto: Some(texto.to_string()),
+                    ..Default::default()
+                },
+            )
+            .expect("buscar")
+            .len()
+    };
+    assert_eq!(achados(&banco, "acucar"), 1);
+    let lida = banco.interpretar(casa, "pao de acucar 9,90").expect("ler");
+    assert_eq!((lida.conta, lida.categoria), (Some(conta), Some(feira)));
+    // a descricao trocada troca o que a busca acha
+    banco
+        .alterar::<CamposLancamento>(
+            antigo.id,
+            CamposLancamento {
+                descricao: Some("Padaria".to_string()),
+                ..Default::default()
+            },
+        )
+        .expect("alterar");
+    assert_eq!(
+        (achados(&banco, "acucar"), achados(&banco, "padaria")),
+        (0, 1)
+    );
 }

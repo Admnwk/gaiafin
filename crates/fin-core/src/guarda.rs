@@ -194,6 +194,16 @@ struct Arquivo {
     /// A chave do banco embrulhada pela senha do backup; nada se quem usa nao definiu uma. Vai junto em todo backup.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     senha_backup: Option<Embrulho>,
+    /// Os campos que um programa mais novo pos neste mesmo formato: sao regravados como estavam, senao abrir uma vez com
+    /// o programa antigo os apagaria.
+    #[serde(flatten)]
+    outros: serde_json::Map<String, serde_json::Value>,
+}
+
+/// So' a versao do formato: o resto de um formato mais novo pode ter outra forma.
+#[derive(Deserialize)]
+struct SoAVersao {
+    versao: u32,
 }
 
 /// Os digitos do segredo, se ele for PIN.
@@ -212,6 +222,9 @@ pub(crate) struct Embrulho {
     sal: String,
     nonce: String,
     chave: String,
+    /// O que um programa mais novo pos aqui: vai junto em toda copia do embrulho.
+    #[serde(flatten)]
+    outros: serde_json::Map<String, serde_json::Value>,
 }
 
 const TAMANHO_DO_SAL: usize = 16;
@@ -273,7 +286,8 @@ impl Guarda {
     /// Como a guarda esta'; `None` se ela ainda nao foi criada.
     ///
     /// # Errors
-    /// [`Erro::GuardaIlegivel`] se o arquivo estiver estragado; [`Erro::Arquivo`] se nao puder ser lido.
+    /// [`Erro::GuardaIlegivel`] se o arquivo estiver estragado; [`Erro::VersaoMaisNova`] se foi gravado por um programa mais
+    /// novo; [`Erro::Arquivo`] se nao puder ser lido.
     pub fn situacao(&self, agora_ms: i64) -> Result<Option<Situacao>, Erro> {
         if !self.existe() {
             return Ok(None);
@@ -315,6 +329,7 @@ impl Guarda {
             ultimo_erro_ms: 0,
             digitos: digitos_do(segredo, tipo),
             senha_backup: None,
+            outros: serde_json::Map::new(),
         };
         self.gravar(&arquivo)?;
         Ok((chave, frase))
@@ -417,6 +432,8 @@ impl Guarda {
             ultimo_erro_ms: 0,
             digitos: digitos_do(segredo, tipo),
             senha_backup,
+            // a chave e' outra: o que um programa mais novo guardou sobre a de antes nao vale para ela
+            outros: serde_json::Map::new(),
         };
         gravar_em(&arquivo, destino, &self.ao_lado(".novo"))
     }
@@ -559,6 +576,7 @@ impl Guarda {
             sal: em_hex(&sal),
             nonce: em_hex(&nonce),
             chave: em_hex(&cifrada),
+            outros: serde_json::Map::new(),
         })
     }
 
@@ -568,11 +586,15 @@ impl Guarda {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(Erro::SemGuarda),
             Err(e) => return Err(e.into()),
         };
-        let arquivo: Arquivo = serde_json::from_slice(&bytes).map_err(|_| Erro::GuardaIlegivel)?;
-        if arquivo.versao != VERSAO {
+        let SoAVersao { versao } =
+            serde_json::from_slice(&bytes).map_err(|_| Erro::GuardaIlegivel)?;
+        if versao > VERSAO {
+            return Err(Erro::VersaoMaisNova);
+        }
+        if versao != VERSAO {
             return Err(Erro::GuardaIlegivel);
         }
-        Ok(arquivo)
+        serde_json::from_slice(&bytes).map_err(|_| Erro::GuardaIlegivel)
     }
 
     /// O arquivo ao lado do da guarda com o sufixo dado.

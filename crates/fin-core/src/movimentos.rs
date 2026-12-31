@@ -12,15 +12,15 @@
 use crate::banco::Banco;
 use crate::tabelas::listar;
 use crate::Erro;
-use fin_tipos::texto::para_busca;
+use fin_tipos::texto::{para_busca, DESCRICAO_MAXIMA, NOME_MAXIMO};
 use fin_tipos::{Data, Id, Lancamento, Transferencia};
 use rusqlite::types::Value;
 
 /// Quantos movimentos, no maximo, uma pagina traz.
 pub const PAGINA_MAXIMA: u32 = 500;
 
-/// Quantas palavras da busca sao consideradas; as que passam disso sao ignoradas.
-pub const PALAVRAS_DA_BUSCA: usize = 6;
+/// Quantas letras a busca olha num movimento, no maximo: a descricao e os nomes da conta, da categoria e da mae dela.
+const LETRAS_DE_UM_MOVIMENTO: usize = DESCRICAO_MAXIMA + 3 * NOME_MAXIMO;
 
 /// Para que lado o dinheiro foi.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -135,15 +135,24 @@ impl Consulta {
     }
 }
 
-/// As palavras da busca, dobradas; no maximo [`PALAVRAS_DA_BUSCA`].
-fn palavras(texto: Option<&str>) -> Vec<String> {
-    texto
-        .map(para_busca)
-        .unwrap_or_default()
-        .split_whitespace()
-        .take(PALAVRAS_DA_BUSCA)
-        .map(str::to_string)
-        .collect()
+/// As palavras que a busca tem de achar, dobradas, sem a repetida nem a que e' pedaco de outra (quem acha `mercado` acha
+/// `mer`). Nada, se forem mais do que cabe num movimento: cada uma comeca numa letra diferente dele, e o texto colado
+/// por engano nao acha nada.
+fn palavras(texto: Option<&str>) -> Option<Vec<String>> {
+    let dobrado = texto.map(para_busca).unwrap_or_default(); // CALADO-OK: busca sem texto nao filtra
+    let mut todas: Vec<&str> = dobrado.split_whitespace().collect();
+    todas.sort_by_key(|palavra| std::cmp::Reverse(palavra.len()));
+    let mut ficam: Vec<String> = Vec::new();
+    for palavra in todas {
+        if ficam.iter().any(|maior| maior.contains(palavra)) {
+            continue;
+        }
+        if ficam.len() == LETRAS_DE_UM_MOVIMENTO {
+            return None;
+        }
+        ficam.push(palavra.to_string());
+    }
+    Some(ficam)
 }
 
 impl Banco {
@@ -157,7 +166,9 @@ impl Banco {
             0 => PAGINA_MAXIMA,
             pedido => pedido.min(PAGINA_MAXIMA),
         };
-        let palavras = palavras(filtro.texto.as_deref());
+        let Some(palavras) = palavras(filtro.texto.as_deref()) else {
+            return Ok(Vec::new());
+        };
         let mut movimentos: Vec<Movimento> = Vec::new();
         if filtro.sentido != Some(Sentido::Transferencia) {
             movimentos.extend(
@@ -206,7 +217,7 @@ impl Banco {
         }
         for palavra in palavras {
             consulta.e(
-                "instr(dobra(descricao), ?) > 0
+                "instr(busca, ?) > 0
                  OR EXISTS (SELECT 1 FROM categoria c
                             LEFT JOIN categoria m ON m.id = c.pai_id
                             WHERE c.id = lancamento.categoria_id

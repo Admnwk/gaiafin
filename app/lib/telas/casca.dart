@@ -147,11 +147,15 @@ class _EstadoDaCasca extends State<Casca> {
           child: IndexedStack(
             index: _destino,
             children: [
-              TelaInicio(sessao: _sessao),
-              TelaAgenda(sessao: _sessao),
-              TelaPlano(sessao: _sessao),
-              TelaContas(sessao: _sessao),
-              TelaAjustes(sessao: _sessao),
+              for (final (i, destino) in [
+                TelaInicio(sessao: _sessao),
+                TelaAgenda(sessao: _sessao),
+                TelaPlano(sessao: _sessao),
+                TelaContas(sessao: _sessao),
+                TelaAjustes(sessao: _sessao),
+              ].indexed)
+                // o escondido espera para ler: a roda dele, girando fora da vista, gastaria bateria a' toa
+                TickerMode(enabled: i == _destino, child: destino),
             ],
           ),
         ),

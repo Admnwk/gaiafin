@@ -123,16 +123,6 @@ final casosDosCantos = <Caso>[
   }),
 
   // ------------------------------------------------------------ importacao e avisos: os cantos
-  Caso('parear com o item de conta excluida', 'registro.referencia', (c) async {
-    final uma = await c.conta('Uma');
-    final outra = await c.conta('Outra');
-    await c.extrato(uma, [linha()]);
-    await c.extrato(outra, [linha(valor: 1000)]);
-    final saida = (await c.daCaixa(uma)).single.id;
-    final entrada = (await c.daCaixa(outra)).single.id;
-    await c.n.excluir(.conta, outra);
-    await c.n.parearItens(saida, entrada);
-  }),
   Caso('regra com texto longo demais', 'texto.invalido', (c) async {
     final categoria = (await c.categoria('A')).id;
     await c.n.salvarRegra(c.espaco, null, 'a' * 61, categoria);
@@ -338,9 +328,17 @@ final casosDosCantos = <Caso>[
     );
     await c.n.parcelar(c.espaco, dados, 1);
   }),
-  Caso('a busca olha as seis primeiras palavras', '1 0', (c) async {
-    await c.lancar(await c.conta(), descricao: 'a b c d e f');
-    return '${await _achados(c, 'a b c d e f zzz')} ${await _achados(c, 'a zzz')}';
+  Caso('a busca exige todas as palavras', '1 1 0 0', (c) async {
+    await c.lancar(await c.conta(), descricao: 'a b c d e f g h');
+    return [
+      for (final t in ['h g f e d c b a', 'a a a', 'a b c d e f zzz', 'a zzz'])
+        await _achados(c, t),
+    ].join(' ');
+  }),
+  Caso('a busca com um texto enorme nao acha nada', '0', (c) async {
+    await c.lancar(await c.conta(), descricao: 'x1 x2 x3');
+    final texto = [for (var i = 1; i <= 5000; i++) 'x$i'].join(' ');
+    return '${await _achados(c, texto)}';
   }),
   Caso('a busca sem acento, com til e com invisivel', '1 1 1 1', (c) async {
     await c.lancar(await c.conta(), descricao: 'Piñata Åland');

@@ -61,6 +61,36 @@ impl Totais {
     }
 }
 
+/// As tres somas do saldo de uma conta ate' um dia. Cada uma sai inteira do indice dela, sem ir a' linha: elas rodam a
+/// cada gravacao, para todas as contas.
+pub(crate) const LANCADO: &str = "SELECT coalesce(sum(valor), 0) FROM lancamento
+     WHERE conta_id = ?1 AND excluido = 0 AND (?2 IS NULL OR data <= ?2)";
+pub(crate) const ENTROU: &str = "SELECT coalesce(sum(valor), 0) FROM transferencia
+     WHERE destino_id = ?1 AND excluido = 0 AND (?2 IS NULL OR data <= ?2)";
+pub(crate) const SAIU: &str = "SELECT coalesce(sum(valor), 0) FROM transferencia
+     WHERE origem_id = ?1 AND excluido = 0 AND (?2 IS NULL OR data <= ?2)";
+
+/// A conta do ultimo lancamento criado no espaco. `CROSS JOIN`: os lancamentos vem primeiro, do mais novo para tras, e a
+/// leitura para no que serve.
+pub(crate) const CONTA_DO_ULTIMO: &str = "SELECT l.conta_id FROM lancamento l
+     CROSS JOIN conta a ON a.id = l.conta_id AND a.excluido = 0 AND a.arquivada = 0
+     WHERE l.espaco_id = ?1 AND l.excluido = 0
+     ORDER BY l.id DESC LIMIT 1";
+
+/// As categorias mais usadas nos ultimos lancamentos com o `sinal` pedido.
+pub(crate) fn mais_usadas(sinal: &str) -> String {
+    format!(
+        "SELECT r.categoria_id FROM
+            (SELECT categoria_id, id FROM lancamento
+             WHERE espaco_id = ?1 AND excluido = 0 AND {sinal} AND categoria_id IS NOT NULL
+             ORDER BY id DESC LIMIT ?2) r
+         JOIN categoria c ON c.id = r.categoria_id AND c.excluido = 0 AND c.arquivada = 0
+         GROUP BY r.categoria_id
+         ORDER BY count(*) DESC, max(r.id) DESC
+         LIMIT ?3"
+    )
+}
+
 impl Banco {
     /// Os espacos, do mais antigo para o mais novo.
     ///
@@ -157,14 +187,7 @@ impl Banco {
     pub fn habitos(&self, espaco: Id) -> Result<Habitos, Erro> {
         let conta: Option<String> = self
             .con
-            .query_row(
-                "SELECT l.conta_id FROM lancamento l
-                 JOIN conta a ON a.id = l.conta_id AND a.excluido = 0 AND a.arquivada = 0
-                 WHERE l.espaco_id = ?1 AND l.excluido = 0
-                 ORDER BY l.id DESC LIMIT 1",
-                [espaco.to_string()],
-                |l| l.get(0),
-            )
+            .query_row(CONTA_DO_ULTIMO, [espaco.to_string()], |l| l.get(0))
             .optional()?;
         let conta = match conta {
             Some(texto) => Some(Id::de_texto(&texto)?),
@@ -180,16 +203,7 @@ impl Banco {
     /// As categorias vivas e em uso mais frequentes nos ultimos [`Habitos::JANELA`] lancamentos do sinal pedido;
     /// no empate, a usada por ultimo vem antes.
     fn categorias_mais_usadas(&self, espaco: Id, sinal: &str) -> Result<Vec<Id>, Erro> {
-        let mut consulta = self.con.prepare(&format!(
-            "SELECT r.categoria_id FROM
-                (SELECT categoria_id, id FROM lancamento
-                 WHERE espaco_id = ?1 AND excluido = 0 AND {sinal} AND categoria_id IS NOT NULL
-                 ORDER BY id DESC LIMIT ?2) r
-             JOIN categoria c ON c.id = r.categoria_id AND c.excluido = 0 AND c.arquivada = 0
-             GROUP BY r.categoria_id
-             ORDER BY count(*) DESC, max(r.id) DESC
-             LIMIT ?3"
-        ))?;
+        let mut consulta = self.con.prepare(&mais_usadas(sinal))?;
         let linhas = consulta.query_map(
             (espaco.to_string(), Habitos::JANELA, Habitos::CATEGORIAS),
             |l| l.get::<_, String>(0),
@@ -210,18 +224,9 @@ impl Banco {
                 .query_row(sql, (conta.id.to_string(), &ate), |l| l.get(0))?;
             Ok(Dinheiro::de_centavos(centavos))
         };
-        let lancado = soma(
-            "SELECT coalesce(sum(valor), 0) FROM lancamento
-             WHERE conta_id = ?1 AND excluido = 0 AND (?2 IS NULL OR data <= ?2)",
-        )?;
-        let entrou = soma(
-            "SELECT coalesce(sum(valor), 0) FROM transferencia
-             WHERE destino_id = ?1 AND excluido = 0 AND (?2 IS NULL OR data <= ?2)",
-        )?;
-        let saiu = soma(
-            "SELECT coalesce(sum(valor), 0) FROM transferencia
-             WHERE origem_id = ?1 AND excluido = 0 AND (?2 IS NULL OR data <= ?2)",
-        )?;
+        let lancado = soma(LANCADO)?;
+        let entrou = soma(ENTROU)?;
+        let saiu = soma(SAIU)?;
         Ok(Dinheiro::soma([conta.saldo_inicial, lancado, entrou])?.subtrair(saiu)?)
     }
 

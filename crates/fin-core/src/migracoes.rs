@@ -12,7 +12,7 @@ use fin_tipos::Relogio;
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 
 /// A versao do desenho das tabelas que este programa conhece.
-pub const ESQUEMA: u32 = 10;
+pub const ESQUEMA: u32 = 11;
 
 type Passo = fn(&Transaction<'_>) -> Result<(), Erro>;
 
@@ -28,6 +28,7 @@ const PASSOS: [Passo; ESQUEMA as usize] = [
     captura,
     nota_lida,
     cadastro_da_fixa,
+    leituras_rapidas,
 ];
 
 /// Leva o arquivo ate' o desenho de tabelas deste programa.
@@ -536,6 +537,40 @@ fn cadastro_da_fixa(tx: &Transaction<'_>) -> Result<(), Erro> {
             agora,
             agora.saturating_add(crate::operacoes::TOLERANCIA_DO_RELOGIO_MS),
         ),
+    )?;
+    Ok(())
+}
+
+/// Versao 11: o banco de anos responde na hora.
+///
+/// O lancamento guarda em `busca` a descricao dobrada ([`fin_tipos::texto::para_busca`]), que a linha digitada e a busca
+/// comparam: dobrar cada descricao a cada letra digitada lia o banco inteiro. Mudou a `para_busca`? Um passo novo refaz
+/// a coluna.
+///
+/// Os indices respondem sozinhos o que as telas pedem a cada gravacao, sem ir a' linha: a soma do saldo e das faturas
+/// (`lancamento_saldo`, e as duas pontas da transferencia), os habitos (`lancamento_criacao`), a identidade do extrato no
+/// lado da transferencia e o item da caixa que virou um registro. Tres deles tomam o lugar dos que so' tinham a conta e
+/// a data; o `id` logo depois da data mantem a ordem da lista de uma conta.
+fn leituras_rapidas(tx: &Transaction<'_>) -> Result<(), Erro> {
+    tx.execute_batch(
+        "DROP INDEX lancamento_conta_data;
+        DROP INDEX transferencia_origem_data;
+        DROP INDEX transferencia_destino_data;
+
+        ALTER TABLE lancamento ADD COLUMN busca TEXT NOT NULL DEFAULT '';
+        UPDATE lancamento SET busca = dobra(descricao);
+
+        CREATE INDEX lancamento_saldo ON lancamento (conta_id, data, id, excluido, valor, fatura);
+        CREATE INDEX lancamento_criacao ON lancamento (espaco_id, id, excluido, valor, categoria_id);
+        CREATE INDEX lancamento_busca ON lancamento (espaco_id, busca);
+        CREATE INDEX transferencia_origem ON transferencia (origem_id, data, id, excluido, valor);
+        CREATE INDEX transferencia_destino ON transferencia (destino_id, data, id, excluido, valor);
+        CREATE INDEX transferencia_fitid_origem ON transferencia (origem_id, fitid_origem)
+            WHERE fitid_origem IS NOT NULL;
+        CREATE INDEX transferencia_fitid_destino ON transferencia (destino_id, fitid_destino)
+            WHERE fitid_destino IS NOT NULL;
+        CREATE INDEX caixa_lancamento ON caixa (lancamento_id) WHERE lancamento_id IS NOT NULL;
+        CREATE INDEX caixa_transferencia ON caixa (transferencia_id) WHERE transferencia_id IS NOT NULL;",
     )?;
     Ok(())
 }
