@@ -5,10 +5,12 @@
 //! Cada registro e a tabela dele: como e' lido, como e' gravado e o que ele exige dos outros registros.
 
 use crate::Erro;
+use fin_tipos::texto::para_busca;
 use fin_tipos::{
-    CamposLancamento, CamposTransferencia, Categoria, Competencia, Conta, Data, Dinheiro, Espaco,
-    Frequencia, Id, Instante, Invalido, Lancamento, Mes, MoldePlanilha, Natureza, Objetivo, Pulo,
-    Recorrencia, Registro, RegraDeCategoria, Teto, TipoConta, TipoEspaco, Transferencia,
+    Campos, CamposConta, CamposLancamento, CamposRecorrencia, CamposTransferencia, Categoria,
+    Competencia, Conta, Data, Dinheiro, Espaco, Frequencia, Id, Instante, Invalido, Lancamento,
+    Mes, MoldePlanilha, Natureza, Objetivo, Pulo, Recorrencia, Registro, RegraDeCategoria, Teto,
+    TipoConta, TipoEspaco, Transferencia,
 };
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Params, Row};
@@ -40,12 +42,13 @@ pub trait Tabela: Registro {
 
     /// Completa a mudanca com o que o nucleo calcula a partir dos outros registros (a fatura de um lancamento de
     /// cartao), antes de ela virar operacao: assim a operacao gravada ja' leva o resultado, e quem a recebe em
-    /// outro aparelho chega ao mesmo registro sem refazer a conta.
+    /// outro aparelho chega ao mesmo registro sem refazer a conta. `agora` e' a hora do aparelho.
     fn completar(
         campos: Self::Campos,
         _antes: Option<&Self>,
         _espaco: Id,
         _con: &Connection,
+        _agora: Instante,
     ) -> Result<Self::Campos, Erro> {
         Ok(campos)
     }
@@ -296,7 +299,9 @@ impl Tabela for Conta {
              UNION ALL
              SELECT 1 FROM conta WHERE conta_pagamento_id = ?1 AND excluido = 0
              UNION ALL
-             SELECT 1 FROM objetivo WHERE conta_id = ?1 AND excluido = 0",
+             SELECT 1 FROM objetivo WHERE conta_id = ?1 AND excluido = 0
+             UNION ALL
+             SELECT 1 FROM caixa WHERE conta_id = ?1 AND situacao = 'pendente'",
             [self.id.to_string()],
         )
     }
@@ -311,6 +316,33 @@ impl Tabela for Conta {
             }
         }
         Ok(())
+    }
+
+    /// A conta que guarda uma meta ou paga um cartao nao vira cartao: o saldo dela passaria a ser divida, e a meta e o
+    /// cartao que a citam nao se alterariam mais. Conferido so' quando o tipo muda.
+    fn completar(
+        campos: CamposConta,
+        antes: Option<&Self>,
+        _espaco: Id,
+        con: &Connection,
+        _agora: Instante,
+    ) -> Result<CamposConta, Erro> {
+        let vira_cartao = campos.tipo == Some(TipoConta::Cartao)
+            && antes.is_some_and(|a| a.tipo != TipoConta::Cartao);
+        let (true, Some(conta)) = (vira_cartao, antes) else {
+            return Ok(campos);
+        };
+        let citada = existe(
+            con,
+            "SELECT 1 FROM objetivo WHERE conta_id = ?1 AND excluido = 0
+             UNION ALL
+             SELECT 1 FROM conta WHERE conta_pagamento_id = ?1 AND excluido = 0",
+            [conta.id.to_string()],
+        )?;
+        if citada {
+            return Err(Erro::TipoDaConta);
+        }
+        Ok(campos)
     }
 }
 
@@ -444,15 +476,16 @@ impl Tabela for Lancamento {
             "INSERT INTO lancamento
                 (id, espaco_id, conta_id, categoria_id, valor, data, descricao,
                  criado_em, alterado_em, excluido, fatura, grupo_id, parcela, parcelas,
-                 recorrencia_id, competencia, fitid, chave)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
+                 recorrencia_id, competencia, fitid, chave, busca)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)
              ON CONFLICT (id) DO UPDATE SET
                 conta_id = excluded.conta_id, categoria_id = excluded.categoria_id,
                 valor = excluded.valor, data = excluded.data, descricao = excluded.descricao,
                 alterado_em = excluded.alterado_em, excluido = excluded.excluido,
                 fatura = excluded.fatura, grupo_id = excluded.grupo_id, parcela = excluded.parcela,
                 parcelas = excluded.parcelas, recorrencia_id = excluded.recorrencia_id,
-                competencia = excluded.competencia, fitid = excluded.fitid, chave = excluded.chave",
+                competencia = excluded.competencia, fitid = excluded.fitid, chave = excluded.chave,
+                busca = excluded.busca",
             rusqlite::params![
                 self.id.to_string(),
                 self.espaco.to_string(),
@@ -472,6 +505,7 @@ impl Tabela for Lancamento {
                 self.competencia.map(|c| c.to_string()),
                 &self.fitid,
                 &self.chave,
+                para_busca(&self.descricao),
             ],
         )
     }
@@ -522,7 +556,9 @@ impl Tabela for Lancamento {
     }
 
     /// Lancamento em cartao com ciclo recebe a fatura da data dele quando nasce, ou quando muda de conta ou de data
-    /// sem trazer a fatura; saindo do cartao, perde a fatura. Fatura trazida pela mudanca e' respeitada.
+    /// sem trazer a fatura; saindo do cartao, perde a fatura. Fatura trazida pela mudanca e' respeitada. A conta que
+    /// deixou de ser cartao fica com as compras como estavam; cada uma perde a fatura na primeira mudanca, senao nem a
+    /// descricao dela se editaria.
     ///
     /// A identidade do extrato (do banco ou a chave da linha) e' de um lancamento vivo so' na conta: conferido
     /// quando a mudanca da' a identidade, muda a conta de quem a tem ou restaura quem a tem. Editar outro campo nao
@@ -532,6 +568,7 @@ impl Tabela for Lancamento {
         antes: Option<&Self>,
         espaco: Id,
         con: &Connection,
+        _agora: Instante,
     ) -> Result<CamposLancamento, Erro> {
         let restaura = campos.excluido == Some(false) && antes.is_some_and(|a| a.excluido);
         let muda_a_conta = campos
@@ -562,7 +599,17 @@ impl Tabela for Lancamento {
             }
         }
         let mudou_conta_ou_data = campos.conta.is_some() || campos.data.is_some();
-        if campos.fatura.is_some() || (antes.is_some() && !mudou_conta_ou_data) {
+        if campos.fatura.is_some() {
+            return Ok(campos);
+        }
+        if let (Some(antes), false) = (antes, mudou_conta_ou_data) {
+            // excluir nao confere nada, e so' poe a marca
+            if antes.fatura.is_some()
+                && campos.excluido != Some(true)
+                && ler::<Conta>(con, antes.conta)?.is_some_and(|c| c.tipo != TipoConta::Cartao)
+            {
+                campos.fatura = Some(None);
+            }
             return Ok(campos);
         }
         let (Some(conta), Some(data)) = (
@@ -583,6 +630,26 @@ impl Tabela for Lancamento {
     }
 }
 
+/// Um registro vivo da conta com a identidade. Uma procura por coluna: juntas num `OR`, elas nao usavam os indices da
+/// identidade, e cada linha confirmada lia a conta inteira.
+pub(crate) const IDENTIDADE_EM_USO: &str = "SELECT 1 FROM lancamento
+     WHERE conta_id = ?1 AND fitid = ?3 AND excluido = 0 AND id IS NOT ?2
+     UNION ALL
+     SELECT 1 FROM lancamento
+     WHERE conta_id = ?1 AND chave = ?4 AND excluido = 0 AND id IS NOT ?2
+     UNION ALL
+     SELECT 1 FROM transferencia
+     WHERE origem_id = ?1 AND fitid_origem = ?3 AND excluido = 0 AND id IS NOT ?2
+     UNION ALL
+     SELECT 1 FROM transferencia
+     WHERE origem_id = ?1 AND chave_origem = ?4 AND excluido = 0 AND id IS NOT ?2
+     UNION ALL
+     SELECT 1 FROM transferencia
+     WHERE destino_id = ?1 AND fitid_destino = ?3 AND excluido = 0 AND id IS NOT ?2
+     UNION ALL
+     SELECT 1 FROM transferencia
+     WHERE destino_id = ?1 AND chave_destino = ?4 AND excluido = 0 AND id IS NOT ?2";
+
 /// Outro registro vivo da conta (que nao seja `proprio`) ja' tem esta identidade do extrato: um lancamento dela ou
 /// o lado dela numa transferencia.
 pub(crate) fn identidade_em_uso(
@@ -597,14 +664,7 @@ pub(crate) fn identidade_em_uso(
     }
     existe(
         con,
-        "SELECT 1 FROM lancamento
-         WHERE conta_id = ?1 AND excluido = 0 AND id IS NOT ?2
-           AND (fitid = ?3 OR chave = ?4)
-         UNION ALL
-         SELECT 1 FROM transferencia
-         WHERE excluido = 0 AND id IS NOT ?2
-           AND ((origem_id = ?1 AND (fitid_origem = ?3 OR chave_origem = ?4))
-             OR (destino_id = ?1 AND (fitid_destino = ?3 OR chave_destino = ?4)))",
+        IDENTIDADE_EM_USO,
         (
             conta.to_string(),
             proprio.map(|p| p.to_string()),
@@ -691,6 +751,7 @@ impl Tabela for Transferencia {
         antes: Option<&Self>,
         _espaco: Id,
         con: &Connection,
+        _agora: Instante,
     ) -> Result<CamposTransferencia, Erro> {
         let restaura = campos.excluido == Some(false) && antes.is_some_and(|a| a.excluido);
         let vivo = campos.excluido != Some(true) && (restaura || antes.is_none_or(|a| !a.excluido));
@@ -777,7 +838,7 @@ impl Tabela for Recorrencia {
                 valor = excluded.valor, descricao = excluded.descricao,
                 frequencia = excluded.frequencia, intervalo = excluded.intervalo, dia = excluded.dia,
                 inicio = excluded.inicio, fim = excluded.fim, alterado_em = excluded.alterado_em,
-                excluido = excluded.excluido",
+                excluido = excluded.excluido, cadastro = excluded.cadastro",
             (
                 self.id.to_string(),
                 self.espaco.to_string(),
@@ -810,6 +871,27 @@ impl Tabela for Recorrencia {
             vivo_no_espaco::<Categoria>(con, categoria, self.espaco)?;
         }
         Ok(())
+    }
+
+    /// Mudada a repeticao (de mensal para semanal, de dois em dois meses para todo mes), as ocorrencias passam a ser
+    /// outras, e as do passado nunca foram devidas: a conta fixa conta de novo a partir de agora, como a recem
+    /// cadastrada. Mudar o dia do vencimento, o valor ou o fim nao mexe nisso: a atrasada continua devida.
+    fn completar(
+        mut campos: CamposRecorrencia,
+        antes: Option<&Self>,
+        espaco: Id,
+        _con: &Connection,
+        agora: Instante,
+    ) -> Result<CamposRecorrencia, Erro> {
+        let Some(antes) = antes else {
+            return Ok(campos);
+        };
+        let depois = campos.sobre(Some(antes), antes.id, espaco, agora)?;
+        // a regra que nao passa na conferencia e' recusada logo adiante, com o erro dela
+        if depois.regra().conferir().is_ok() && !antes.regra().mesma_sequencia(&depois.regra()) {
+            campos.cadastro = Some(agora.ms());
+        }
+        Ok(campos)
     }
 }
 

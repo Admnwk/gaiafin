@@ -88,6 +88,10 @@ pub struct Banco {
     pub(crate) relogio: fn() -> i64,
 }
 
+/// Quanto do arquivo fica na memoria, ja' decifrado, em KiB. O padrao (2 MB) nao segura nem os indices de um banco de
+/// anos, e cada gravacao decifrava tudo de novo. E' um teto: o banco pequeno ocupa so' o tamanho dele.
+const CACHE_KIB: i64 = 16 * 1024;
+
 /// Quantas vezes a troca para o modo WAL e' tentada de novo, e a pausa entre elas: juntas, a mesma espera de 5 s
 /// que os outros comandos fazem pela trava do arquivo.
 const TENTATIVAS_DO_WAL: u32 = 250;
@@ -218,6 +222,8 @@ impl Banco {
         con.pragma_update(None, "foreign_keys", true)
             .map_err(|e| no_passo("abrir/chaves_estrangeiras", e))?;
         ligar_wal(&con).map_err(|e| no_passo("abrir/wal", e))?;
+        con.pragma_update(None, "cache_size", -CACHE_KIB)
+            .map_err(|e| no_passo("abrir/cache", e))?;
         // `dobra(texto)`: o texto em minusculas e sem acento, para a busca comparar como quem usa escreve
         con.create_scalar_function(
             "dobra",

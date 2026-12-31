@@ -153,7 +153,7 @@ pub(crate) fn mudar_na<T: Tabela>(
             .or(espaco)
             .ok_or(Erro::Referencia)?
     };
-    let campos = T::completar(campos, antes.as_ref(), espaco, con)?;
+    let campos = T::completar(campos, antes.as_ref(), espaco, con, Instante::de_ms(agora))?;
     let depois = campos.sobre(antes.as_ref(), alvo, espaco, relogio.instante())?;
     let mudanca = campos.mudanca();
     let exclusao = depois.excluido() && antes.is_some();

@@ -13,7 +13,7 @@ use fin_core::banco::Banco;
 use fin_core::tipos::{
     CamposLancamento, CamposTransferencia, Categoria, Data, Id, Lancamento, Natureza, Transferencia,
 };
-use fin_core::{Filtro, Movimento, Sentido, PAGINA_MAXIMA, PALAVRAS_DA_BUSCA};
+use fin_core::{Filtro, Movimento, Sentido, PAGINA_MAXIMA};
 
 /// A lista sem movimento nenhum.
 const NADA: [Id; 0] = [];
@@ -471,10 +471,18 @@ fn com_varias_palavras_todas_tem_de_aparecer() {
     // "de" aparece em tres descricoes
     assert_eq!(busca("de"), [m.l5, m.l3, m.l1]);
     assert_eq!(busca("de dezembro"), [m.l1]);
-    // so' as seis primeiras palavras contam: a setima, que nao existe em lugar nenhum, e' ignorada
-    assert_eq!(PALAVRAS_DA_BUSCA, 6);
-    assert_eq!(busca("de de de de de de zzzz"), [m.l5, m.l3, m.l1]);
-    assert_eq!(busca("de de de de de zzzz"), NADA);
+    // todas contam, por mais que sejam: a setima que nao existe em lugar nenhum nao acha nada
+    assert_eq!(busca("de de de de de de zzzz"), NADA);
+    assert_eq!(busca("d e s a b f g zzzz"), NADA);
+    assert_eq!(busca("d de sab sabado fei feira car carteira"), [m.l3]);
+    // o texto colado por engano na busca nao derruba nem demora: nada tem tantas palavras diferentes
+    let colado: String = (0..5000).map(|n| format!("p{n}x ")).collect();
+    assert_eq!(busca(&colado), NADA);
+    // muitas palavras diferentes, ainda dentro do que caberia: a consulta aguenta
+    let muitas: String = (b'a'..=b'z')
+        .flat_map(|x| (b'a'..=b'n').map(move |y| format!("{}{} ", char::from(x), char::from(y))))
+        .collect();
+    assert_eq!(busca(&muitas), NADA);
     // a busca junta com os outros filtros
     let do_banco = Filtro {
         conta: Some(m.conta_do_banco),

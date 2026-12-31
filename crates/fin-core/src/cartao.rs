@@ -71,6 +71,11 @@ pub struct Cartao {
     pub faturas: Vec<Fatura>,
 }
 
+/// O lancado no cartao por fatura, e por dia o que nao tem fatura gravada. Sai inteiro do indice, sem ir a' linha.
+pub(crate) const SOMAS_DAS_FATURAS: &str = "SELECT fatura, min(data), sum(valor) FROM lancamento
+     WHERE conta_id = ?1 AND excluido = 0
+     GROUP BY fatura, CASE WHEN fatura IS NULL THEN data END";
+
 impl Banco {
     /// Lanca uma compra em `parcelas` parcelas, numa transacao so'. O valor e' repartido sem perder centavo (as
     /// primeiras parcelas levam a sobra); a parcela `k` fica com a data da compra mais `k` meses e, no cartao, com
@@ -215,18 +220,16 @@ impl Banco {
     ) -> Result<Cartao, Erro> {
         let conta: Conta = self.obter(conta)?;
         let ciclo = conta.ciclo().ok_or(Erro::Fatura)?;
-        let lancamentos: Vec<Lancamento> =
-            listar(&self.con, "conta_id = ?1", [conta.id.to_string()])?;
         let mut por_fatura: BTreeMap<Mes, Dinheiro> = BTreeMap::new();
         por_fatura.insert(ciclo.fatura_da_compra(hoje)?, Dinheiro::ZERO);
-        for l in &lancamentos {
-            let mes = match l.fatura {
+        for (fatura, data, valor) in self.somas_das_faturas(conta.id)? {
+            let mes = match fatura {
                 Some(mes) => mes,
-                None => ciclo.fatura_da_compra(l.data)?,
+                None => ciclo.fatura_da_compra(data)?,
             };
             let total = por_fatura.entry(mes).or_insert(Dinheiro::ZERO);
             // a compra entra negativa na conta e positiva na fatura
-            *total = total.subtrair(l.valor)?;
+            *total = total.subtrair(valor)?;
         }
         for (mes, valor) in previsto {
             let total = por_fatura.entry(*mes).or_insert(Dinheiro::ZERO);
@@ -310,6 +313,23 @@ impl Banco {
             }
         }
         Ok(da_fatura)
+    }
+
+    /// O lancado no cartao, somado por fatura; o sem fatura gravada, por dia.
+    fn somas_das_faturas(&self, conta: Id) -> Result<Vec<(Option<Mes>, Data, Dinheiro)>, Erro> {
+        let mut consulta = self.con.prepare(SOMAS_DAS_FATURAS)?;
+        let mut linhas = consulta.query([conta.to_string()])?;
+        let mut somas = Vec::new();
+        while let Some(l) = linhas.next()? {
+            let fatura: Option<String> = l.get(0)?;
+            let data: String = l.get(1)?;
+            somas.push((
+                fatura.map(|mes| Mes::de_iso(&mes)).transpose()?,
+                Data::de_iso(&data)?,
+                Dinheiro::de_centavos(l.get(2)?),
+            ));
+        }
+        Ok(somas)
     }
 
     /// Os pagamentos do cartao feitos ate' o dia `hoje` e os marcados para depois. Uma leitura so': o pagamento que outra

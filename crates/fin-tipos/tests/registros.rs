@@ -2385,7 +2385,8 @@ fn transferencia_guarda_a_identidade_de_cada_lado_e_recusa_banco_sem_chave() {
     }
 }
 
-/// O cadastro e' o dia de verdade em que a conta fixa nasceu: entra na criacao, vai na mudanca e nao muda depois.
+/// O cadastro e' o dia de verdade em que a conta fixa nasceu: entra na criacao e vai na mudanca. Depois, so' muda quando a
+/// mudanca o traz (o nucleo o renova quando a repeticao muda).
 #[test]
 fn o_cadastro_da_recorrencia_e_o_de_quando_ela_nasceu() {
     let nasceu = campos_da_recorrencia().ao_nascer(ANTES);
@@ -2393,9 +2394,15 @@ fn o_cadastro_da_recorrencia_e_o_de_quando_ela_nasceu() {
     assert_eq!((criada.cadastro, criada.criado_em), (Some(ANTES), DEPOIS));
     let json = serde_json::to_value(nasceu.mudanca()).expect("json");
     assert_eq!(json["campos"]["cadastro"], ANTES.ms());
-    let mudada = campos_da_recorrencia()
-        .ao_nascer(DEPOIS)
-        .sobre(Some(&criada), id(6), id(1), DEPOIS)
-        .expect("alterar");
-    assert_eq!(mudada.cadastro, Some(ANTES));
+    let mudar = |campos: CamposRecorrencia| {
+        campos
+            .sobre(Some(&criada), id(6), id(1), DEPOIS)
+            .expect("alterar")
+            .cadastro
+    };
+    assert_eq!(mudar(campos_da_recorrencia()), Some(ANTES));
+    assert_eq!(
+        mudar(campos_da_recorrencia().ao_nascer(DEPOIS)),
+        Some(DEPOIS)
+    );
 }

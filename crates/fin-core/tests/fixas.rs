@@ -1049,3 +1049,168 @@ fn o_relogio_que_esteve_adiantado_nao_some_com_a_conta_fixa_nova() {
     );
     assert_eq!(datas(&b.banco), ["2026-12-09", "2027-01-09"]);
 }
+
+/// O dia do ultimo teste de mudanca de regra: 2026-12-30 12:00 UTC.
+fn fim_de_dezembro() -> i64 {
+    1_798_632_000_000
+}
+
+/// As datas das previstas de 2026 ate' janeiro de 2027, vistas em 30/12/2026.
+fn ate_janeiro(banco: &Banco, espaco: Id) -> Vec<String> {
+    previstas(banco, espaco, "1900-01-01", "2027-01-31", "2026-12-30")
+        .into_iter()
+        .map(|(d, _, _)| d)
+        .collect()
+}
+
+/// O nome, a repeticao de antes (com o dia do vencimento) e o intervalo dela, a mudanca e as datas que ficam previstas.
+type CasoDeRepeticao = (
+    &'static str,
+    (Frequencia, Option<u8>),
+    u8,
+    CamposRecorrencia,
+    &'static [&'static str],
+);
+
+#[test]
+fn mudar_a_repeticao_nao_inventa_atrasadas() {
+    let casos: [CasoDeRepeticao; 4] = [
+        // toda segunda-feira, a partir de agora: as 52 do ano ja' vivido nao sao divida
+        (
+            "mensal vira semanal",
+            (Frequencia::Mensal, Some(5)),
+            1,
+            CamposRecorrencia {
+                frequencia: Some(Frequencia::Semanal),
+                dia: Some(None),
+                ..Default::default()
+            },
+            &["2027-01-04", "2027-01-11", "2027-01-18", "2027-01-25"],
+        ),
+        // os meses que o intervalo pulava nao ficam devendo
+        (
+            "de dois em dois meses vira todo mes",
+            (Frequencia::Mensal, Some(5)),
+            2,
+            CamposRecorrencia {
+                intervalo: Some(1),
+                ..Default::default()
+            },
+            &["2027-01-05"],
+        ),
+        // o dia da semana mudou: outra sequencia de dias
+        (
+            "a semanal muda de dia",
+            (Frequencia::Semanal, None),
+            1,
+            CamposRecorrencia {
+                inicio: Some(dia("2026-01-08")),
+                ..Default::default()
+            },
+            &[
+                "2026-12-31",
+                "2027-01-07",
+                "2027-01-14",
+                "2027-01-21",
+                "2027-01-28",
+            ],
+        ),
+        (
+            "mensal vira anual",
+            (Frequencia::Mensal, Some(5)),
+            1,
+            CamposRecorrencia {
+                frequencia: Some(Frequencia::Anual),
+                ..Default::default()
+            },
+            &["2027-01-05"],
+        ),
+    ];
+    for (nome, (frequencia, dia_do_mes), intervalo, mudanca, esperadas) in casos {
+        let mut b = bancada();
+        let casa = espaco(&mut b.banco, "Casa").id;
+        let corrente = conta(&mut b.banco, casa, "Corrente").id;
+        let conta_fixa = fixa(
+            &mut b.banco,
+            casa,
+            corrente,
+            "Diarista",
+            -15_000,
+            (frequencia, dia_do_mes, "2026-01-05"),
+        );
+        b.banco
+            .alterar::<CamposRecorrencia>(
+                conta_fixa.id,
+                CamposRecorrencia {
+                    intervalo: Some(intervalo),
+                    ..Default::default()
+                },
+            )
+            .expect("intervalo");
+        for p in b
+            .banco
+            .previstas(
+                casa,
+                dia("1900-01-01"),
+                dia("2026-12-30"),
+                dia("2026-12-30"),
+            )
+            .expect("previstas")
+        {
+            b.banco
+                .confirmar(conta_fixa.id, p.competencia, CamposLancamento::default())
+                .expect("em dia");
+        }
+        b.banco = b.banco.com_relogio(fim_de_dezembro);
+        b.banco
+            .alterar::<CamposRecorrencia>(conta_fixa.id, mudanca)
+            .expect("mudar a repeticao");
+        assert_eq!(ate_janeiro(&b.banco, casa), esperadas, "{nome}");
+        // o outro aparelho, que so' recebe as operacoes, ve a mesma agenda
+        let mut outro = bancada();
+        let operacoes = b.banco.operacoes().expect("operacoes");
+        outro.banco = outro.banco.com_relogio(fim_de_dezembro);
+        outro.banco.receber(&operacoes).expect("receber");
+        assert_eq!(ate_janeiro(&outro.banco, casa), esperadas, "{nome}: outro");
+    }
+}
+
+#[test]
+fn mudar_o_que_nao_e_a_sequencia_mantem_as_atrasadas() {
+    // o dia do vencimento, o valor, o fim, e o inicio que cai na mesma sequencia: a atrasada continua devida
+    let mudancas = [
+        CamposRecorrencia {
+            dia: Some(Some(10)),
+            ..Default::default()
+        },
+        CamposRecorrencia {
+            valor: Some(c(-20_000)),
+            ..Default::default()
+        },
+        CamposRecorrencia {
+            inicio: Some(dia("2026-03-05")),
+            frequencia: Some(Frequencia::Mensal),
+            intervalo: Some(1),
+            ..Default::default()
+        },
+    ];
+    for mudanca in mudancas {
+        let mut b = bancada();
+        let casa = espaco(&mut b.banco, "Casa").id;
+        let corrente = conta(&mut b.banco, casa, "Corrente").id;
+        let conta_fixa = fixa(
+            &mut b.banco,
+            casa,
+            corrente,
+            "Aluguel",
+            -15_000,
+            (Frequencia::Mensal, Some(5), "2026-01-05"),
+        );
+        b.banco = b.banco.com_relogio(fim_de_dezembro);
+        b.banco
+            .alterar::<CamposRecorrencia>(conta_fixa.id, mudanca.clone())
+            .expect("mudar");
+        let datas = ate_janeiro(&b.banco, casa);
+        assert!(datas.len() >= 11, "{mudanca:?}: {datas:?}");
+    }
+}

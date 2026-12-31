@@ -21,6 +21,8 @@ mod captura;
 mod cartao;
 mod comeco;
 mod consultas;
+#[cfg(test)]
+mod consultas_rapidas;
 pub mod copia;
 pub mod diagnostico;
 mod erro;
@@ -51,7 +53,7 @@ pub use erro::Erro;
 pub use fixas::{Prevista, Sugestao};
 pub use futuro::{DiaProjetado, PROJECAO_MAXIMA_DIAS};
 pub use importacao::{identidade_do_arquivo, Formato, Importacao, ItemDaCaixa};
-pub use movimentos::{Filtro, Movimento, Sentido, PAGINA_MAXIMA, PALAVRAS_DA_BUSCA};
+pub use movimentos::{Filtro, Movimento, Sentido, PAGINA_MAXIMA};
 pub use notas::{Loja, NotaConhecida, CHAVE_DA_NOTA, CNPJ};
 pub use operacoes::TOLERANCIA_DO_RELOGIO_MS;
 pub use rascunho::{Escolhido, Rascunho, ValorEmDuvida};

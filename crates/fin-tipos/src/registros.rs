@@ -1068,7 +1068,8 @@ pub struct CamposRecorrencia {
     /// Ate' quando: `Some(None)` tira o fim.
     #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "presente")]
     pub fim: Option<Option<Data>>,
-    /// Quando foi cadastrada, em milissegundos desde 1970 pela hora do aparelho: so' na criacao.
+    /// Desde quando conta, em milissegundos desde 1970 pela hora do aparelho: quando foi cadastrada ou quando a
+    /// repeticao mudou. Quem preenche e' o nucleo.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cadastro: Option<i64>,
     /// A marca de exclusao.
@@ -1136,10 +1137,10 @@ impl Campos for CamposRecorrencia {
             dia: manter_opcional(&self.dia, atual.map(|a| &a.dia)),
             inicio: manter(self.inicio, atual.map(|a| a.inicio))?,
             fim: manter_opcional(&self.fim, atual.map(|a| &a.fim)),
-            cadastro: match atual {
-                Some(a) => a.cadastro,
-                None => self.cadastro.map(Instante::de_ms),
-            },
+            cadastro: self
+                .cadastro
+                .map(Instante::de_ms)
+                .or(atual.and_then(|a| a.cadastro)),
             criado_em: atual.map_or(quando, |a| a.criado_em),
             alterado_em: quando,
             excluido: self.excluido.or(atual.map(|a| a.excluido)).unwrap_or(false), // CALADO-OK: registro sem a marca nasce nao excluido

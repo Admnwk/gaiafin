@@ -74,6 +74,12 @@ pub struct Rascunho {
     pub descricao: String,
 }
 
+/// A conta e a categoria do ultimo lancamento criado no espaco com a descricao (ja' dobrada). Roda enquanto quem usa
+/// digita: sai do indice da `busca`.
+pub(crate) const ULTIMO_COM_A_DESCRICAO: &str = "SELECT conta_id, categoria_id FROM lancamento
+     WHERE espaco_id = ?1 AND busca = ?2 AND excluido = 0
+     ORDER BY id DESC LIMIT 1";
+
 /// O quanto uma palavra se parece com um nome.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Parecido {
@@ -185,6 +191,13 @@ fn com_centavos(palavras: &[&str], i: usize) -> String {
     let mut escritas = palavras.to_vec();
     escritas[i] = &numero;
     escritas.join(" ")
+}
+
+/// O ultimo lancamento vivo da conta ou da categoria.
+pub(crate) fn ultimo_uso(coluna: &str) -> String {
+    format!(
+        "SELECT id FROM lancamento WHERE {coluna} = ?1 AND excluido = 0 ORDER BY id DESC LIMIT 1"
+    )
 }
 
 impl Banco {
@@ -349,29 +362,42 @@ impl Banco {
         id_e_nome: fn(&T) -> (Id, &str),
         coluna: &str,
     ) -> Result<Option<(Parecido, Id)>, Erro> {
-        let mut melhor: Option<(Parecido, Option<String>, Id)> = None;
-        for registro in registros {
-            let (id, nome) = id_e_nome(registro);
-            let Some(quanto) = parecido(palavra, nome) else {
-                continue;
+        let parecidos: Vec<(Parecido, Id)> = registros
+            .iter()
+            .filter_map(|registro| {
+                let (id, nome) = id_e_nome(registro);
+                parecido(palavra, nome).map(|quanto| (quanto, id))
+            })
+            .collect();
+        let Some(melhor) = parecidos.iter().map(|(quanto, _)| *quanto).max() else {
+            return Ok(None);
+        };
+        let empatados: Vec<Id> = parecidos
+            .into_iter()
+            .filter(|(quanto, _)| *quanto == melhor)
+            .map(|(_, id)| id)
+            .collect();
+        // o uso so' se le para desempatar: quase sempre um nome so' serve
+        let mut ganhou: Option<(Option<String>, Id)> = None;
+        for id in &empatados {
+            let ultimo_uso = if empatados.len() > 1 {
+                self.ultimo_uso(coluna, *id)?
+            } else {
+                None
             };
-            if melhor.as_ref().is_some_and(|(q, _, _)| quanto < *q) {
-                continue;
-            }
-            let ultimo_uso: Option<String> = self.con.query_row(
-                &format!("SELECT max(id) FROM lancamento WHERE {coluna} = ?1 AND excluido = 0"),
-                [id.to_string()],
-                |l| l.get(0),
-            )?;
-            let ganha = match &melhor {
-                None => true,
-                Some((q, uso, _)) => quanto > *q || ultimo_uso > *uso,
-            };
-            if ganha {
-                melhor = Some((quanto, ultimo_uso, id));
+            if ganhou.as_ref().is_none_or(|(uso, _)| ultimo_uso > *uso) {
+                ganhou = Some((ultimo_uso, *id));
             }
         }
-        Ok(melhor.map(|(quanto, _, id)| (quanto, id)))
+        Ok(ganhou.map(|(_, id)| (melhor, id)))
+    }
+
+    /// O ultimo lancamento vivo com este valor na coluna.
+    fn ultimo_uso(&self, coluna: &str, id: Id) -> Result<Option<String>, Erro> {
+        Ok(self
+            .con
+            .query_row(&ultimo_uso(coluna), [id.to_string()], |l| l.get(0))
+            .optional()?)
     }
 
     /// A conta e a categoria do ultimo lancamento criado no espaco com esta descricao (comparada dobrada).
@@ -383,9 +409,7 @@ impl Banco {
         let linha: Option<(String, Option<String>)> = self
             .con
             .query_row(
-                "SELECT conta_id, categoria_id FROM lancamento
-                 WHERE espaco_id = ?1 AND excluido = 0 AND dobra(descricao) = ?2
-                 ORDER BY id DESC LIMIT 1",
+                ULTIMO_COM_A_DESCRICAO,
                 (espaco.to_string(), para_busca(descricao)),
                 |l| Ok((l.get(0)?, l.get(1)?)),
             )

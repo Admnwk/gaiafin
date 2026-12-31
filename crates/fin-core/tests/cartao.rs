@@ -10,7 +10,10 @@ mod comum;
 use comum::{
     bancada, c, campos_do_lancamento, cartao, conta, dia, espaco, lancamento, transferencia,
 };
-use fin_core::tipos::{CamposConta, CamposLancamento, Conta, Id, Invalido, Lancamento, Mes};
+use fin_core::tipos::{
+    CamposConta, CamposLancamento, CamposObjetivo, Conta, Id, Invalido, Lancamento, Mes, Objetivo,
+    TipoConta,
+};
 use fin_core::{Erro, SituacaoDaFatura};
 
 fn m(texto: &str) -> Mes {
@@ -910,4 +913,119 @@ fn o_que_sai_do_cartao_por_transferencia_entra_na_fatura_do_dia_dele() {
             "{hoje}"
         );
     }
+}
+
+#[test]
+fn a_compra_do_cartao_que_virou_corrente_ainda_se_edita_exclui_e_restaura() {
+    let mut b = bancada();
+    let casa = espaco(&mut b.banco, "Casa").id;
+    let visa = cartao(&mut b.banco, casa, 10, 17, None).id;
+    let editada = lancamento(&mut b.banco, casa, visa, -5000, "2026-12-05");
+    let excluida = lancamento(&mut b.banco, casa, visa, -700, "2026-12-06");
+    assert_eq!(editada.fatura, Some(m("2026-12")));
+    b.banco
+        .alterar::<CamposConta>(
+            visa,
+            CamposConta {
+                tipo: Some(TipoConta::Corrente),
+                dia_fechamento: Some(None),
+                dia_vencimento: Some(None),
+                ..Default::default()
+            },
+        )
+        .expect("virar corrente");
+    // a fatura nao diz mais nada: sai na primeira edicao, e o resto da compra fica
+    let nova: Lancamento = b
+        .banco
+        .alterar(
+            editada.id,
+            CamposLancamento {
+                descricao: Some("Padaria".to_string()),
+                ..Default::default()
+            },
+        )
+        .expect("editar");
+    assert_eq!((nova.fatura, nova.valor), (None, editada.valor));
+    b.banco
+        .excluir::<Lancamento>(excluida.id)
+        .expect("excluir a compra");
+    let de_volta: Lancamento = b.banco.restaurar(excluida.id).expect("restaurar");
+    assert_eq!((de_volta.fatura, de_volta.excluido), (None, false));
+    // a fatura pedida de proposito fora do cartao continua recusada
+    assert_eq!(
+        b.banco.alterar::<CamposLancamento>(
+            editada.id,
+            CamposLancamento {
+                fatura: Some(Some(m("2026-12"))),
+                ..Default::default()
+            },
+        ),
+        Err(Erro::Fatura)
+    );
+}
+
+#[test]
+fn a_conta_que_guarda_meta_ou_paga_cartao_nao_vira_cartao() {
+    let mut b = bancada();
+    let casa = espaco(&mut b.banco, "Casa").id;
+    let visa = cartao(&mut b.banco, casa, 10, 17, None).id;
+    let pagadora = conta(&mut b.banco, casa, "Corrente").id;
+    let reserva = conta(&mut b.banco, casa, "Reserva").id;
+    b.banco
+        .alterar::<CamposConta>(
+            visa,
+            CamposConta {
+                conta_pagamento: Some(Some(pagadora)),
+                ..Default::default()
+            },
+        )
+        .expect("a corrente paga o cartao");
+    let meta: Objetivo = b
+        .banco
+        .criar(
+            casa,
+            CamposObjetivo {
+                nome: Some("Viagem".to_string()),
+                alvo: Some(c(100_000)),
+                inicio: Some(m("2026-12")),
+                prazo: Some(m("2027-12")),
+                conta: Some(reserva),
+                ..Default::default()
+            },
+        )
+        .expect("meta");
+    let virar = |b: &mut fin_core::banco::Banco, conta: Id| {
+        b.alterar::<CamposConta>(
+            conta,
+            CamposConta {
+                tipo: Some(TipoConta::Cartao),
+                dia_fechamento: Some(Some(5)),
+                dia_vencimento: Some(Some(12)),
+                ..Default::default()
+            },
+        )
+        .map(|_| ())
+    };
+    assert_eq!(virar(&mut b.banco, pagadora), Err(Erro::TipoDaConta));
+    assert_eq!(virar(&mut b.banco, reserva), Err(Erro::TipoDaConta));
+    assert_eq!(Erro::TipoDaConta.codigo(), "conta.tipo");
+    // outro tipo que nao e' cartao pode, e o cartao que ja' e' cartao continua alteravel
+    assert!(b
+        .banco
+        .alterar::<CamposConta>(
+            reserva,
+            CamposConta {
+                tipo: Some(TipoConta::Poupanca),
+                ..Default::default()
+            },
+        )
+        .is_ok());
+    assert_eq!(virar(&mut b.banco, visa), Ok(()));
+    // sem a meta e sem o cartao, as duas podem
+    b.banco
+        .excluir::<Objetivo>(meta.id)
+        .expect("excluir a meta");
+    b.banco.excluir::<Conta>(visa).expect("excluir o cartao");
+    assert_eq!(virar(&mut b.banco, reserva), Ok(()));
+    assert_eq!(virar(&mut b.banco, pagadora), Ok(()));
 }
