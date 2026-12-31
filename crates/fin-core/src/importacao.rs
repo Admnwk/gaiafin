@@ -987,6 +987,23 @@ impl Banco {
         resolver(&self.con, item, "descartada", Virou::Nada, agora)
     }
 
+    /// Desfaz [`Banco::descartar_item`]: o item volta para a caixa como estava.
+    ///
+    /// # Errors
+    /// [`Erro::NaoEncontrado`] se o item nao existir ou nao estiver descartado.
+    pub fn desfazer_descarte(&mut self, item: Id) -> Result<(), Erro> {
+        let mudou = self.con.execute(
+            "UPDATE caixa SET situacao = 'pendente', resolvido_em = NULL
+             WHERE id = ?1 AND situacao = 'descartada'",
+            [item.to_string()],
+        )?;
+        if mudou == 1 {
+            Ok(())
+        } else {
+            Err(Erro::NaoEncontrado)
+        }
+    }
+
     /// O aviso do banco e a linha do extrato, os dois pendentes, sao o mesmo gasto: o aviso sai da caixa e a linha do
     /// extrato fica para confirmar (o mesmo que acontece quando o extrato chega depois do aviso).
     ///

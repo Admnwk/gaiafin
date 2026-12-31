@@ -534,6 +534,26 @@ final casosDosRegistros = <Caso>[
     await c.n.descartarItem(item);
     await c.n.descartarItem(item);
   }),
+  Caso('desfazer o descarte', 'na caixa 1', (c) async {
+    final conta = await c.conta();
+    final item = (await c.extrato(conta, [linha()])).single.id;
+    await c.n.descartarItem(item);
+    await c.n.desfazerDescarte(item);
+    return 'na caixa ${(await c.daCaixa(conta)).length}';
+  }),
+  Caso('desfazer o descarte de item pendente', 'registro.nao_encontrado', (
+    c,
+  ) async {
+    final item = (await c.extrato(await c.conta(), [linha()])).single.id;
+    await c.n.desfazerDescarte(item);
+  }),
+  Caso('desfazer o descarte de item confirmado', 'registro.nao_encontrado', (
+    c,
+  ) async {
+    final item = (await c.extrato(await c.conta(), [linha()])).single.id;
+    await c.n.confirmarItem(item, const AjusteDoItem());
+    await c.n.desfazerDescarte(item);
+  }),
   Caso('importar em conta de outro espaco', 'registro.referencia', (c) async {
     final outro = await c.outroEspaco();
     await c.extrato(await outro.conta(), [linha()]);

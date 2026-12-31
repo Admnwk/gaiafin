@@ -285,6 +285,10 @@ class NucleoHostil implements Nucleo {
   Future<void> descartarItem(String item) => _vez(() => _n.descartarItem(item));
 
   @override
+  Future<void> desfazerDescarte(String item) =>
+      _vez(() => _n.desfazerDescarte(item));
+
+  @override
   Future<Movimento> casarItem(String item, String lancamento) =>
       _vez(() => _n.casarItem(item, lancamento));
 

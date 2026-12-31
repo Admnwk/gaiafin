@@ -725,6 +725,16 @@ mixin _Importacao on _Regras {
     _pendente(item).situacao = 'descartada';
   }
 
+  Future<void> desfazerDescarte(String item) async {
+    _gravar();
+    final descartado =
+        _imp.caixa
+            .where((i) => i.id == item && i.situacao == 'descartada')
+            .firstOrNull ??
+        (throw _naoEncontrado);
+    descartado.situacao = 'pendente';
+  }
+
   Future<Movimento> casarItem(String item, String lancamento) async {
     _gravar();
     final pendente = _pendente(item);

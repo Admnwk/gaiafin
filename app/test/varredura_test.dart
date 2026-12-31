@@ -46,6 +46,7 @@ const escritasDoNucleo = {
   'confirmarItem',
   'confirmarItens',
   'descartarItem',
+  'desfazerDescarte',
   'casarItem',
   'transferirItem',
   'casarTransferencia',
