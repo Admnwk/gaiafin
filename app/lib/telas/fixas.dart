@@ -385,6 +385,34 @@ bool mudaASequencia(DadosDaContaFixa antes, DadosDaContaFixa depois) {
   return distancia % passo != 0;
 }
 
+/// A atrasada da [competencia] deixa de existir com os dados novos: a repeticao e' outra, ou o dia dela ficou antes do
+/// comeco ou depois do fim.
+bool saiDaAgenda(
+  String competencia,
+  DadosDaContaFixa antes,
+  DadosDaContaFixa depois,
+) {
+  if (mudaASequencia(antes, depois)) return true;
+  final inicio = deIso(depois.inicio);
+  String noMes(int ano, int mes) {
+    final dia = depois.dia ?? inicio.day;
+    final ultimo = DateTime(ano, mes + 1, 0).day;
+    return paraIso(DateTime(ano, mes, dia < ultimo ? dia : ultimo));
+  }
+
+  final data = switch (depois.frequencia) {
+    Frequencia.semanal => competencia,
+    Frequencia.mensal => noMes(
+      int.parse(competencia.substring(0, 4)),
+      int.parse(competencia.substring(5, 7)),
+    ),
+    Frequencia.anual => noMes(int.parse(competencia), inicio.month),
+  };
+  final fim = depois.fim;
+  return data.compareTo(depois.inicio) < 0 ||
+      (fim != null && data.compareTo(fim) > 0);
+}
+
 /// Criar ou alterar uma conta fixa.
 class TelaFixa extends StatefulWidget {
   const TelaFixa({super.key, required this.sessao, this.fixa, this.rascunho});
@@ -497,10 +525,10 @@ class _EstadoDaFixa extends State<TelaFixa>
     );
   }
 
-  /// Mudar a repeticao tira da agenda as atrasadas desta conta fixa: nada some sem quem usa saber.
+  /// Mudar a repeticao, o comeco ou o fim tira da agenda atrasadas desta conta fixa: nada some sem quem usa saber.
   Future<bool> _podeTirarAsAtrasadas(DadosDaContaFixa dados) async {
     final fixa = widget.fixa;
-    if (fixa == null || !mudaASequencia(fixa.dados, dados)) return true;
+    if (fixa == null) return true;
     final hoje = _sessao.hoje;
     final previstas = await _sessao.nucleo.previstas(
       _sessao.espaco,
@@ -510,7 +538,10 @@ class _EstadoDaFixa extends State<TelaFixa>
     );
     final atrasadas = [
       for (final p in previstas)
-        if (p.atrasada && p.fixa.id == fixa.id) p,
+        if (p.atrasada &&
+            p.fixa.id == fixa.id &&
+            saiDaAgenda(p.competencia, fixa.dados, dados))
+          p,
     ];
     if (atrasadas.isEmpty || !mounted) return mounted;
     final uma = atrasadas.length == 1;
@@ -518,12 +549,12 @@ class _EstadoDaFixa extends State<TelaFixa>
       context: context,
       builder: (context) => AlertDialog(
         scrollable: true,
-        title: const Text('Mudar a repetição?'),
+        title: const Text('Mudar a conta fixa?'),
         content: Text(
           uma
               ? 'A atrasada de ${diaCurto(atrasadas.first.data, _sessao.dia)} sai da agenda. '
                     'Se ela ainda é devida, volte e lance antes.'
-              : 'As ${atrasadas.length} atrasadas desta conta saem da agenda. '
+              : '${atrasadas.length} atrasadas desta conta saem da agenda. '
                     'Se alguma ainda é devida, volte e lance antes.',
           key: const Key('atrasadas_que_saem'),
         ),
@@ -533,7 +564,7 @@ class _EstadoDaFixa extends State<TelaFixa>
             child: const Text('Voltar'),
           ),
           FilledButton(
-            key: const Key('mudar_a_repeticao'),
+            key: const Key('mudar_assim_mesmo'),
             onPressed: () => Navigator.pop(context, true),
             child: const Text('Mudar'),
           ),

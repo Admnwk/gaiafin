@@ -112,6 +112,48 @@ void main() {
     }
   });
 
+  test(
+    'a atrasada sai com outra repeticao, antes do comeco ou depois do fim',
+    () {
+      final antes = _aluguel('c', inicio: '2026-10-05');
+      DadosDaContaFixa com(String inicio, {String? fim, int? dia}) =>
+          DadosDaContaFixa(
+            conta: 'c',
+            valor: -5000,
+            descricao: 'Aluguel',
+            frequencia: .mensal,
+            intervalo: 1,
+            dia: dia,
+            inicio: inicio,
+            fim: fim,
+          );
+      List<bool> saem(DadosDaContaFixa depois) => [
+        for (final c in ['2026-10', '2026-11', '2026-12'])
+          saiDaAgenda(c, antes, depois),
+      ];
+      expect(saem(com('2026-10-05')), [false, false, false]);
+      expect(saem(com('2026-10-05', dia: 31)), [false, false, false]);
+      expect(saem(com('2026-12-05')), [true, true, false]);
+      expect(saem(com('2026-10-05', fim: '2026-11-05')), [false, false, true]);
+      expect(saem(com('2026-10-05', fim: '2026-11-05', dia: 31)), [
+        false,
+        true,
+        true,
+      ]);
+      // o dia 31 cai no ultimo dia de novembro
+      expect(saem(com('2026-11-30', dia: 31)), [true, false, false]);
+
+      final anual = _aluguel('c', frequencia: .anual, inicio: '2024-06-05');
+      final maisTarde = _aluguel('c', frequencia: .anual, inicio: '2025-08-05');
+      expect(saiDaAgenda('2024', anual, maisTarde), isTrue);
+      expect(saiDaAgenda('2025', anual, maisTarde), isFalse);
+      final semanal = _aluguel('c', frequencia: .semanal, inicio: '2026-12-01');
+      final depois = _aluguel('c', frequencia: .semanal, inicio: '2026-12-08');
+      expect(saiDaAgenda('2026-12-01', semanal, depois), isTrue);
+      expect(saiDaAgenda('2026-12-08', semanal, depois), isFalse);
+    },
+  );
+
   testWidgets('mudar a repeticao avisa das atrasadas que saem da agenda', (
     tester,
   ) async {
@@ -149,7 +191,7 @@ void main() {
     await editarPara('Todo ano');
     expect(
       textoDe(tester, 'atrasadas_que_saem'),
-      startsWith('As 3 atrasadas desta conta saem da agenda.'),
+      startsWith('3 atrasadas desta conta saem da agenda.'),
     );
     await tocar(tester, find.text('Voltar'));
     // nada mudou, e o formulario continua aberto com o digitado
@@ -157,7 +199,7 @@ void main() {
     expect(find.byKey(const Key('salvar')), findsOneWidget);
 
     await tocar(tester, find.byKey(const Key('salvar')));
-    await tocar(tester, find.byKey(const Key('mudar_a_repeticao')));
+    await tocar(tester, find.byKey(const Key('mudar_assim_mesmo')));
     expect(await gravada(), Frequencia.anual);
     expect(find.byKey(const Key('salvar')), findsNothing);
     final hoje = banca.sessao.hoje;

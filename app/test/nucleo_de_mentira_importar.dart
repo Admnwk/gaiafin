@@ -604,7 +604,7 @@ mixin _Importacao on _Regras {
     List<ParNaCaixa> pares(_ItemNaCaixa i) {
       final ids = maisPerto(i.linha.data, -i.linha.valor, [
         for (final o in pendentes)
-          if (o.conta != i.conta)
+          if (o.conta != i.conta && _estaVivo(o.conta) && _estaVivo(i.conta))
             Opcao(id: o.id, data: o.linha.data, valor: o.linha.valor),
       ]);
       return [

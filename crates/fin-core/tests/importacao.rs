@@ -1470,6 +1470,8 @@ fn a_linha_cuja_conta_foi_excluida_noutro_aparelho_so_se_descarta() {
     let caixa = aqui.banco.caixa(casa).expect("caixa");
     let da_conta = |id| caixa.iter().find(|i| i.conta == id).expect("item").id;
     let (orfa, outra) = (da_conta(banco_x), da_conta(banco_y));
+    // nenhuma das duas e' oferecida como o outro lado: a boa entra no lote
+    assert!(caixa.iter().all(|i| i.pares.is_empty()), "{caixa:?}");
     assert_eq!(
         aqui.banco
             .confirmar_item(orfa, CamposLancamento::default())

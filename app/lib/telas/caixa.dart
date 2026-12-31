@@ -120,8 +120,10 @@ class _EstadoDaCaixa extends State<TelaCaixa> with UmaDeCadaVez {
     item,
     () => _sessao.nucleo.descartarItem(item.id),
     'Descartado. Não volta nas próximas importações.',
-    // uma vez: SnackBarAction, um toque so'
-    desfazer: () => _sessao.nucleo.desfazerDescarte(item.id),
+    // uma vez: SnackBarAction, um toque so'. A linha sem conta nao tem para onde voltar
+    desfazer: _semConta(_sessao, item)
+        ? null
+        : () => _sessao.nucleo.desfazerDescarte(item.id),
   );
 
   Future<void> _casar(ItemDaCaixa item) async {

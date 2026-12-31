@@ -421,6 +421,9 @@ void main() {
       expect((await _caixa(banca)).single.id, orfa.id);
       await tocar(tester, find.byKey(Key('sem_conta_${orfa.id}')));
       expect(await _caixa(banca), isEmpty);
+      // nao ha' para onde desfazer
+      expect(find.textContaining('Descartado.'), findsOneWidget);
+      expect(find.byKey(const Key('desfazer')), findsNothing);
     },
   );
 

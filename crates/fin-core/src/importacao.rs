@@ -732,6 +732,11 @@ fn itens_pendentes(con: &Connection, espaco: Id) -> Result<Vec<ItemDaCaixa>, Err
     for t in &feitas {
         feitas_por_valor.entry(t.valor).or_default().push(t);
     }
+    // a linha cuja conta saiu (noutro aparelho) nao vira transferencia: oferece-la prenderia a outra na duvida
+    let vivas: HashSet<Id> = con
+        .prepare("SELECT id FROM conta WHERE espaco_id = ?1 AND excluido = 0")?
+        .query_map([espaco.to_string()], |l| ler_id(l, 0))?
+        .collect::<rusqlite::Result<_>>()?;
     let mut pendentes_por_valor: HashMap<Dinheiro, Vec<&Pendente>> = HashMap::new();
     for p in &pendentes {
         pendentes_por_valor.entry(p.valor).or_default().push(p);
@@ -754,7 +759,9 @@ fn itens_pendentes(con: &Connection, espaco: Id) -> Result<Vec<ItemDaCaixa>, Err
                 .get(&p.valor.oposto()?)
                 .into_iter()
                 .flatten()
-                .filter(|o| o.conta != p.conta)
+                .filter(|o| {
+                    o.conta != p.conta && vivas.contains(&o.conta) && vivas.contains(&p.conta)
+                })
                 .map(|o| Opcao {
                     id: o.id,
                     data: o.data,
