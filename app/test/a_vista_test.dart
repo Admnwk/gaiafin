@@ -213,4 +213,42 @@ void main() {
       isEmpty,
     );
   });
+
+  test('trocar o dia do vencimento nao tira nem inventa atrasada', () async {
+    Future<List<String>> datas(int antes, int depois) async {
+      final nucleo = NucleoDeMentira();
+      await nucleo.criarGuarda(pin, .pin);
+      final espaco = (await nucleo.criarEspaco('Casa', .pessoal)).id;
+      final conta = await nucleo.salvarConta(
+        espaco,
+        null,
+        const DadosDaConta(
+          nome: 'Corrente',
+          tipo: .corrente,
+          saldoInicial: 0,
+          arquivada: false,
+        ),
+      );
+      nucleo.relogio = () => DateTime.utc(2026, 10, 10, 12);
+      final fixa = await nucleo.salvarContaFixa(
+        espaco,
+        null,
+        _aluguel(conta.id, inicio: '2026-01-01', dia: antes),
+      );
+      nucleo.relogio = () => DateTime.utc(2026, 12, 14, 12);
+      await nucleo.salvarContaFixa(
+        espaco,
+        fixa,
+        _aluguel(conta.id, inicio: '2026-01-01', dia: depois),
+      );
+      const hoje = '2026-12-14';
+      return [
+        for (final p in await nucleo.previstas(espaco, desdeSempre, hoje, hoje))
+          p.data,
+      ];
+    }
+
+    expect(await datas(15, 5), ['2026-10-05', '2026-11-05', '2026-12-05']);
+    expect(await datas(5, 12), ['2026-11-12', '2026-12-12']);
+  });
 }

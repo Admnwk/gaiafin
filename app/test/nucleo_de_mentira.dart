@@ -1265,7 +1265,11 @@ class NucleoDeMentira
     );
     if (alterada == atual) return atual;
     _confereFixa(_dados.espacoDe[atual.id]!, alterada.dados);
-    if (mudaASequencia(atual.dados, alterada.dados)) _cadastrarAgora(atual.id);
+    if (mudaASequencia(atual.dados, alterada.dados)) {
+      _cadastrarAgora(atual.id);
+    } else {
+      _manterOQueEDevido(atual, alterada.dados);
+    }
     return _dados.fixas[_dados.fixas.indexOf(atual)] = alterada;
   }
 
@@ -1276,6 +1280,43 @@ class NucleoDeMentira
       _dados.cadastros[fixa] = _iso(
         DateTime.utc(dia.year, dia.month, dia.day - 1),
       );
+    }
+  }
+
+  /// O corte do cadastro e' por dia, e o que se deve e' por competencia (`cadastro_com_o_dia_novo` do nucleo).
+  void _manterOQueEDevido(ContaFixa antes, DadosDaContaFixa nova) {
+    final corte = _dados.cadastros[antes.id];
+    final agora = relogio;
+    if (corte == null || agora == null) return;
+    final hoje = _iso(agora().toUtc());
+    if (corte.compareTo(hoje) > 0) return;
+    String diaSeguinte(String dia, int dias) {
+      final d = _data(dia);
+      return _iso(DateTime.utc(d.year, d.month, d.day + dias));
+    }
+
+    final novas = {
+      for (final (c, d) in _ocorrencias(
+        nova,
+        '0001-01-01',
+        diaSeguinte(hoje, 800),
+      ))
+        c: d,
+    };
+    final devida = _ocorrencias(antes.dados, corte, hoje).firstOrNull;
+    final paga = _ocorrencias(
+      antes.dados,
+      '0001-01-01',
+      diaSeguinte(corte, -1),
+    ).lastOrNull;
+    final dePagar = novas[devida?.$1];
+    final jaPaga = novas[paga?.$1];
+    if (dePagar != null && dePagar.compareTo(corte) < 0) {
+      _dados.cadastros[antes.id] = dePagar;
+    } else if (jaPaga != null &&
+        jaPaga.compareTo(corte) >= 0 &&
+        jaPaga.compareTo(hoje) < 0) {
+      _dados.cadastros[antes.id] = diaSeguinte(jaPaga, 1);
     }
   }
 

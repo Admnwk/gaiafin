@@ -12,8 +12,8 @@ use crate::tabelas::{competencia_da_regra, listar};
 use crate::Erro;
 use fin_tipos::texto::para_busca;
 use fin_tipos::{
-    CamposLancamento, CamposPulo, Competencia, Data, Dinheiro, Id, Lancamento, Pulo, Recorrencia,
-    Regra,
+    CamposLancamento, CamposPulo, Competencia, Data, Dinheiro, Id, Instante, Lancamento,
+    Ocorrencia, Pulo, Recorrencia, Regra,
 };
 use std::collections::{BTreeMap, HashSet};
 
@@ -292,14 +292,53 @@ fn sugerir(mensais: Vec<Lancamento>) -> Option<Sugestao> {
     })
 }
 
+const MS_POR_DIA: i64 = 86_400_000;
+
 /// O dia em que a conta fixa foi cadastrada, menos um: o instante nao tem fuso, e um dia de folga cobre qualquer fuso
 /// (na duvida, uma ocorrencia a mais aparece para confirmar ou pular, nunca uma a menos). Cadastro depois de `hoje` e'
-/// de um relogio que estava adiantado: nao diz quando foi, e a conta fixa vale desde o inicio dela.
-fn dia_em_que_nasceu(recorrencia: &Recorrencia, hoje: Data) -> Data {
-    const MS_POR_DIA: i64 = 86_400_000;
+/// de um relogio que estava adiantado: nao diz quando foi.
+fn vespera_do_cadastro(recorrencia: &Recorrencia, hoje: Data) -> Option<Data> {
     let quando = recorrencia.cadastro.unwrap_or(recorrencia.criado_em);
     Data::de_dias_corridos(quando.ms().div_euclid(MS_POR_DIA) - 1)
         .ok()
         .filter(|vespera| *vespera <= hoje)
-        .unwrap_or(recorrencia.inicio) // CALADO-OK: sem um dia que sirva a fixa vale desde o inicio, e as previstas a mais aparecem na agenda
+}
+
+/// Desde que dia a conta fixa conta; sem um cadastro que sirva, desde o inicio dela.
+fn dia_em_que_nasceu(recorrencia: &Recorrencia, hoje: Data) -> Data {
+    vespera_do_cadastro(recorrencia, hoje).unwrap_or(recorrencia.inicio) // CALADO-OK: sem um dia que sirva a fixa vale desde o inicio, e as previstas a mais aparecem na agenda
+}
+
+/// O cadastro que a conta fixa passa a ter quando a mesma repeticao troca de dia (ou de mes, na anual), se o de agora
+/// nao servir mais. O corte do cadastro e' por dia, e o que e' devido e' por competencia: adiantado o vencimento, a
+/// primeira atrasada cairia antes do corte e sumiria; atrasado, a que ja' estava paga antes do cadastro apareceria.
+pub(crate) fn cadastro_com_o_dia_novo(
+    antes: &Recorrencia,
+    nova: &Regra,
+    agora: Instante,
+) -> Result<Option<Instante>, Erro> {
+    let hoje = Data::de_dias_corridos(agora.ms().div_euclid(MS_POR_DIA))?;
+    let Some(corte) = vespera_do_cadastro(antes, hoje) else {
+        return Ok(None);
+    };
+    let regra = antes.regra();
+    let dia_novo = |o: &Ocorrencia| nova.ocorrencia(o.competencia).map(|nova| nova.data);
+    let devida = regra
+        .ocorrencias(corte, hoje)?
+        .first()
+        .and_then(dia_novo)
+        .filter(|dia| *dia < corte);
+    let paga = regra
+        .ocorrencias(regra.inicio, corte.somar_dias(-1)?)?
+        .last()
+        .and_then(dia_novo)
+        .filter(|dia| *dia >= corte && *dia < hoje);
+    let corte_novo = match (devida, paga) {
+        (Some(dia), _) => dia,
+        (None, Some(dia)) => dia.somar_dias(1)?,
+        (None, None) => return Ok(None),
+    };
+    Ok(Some(Instante::de_ms(
+        (corte_novo.dias_corridos() + 1) * MS_POR_DIA,
+    )))
 }

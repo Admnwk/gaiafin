@@ -1214,3 +1214,56 @@ fn mudar_o_que_nao_e_a_sequencia_mantem_as_atrasadas() {
         assert!(datas.len() >= 11, "{mudanca:?}: {datas:?}");
     }
 }
+
+/// O corte do cadastro e' por dia, e o que se deve e' por mes: trocar o dia do vencimento nao faz a primeira atrasada
+/// sumir nem inventa a do mes que ja' estava pago no cadastro.
+#[test]
+fn trocar_o_dia_do_vencimento_nao_tira_nem_inventa_a_do_mes_do_cadastro() {
+    /// 2026-10-10 12:00 UTC.
+    fn cadastro() -> i64 {
+        fim_de_dezembro() - 81 * 86_400_000
+    }
+    // (o dia de antes, os dias que ele passa a ser, um depois do outro, e as datas que ficam)
+    let casos: [(u8, &[u8], &[&str]); 5] = [
+        (
+            15,
+            &[5],
+            &["2026-10-05", "2026-11-05", "2026-12-05", "2027-01-05"],
+        ),
+        (
+            15,
+            &[5, 1, 20],
+            &["2026-10-20", "2026-11-20", "2026-12-20", "2027-01-20"],
+        ),
+        (5, &[15], &["2026-11-15", "2026-12-15", "2027-01-15"]),
+        (5, &[15, 5], &["2026-11-05", "2026-12-05", "2027-01-05"]),
+        (5, &[31], &["2026-11-30", "2026-12-31", "2027-01-31"]),
+    ];
+    for (antes, dias, esperadas) in casos {
+        let mut b = bancada();
+        b.banco = b.banco.com_relogio(cadastro);
+        let casa = espaco(&mut b.banco, "Casa").id;
+        let corrente = conta(&mut b.banco, casa, "Corrente").id;
+        let aluguel = fixa(
+            &mut b.banco,
+            casa,
+            corrente,
+            "Aluguel",
+            -150_000,
+            (Frequencia::Mensal, Some(antes), "2026-01-01"),
+        );
+        b.banco = b.banco.com_relogio(fim_de_dezembro);
+        for dia in dias {
+            b.banco
+                .alterar::<CamposRecorrencia>(
+                    aluguel.id,
+                    CamposRecorrencia {
+                        dia: Some(Some(*dia)),
+                        ..Default::default()
+                    },
+                )
+                .expect("trocar o dia");
+        }
+        assert_eq!(ate_janeiro(&b.banco, casa), esperadas, "{antes} {dias:?}");
+    }
+}

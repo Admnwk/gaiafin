@@ -4,6 +4,7 @@
 
 //! Cada registro e a tabela dele: como e' lido, como e' gravado e o que ele exige dos outros registros.
 
+use crate::fixas::cadastro_com_o_dia_novo;
 use crate::Erro;
 use fin_tipos::texto::para_busca;
 use fin_tipos::{
@@ -875,7 +876,8 @@ impl Tabela for Recorrencia {
 
     /// Mudada a repeticao (de mensal para semanal, de dois em dois meses para todo mes), as ocorrencias passam a ser
     /// outras, e as do passado nunca foram devidas: a conta fixa conta de novo a partir de agora, como a recem
-    /// cadastrada. Mudar o dia do vencimento, o valor ou o fim nao mexe nisso: a atrasada continua devida.
+    /// cadastrada. Mudar o dia do vencimento, o valor ou o fim nao mexe nisso: a atrasada continua devida, e a que ja'
+    /// estava paga antes do cadastro continua paga.
     fn completar(
         mut campos: CamposRecorrencia,
         antes: Option<&Self>,
@@ -888,8 +890,13 @@ impl Tabela for Recorrencia {
         };
         let depois = campos.sobre(Some(antes), antes.id, espaco, agora)?;
         // a regra que nao passa na conferencia e' recusada logo adiante, com o erro dela
-        if depois.regra().conferir().is_ok() && !antes.regra().mesma_sequencia(&depois.regra()) {
-            campos.cadastro = Some(agora.ms());
+        let nova = depois.regra();
+        if nova.conferir().is_ok() {
+            if !antes.regra().mesma_sequencia(&nova) {
+                campos.cadastro = Some(agora.ms());
+            } else if let Some(cadastro) = cadastro_com_o_dia_novo(antes, &nova, agora)? {
+                campos.cadastro = Some(cadastro.ms());
+            }
         }
         Ok(campos)
     }
