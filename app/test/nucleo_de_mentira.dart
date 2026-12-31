@@ -836,6 +836,7 @@ class NucleoDeMentira with _Importacao, _Captura implements Nucleo {
       (m) => !_dados.excluidos.contains(m.id),
     );
     final porFatura = <String, int>{ciclo.faturaDaCompra(hoje): 0};
+    final transferidos = <String, int>{};
     // o pagamento marcado para depois de hoje fica com a fatura como agendado: ainda nao pagou nada
     var credito = achada.dados.saldoInicial;
     var marcado = 0;
@@ -848,6 +849,7 @@ class NucleoDeMentira with _Importacao, _Captura implements Nucleo {
           // o saque e' como uma compra: entra na fatura do dia dele
           final mes = ciclo.faturaDaCompra(m.data);
           porFatura[mes] = (porFatura[mes] ?? 0) + m.valor;
+          transferidos[mes] = (transferidos[mes] ?? 0) + m.valor;
         }
       } else if (m.conta == conta) {
         final mes = m.fatura ?? ciclo.faturaDaCompra(m.data);
@@ -879,6 +881,7 @@ class NucleoDeMentira with _Importacao, _Captura implements Nucleo {
           fechamento: fechamento,
           vencimento: vencimento,
           valor: valor,
+          transferido: transferidos[mes] ?? 0,
           pago: pago,
           agendado: agendado,
           restante: restante,

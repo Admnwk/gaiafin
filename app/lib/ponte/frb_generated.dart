@@ -3729,17 +3729,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   Fatura dco_decode_fatura(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 8)
-      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
+    if (arr.length != 9)
+      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
     return Fatura(
       mes: dco_decode_String(arr[0]),
       fechamento: dco_decode_String(arr[1]),
       vencimento: dco_decode_String(arr[2]),
       valor: dco_decode_i_64(arr[3]),
-      pago: dco_decode_i_64(arr[4]),
-      agendado: dco_decode_i_64(arr[5]),
-      restante: dco_decode_i_64(arr[6]),
-      situacao: dco_decode_situacao_da_fatura(arr[7]),
+      transferido: dco_decode_i_64(arr[4]),
+      pago: dco_decode_i_64(arr[5]),
+      agendado: dco_decode_i_64(arr[6]),
+      restante: dco_decode_i_64(arr[7]),
+      situacao: dco_decode_situacao_da_fatura(arr[8]),
     );
   }
 
@@ -5251,6 +5252,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_fechamento = sse_decode_String(deserializer);
     var var_vencimento = sse_decode_String(deserializer);
     var var_valor = sse_decode_i_64(deserializer);
+    var var_transferido = sse_decode_i_64(deserializer);
     var var_pago = sse_decode_i_64(deserializer);
     var var_agendado = sse_decode_i_64(deserializer);
     var var_restante = sse_decode_i_64(deserializer);
@@ -5260,6 +5262,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       fechamento: var_fechamento,
       vencimento: var_vencimento,
       valor: var_valor,
+      transferido: var_transferido,
       pago: var_pago,
       agendado: var_agendado,
       restante: var_restante,
@@ -7072,6 +7075,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.fechamento, serializer);
     sse_encode_String(self.vencimento, serializer);
     sse_encode_i_64(self.valor, serializer);
+    sse_encode_i_64(self.transferido, serializer);
     sse_encode_i_64(self.pago, serializer);
     sse_encode_i_64(self.agendado, serializer);
     sse_encode_i_64(self.restante, serializer);

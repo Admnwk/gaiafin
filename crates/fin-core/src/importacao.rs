@@ -19,8 +19,8 @@ use crate::Erro;
 use blake2::{Blake2b256, Digest};
 use fin_importa::{Linha, Molde, NaoLida};
 use fin_tipos::importar::{
-    categoria_sugerida, ja_lancados, mais_perto, mesma_base, planejar, Destino, JaVista,
-    LinhaDoExtrato, Opcao, JANELA_DO_JA_LANCADO,
+    categoria_sugerida, ja_lancados, mais_perto, planejar, Destino, JaVista, LinhaDoExtrato, Opcao,
+    JANELA_DO_JA_LANCADO,
 };
 use fin_tipos::texto::dobrar;
 use fin_tipos::{
@@ -619,15 +619,22 @@ fn substituidos(
 
 /// O dia e o valor com que o banco ja' tinha mandado, em outro arquivo, o que pode ser a linha do item: o mesmo numero a
 /// ate' [`JANELA_DO_JA_LANCADO`] dias, com o mesmo texto ou com o mesmo valor. O numero que o banco ja'
-/// tinha usado ganha `#N` na chegada (ver [`planejar`]): sem ele nao ha' o que procurar.
+/// tinha usado ganha `#N` na chegada (ver [`planejar`]): sem ele nao ha' o que procurar. So' conta a que chegou antes e
+/// nao foi descartada: a pergunta manda descartar esta, e nas duas ao mesmo tempo a compra sumiria.
 fn outro_valor(con: &Connection, item: &Pendente) -> Result<Option<(Data, Dinheiro)>, Erro> {
     let Some((numero, _)) = item.fitid.as_deref().and_then(|f| f.rsplit_once('#')) else {
         return Ok(None);
     };
+    // o `N` e' a ordem de chegada, e nao depende do relogio do aparelho; o numero sem ele chegou primeiro
+    let ordem = |fitid: &str| match fitid.strip_prefix(numero)?.strip_prefix('#') {
+        Some(n) => n.parse::<u32>().ok(),
+        None => (fitid == numero).then_some(1),
+    };
+    let desta = item.fitid.as_deref().and_then(ordem);
     // `$` e' o caractere seguinte ao `#`: a faixa do indice pega o numero e os `#N` dele
     let mut consulta = con.prepare(&format!(
         "{SELECAO_DA_CAIXA} WHERE conta_id = ?1 AND fitid >= ?2 AND fitid < ?2 || '$'
-         AND importacao_id <> ?3 ORDER BY criado_em DESC, id DESC"
+         AND importacao_id <> ?3 AND situacao <> 'descartada' ORDER BY criado_em DESC, id DESC"
     ))?;
     let outras = consulta
         .query_map(
@@ -643,7 +650,10 @@ fn outro_valor(con: &Connection, item: &Pendente) -> Result<Option<(Data, Dinhei
     Ok(outras
         .into_iter()
         .find(|o| {
-            o.fitid.as_deref().is_some_and(|f| mesma_base(f, numero))
+            o.fitid
+                .as_deref()
+                .and_then(ordem)
+                .is_some_and(|n| Some(n) < desta)
                 && o.data.dias_ate(item.data).abs() <= JANELA_DO_JA_LANCADO
                 && (o.valor == item.valor || dobrar(&o.descricao) == texto)
         })

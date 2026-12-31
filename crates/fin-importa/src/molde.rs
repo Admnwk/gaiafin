@@ -197,7 +197,16 @@ pub fn adivinhar_molde(bytes: &[u8]) -> Option<Sugestao> {
         .filter(|&c| !e_taxa(&nomes[c]))
         .collect();
     let valor = valor_pelo_nome(&nomes, &em_real)
-        .or_else(|| valor_pelo_nome(&nomes, &sem_taxa))
+        .or_else(|| {
+            // o valor so' tem nome em outra moeda: o total em real ao lado ganha dele, e o IOF nao
+            let em_outra = valor_pelo_nome(&nomes, &sem_taxa)?;
+            let total: Vec<usize> = em_real
+                .iter()
+                .copied()
+                .filter(|&c| diz_o_total_em_real(&nomes[c]))
+                .collect();
+            Some(valor_pelo_conteudo(dados, &total, decimal).unwrap_or(em_outra))
+        })
         .or_else(|| valor_pelo_conteudo(dados, &em_real, decimal))
         .or_else(|| valor_pelo_conteudo(dados, &livres, decimal))?;
     let mut usadas: Vec<usize> = match valor {
@@ -392,6 +401,18 @@ fn e_de_cambio(nome: &str) -> bool {
 
 fn e_taxa(nome: &str) -> bool {
     contem(nome, &["cotacao", "cambio"])
+}
+
+/// `total`, `total (r$)`, `reais`: o valor inteiro em real, e nao uma parte dele (o IOF, uma tarifa).
+fn diz_o_total_em_real(nome: &str) -> bool {
+    (nome == "total" || fala_em_real(nome))
+        && !tem_a_palavra(
+            nome,
+            &[
+                "iof", "imposto", "impostos", "taxa", "taxas", "tarifa", "tarifas", "juros",
+                "multa", "encargo", "encargos", "desconto", "limite",
+            ],
+        )
 }
 
 fn e_numero(nome: &str) -> bool {
@@ -838,6 +859,18 @@ mod testes {
         }
         let texto = "Data;Loja;Valor na moeda;R$\n01/12/2026;A;10,00;55,00\n";
         assert_eq!(valores(texto), (ColunaDeValor::Uma(3), vec![5500]));
+        // o total em real ao lado do valor em dolar ganha, com qualquer destes nomes; o IOF em real, nao
+        for nome in ["Total (R$)", "Total", "Reais", "BRL convertido"] {
+            let texto =
+                format!("Data;Loja;Valor (US$);IOF (R$);{nome}\n01/12/2026;A;10,00;0,38;55,00\n");
+            assert_eq!(
+                valores(&texto),
+                (ColunaDeValor::Uma(4), vec![5500]),
+                "{nome}"
+            );
+        }
+        let texto = "Data;Loja;Valor (US$);IOF (R$)\n01/12/2026;A;10,00;0,38\n";
+        assert_eq!(valores(texto), (ColunaDeValor::Uma(2), vec![1000]));
         // a cotacao fala em real e nao e' valor nenhum
         let texto = "Data;Loja;US$;Cotação (R$);Total\n01/12/2026;A;10,00;5,50;55,00\n";
         assert_eq!(valores(texto), (ColunaDeValor::Uma(4), vec![5500]));

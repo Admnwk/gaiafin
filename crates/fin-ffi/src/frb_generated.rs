@@ -3412,6 +3412,7 @@ impl SseDecode for crate::api::Fatura {
         let mut var_fechamento = <String>::sse_decode(deserializer);
         let mut var_vencimento = <String>::sse_decode(deserializer);
         let mut var_valor = <i64>::sse_decode(deserializer);
+        let mut var_transferido = <i64>::sse_decode(deserializer);
         let mut var_pago = <i64>::sse_decode(deserializer);
         let mut var_agendado = <i64>::sse_decode(deserializer);
         let mut var_restante = <i64>::sse_decode(deserializer);
@@ -3421,6 +3422,7 @@ impl SseDecode for crate::api::Fatura {
             fechamento: var_fechamento,
             vencimento: var_vencimento,
             valor: var_valor,
+            transferido: var_transferido,
             pago: var_pago,
             agendado: var_agendado,
             restante: var_restante,
@@ -5518,6 +5520,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::Fatura {
             self.fechamento.into_into_dart().into_dart(),
             self.vencimento.into_into_dart().into_dart(),
             self.valor.into_into_dart().into_dart(),
+            self.transferido.into_into_dart().into_dart(),
             self.pago.into_into_dart().into_dart(),
             self.agendado.into_into_dart().into_dart(),
             self.restante.into_into_dart().into_dart(),
@@ -6843,6 +6846,7 @@ impl SseEncode for crate::api::Fatura {
         <String>::sse_encode(self.fechamento, serializer);
         <String>::sse_encode(self.vencimento, serializer);
         <i64>::sse_encode(self.valor, serializer);
+        <i64>::sse_encode(self.transferido, serializer);
         <i64>::sse_encode(self.pago, serializer);
         <i64>::sse_encode(self.agendado, serializer);
         <i64>::sse_encode(self.restante, serializer);

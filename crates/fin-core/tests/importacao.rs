@@ -1254,3 +1254,39 @@ fn a_mesma_compra_no_dia_seguinte_com_o_numero_repetido_aparece_e_pergunta() {
         (0, 1, 0)
     );
 }
+
+#[test]
+fn so_a_linha_que_chegou_depois_pergunta_se_e_a_mesma() {
+    let mut b = bancada();
+    let casa = espaco(&mut b.banco, "Casa").id;
+    let corrente = conta(&mut b.banco, casa, "Corrente").id;
+    for dia in ["2026-12-01", "2026-12-02", "2026-12-03"] {
+        let cafe = [linha(dia, -500, "CAFE", Some("F1"))];
+        assert_eq!(importar_ofx(&mut b, casa, corrente, &cafe), (1, 0, 0));
+    }
+    // o dia da linha e o dia da que ela pergunta, na ordem de chegada
+    let perguntas = |b: &comum::Bancada| {
+        let mut caixa = b.banco.caixa(casa).expect("caixa");
+        caixa.sort_by_key(|i| i.data);
+        caixa
+            .into_iter()
+            .map(|i| (i.id, i.outro_valor.map(|(dia, _)| dia.to_string())))
+            .collect::<Vec<_>>()
+    };
+    let todas = perguntas(&b);
+    let de = |lista: &[(fin_core::tipos::Id, Option<String>)]| {
+        lista.iter().map(|(_, d)| d.clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(
+        de(&todas),
+        [
+            None,
+            Some("2026-12-01".to_string()),
+            Some("2026-12-02".to_string())
+        ]
+    );
+    // descartadas as de antes, a que sobrou nao manda descartar a unica que resta
+    b.banco.descartar_item(todas[0].0).expect("primeira");
+    b.banco.descartar_item(todas[1].0).expect("segunda");
+    assert_eq!(de(&perguntas(&b)), [None]);
+}

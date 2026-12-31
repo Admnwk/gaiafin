@@ -168,6 +168,21 @@ void main() {
       expect((salvo.valor, salvo.descricao), (-2500, 'uber 99'));
     });
 
+    testWidgets('o valor trocado e o tipo mudado para transferencia: o numero '
+        'volta para a descricao', (tester) async {
+      final banca = await _aberta(tester);
+      await _novaConta(banca, 'Nubank', .corrente);
+      await tester.pumpAndSettle();
+      await _abrirLancar(tester);
+      await _linha(tester, 'aluguel 30');
+      await tocar(tester, find.byKey(const Key('tecla_5')));
+      await tocar(tester, find.text('Transferir'));
+      await tocar(tester, find.byKey(const Key('destino_Nubank')));
+      await _salvar(tester);
+      final salvo = (await _movimentos(banca)).single;
+      expect((salvo.valor, salvo.descricao), (30005, 'aluguel 30'));
+    });
+
     testWidgets(
       'trocar o valor no teclado nao troca a conta que a tela mostra',
       (tester) async {
@@ -330,6 +345,32 @@ void main() {
       ),
       findsOneWidget,
     );
+  });
+
+  testWidgets('a compra gravada no meio da leitura nao aparece como saque', (
+    tester,
+  ) async {
+    final banca = await _aberta(tester);
+    final visa = await _novaConta(banca, 'Visa', .cartao);
+    await tester.pumpAndSettle();
+    await tocar(tester, find.text('Contas').last);
+    banca.nucleo.atrasoNaFatura = (_) => const Duration(seconds: 1);
+    await tester.tap(find.byKey(const Key('conta_Visa')));
+    await tester.pump(const Duration(milliseconds: 500));
+    // a outra janela grava depois de as faturas serem lidas e antes de a lista chegar
+    await banca.nucleo.salvarLancamento(
+      banca.sessao.espaco,
+      null,
+      DadosDoLancamento(
+        conta: visa.id,
+        valor: -700,
+        data: banca.sessao.hoje,
+        descricao: 'cafe',
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('cafe'), findsOneWidget);
+    expect(find.byKey(const Key('transferido_do_cartao')), findsNothing);
   });
 
   testWidgets('o extrato em outra moeda so entra depois da pergunta', (

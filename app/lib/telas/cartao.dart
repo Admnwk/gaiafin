@@ -187,10 +187,6 @@ class _EstadoDoCartao extends State<TelaCartao> with UmaDeCadaVez {
         (f) => f.mes == _mes,
         orElse: () => cartao.faturas.last,
       );
-      // o que a fatura tem alem dos lancamentos da lista: o que saiu do cartao por transferencia (o saque)
-      final foraDaLista = _mesDosLancamentos == fatura.mes
-          ? _lancamentos.fold(fatura.valor, (soma, m) => soma + m.valor)
-          : 0;
       corpo = ListView(
         padding: const .fromLTRB(0, 8, 0, 32),
         children: [
@@ -240,12 +236,16 @@ class _EstadoDoCartao extends State<TelaCartao> with UmaDeCadaVez {
               aoPagar: fatura.restante > 0 ? () => _pagar(fatura) : null,
             ),
           ),
-          if (foraDaLista != 0)
+          if (fatura.transferido != 0)
             ListTile(
               key: const Key('transferido_do_cartao'),
               leading: const Marca(dado: Icons.swap_horiz),
               title: const Text('Saído do cartão por transferência'),
-              trailing: Valor(-foraDaLista, comCor: true, oculto: oculto),
+              trailing: Valor(
+                -fatura.transferido,
+                comCor: true,
+                oculto: oculto,
+              ),
             )
           else if (_lancamentos.isEmpty)
             Padding(

@@ -332,7 +332,9 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
   /// O valor lido da linha foi trocado no teclado: a descricao volta a ter o numero, como esta' escrita. So' ela: a
   /// conta e a categoria que a tela mostra ficam.
   Future<void> _devolverONumero() async {
-    if (!_valorSaiuDaLinha || !_valorEscolhido || _tipo == .transferencia) {
+    if (!_valorSaiuDaLinha || !_valorEscolhido) return;
+    if (_tipo == .transferencia) {
+      _descricao = _linha.text.trim();
       return;
     }
     final rascunho = await _sessao.nucleo.interpretar(

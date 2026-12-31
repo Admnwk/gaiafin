@@ -45,6 +45,8 @@ pub struct Fatura {
     pub vencimento: Data,
     /// O total da fatura: compras menos estornos. Negativo quando os estornos passam das compras.
     pub valor: Dinheiro,
+    /// Quanto do total saiu do cartao por transferencia (o saque): nao esta' entre os lancamentos dela.
+    pub transferido: Dinheiro,
     /// Quanto dos pagamentos feitos ate' o dia consultado ficou com esta fatura.
     pub pago: Dinheiro,
     /// Quanto dos pagamentos marcados para depois do dia consultado vai ficar com esta fatura.
@@ -230,11 +232,13 @@ impl Banco {
             let total = por_fatura.entry(*mes).or_insert(Dinheiro::ZERO);
             *total = total.somar(*valor)?;
         }
+        let mut transferidos: BTreeMap<Mes, Dinheiro> = BTreeMap::new();
         for (data, valor) in self.saidas_por_transferencia(conta.id)? {
-            let total = por_fatura
-                .entry(ciclo.fatura_da_compra(data)?)
-                .or_insert(Dinheiro::ZERO);
-            *total = total.somar(valor)?;
+            let mes = ciclo.fatura_da_compra(data)?;
+            for soma in [&mut por_fatura, &mut transferidos] {
+                let total = soma.entry(mes).or_insert(Dinheiro::ZERO);
+                *total = total.somar(valor)?;
+            }
         }
         let (entrou, vai_entrar) = self.entradas_por_transferencia(conta.id, hoje)?;
         // o que cobre faturas: os pagamentos e o saldo inicial (negativo e' divida de antes do primeiro lancamento)
@@ -263,6 +267,7 @@ impl Banco {
                 fechamento,
                 vencimento,
                 valor,
+                transferido: transferidos.get(&mes).copied().unwrap_or(Dinheiro::ZERO),
                 pago,
                 agendado: coberto.subtrair(pago)?,
                 restante,

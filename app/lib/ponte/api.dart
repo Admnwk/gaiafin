@@ -1229,6 +1229,9 @@ class Fatura {
   /// O total: compras menos estornos.
   final PlatformInt64 valor;
 
+  /// Quanto do total saiu do cartao por transferencia: nao esta' em [`lancamentos_da_fatura`].
+  final PlatformInt64 transferido;
+
   /// Quanto dos pagamentos feitos ate' o dia consultado ficou com ela.
   final PlatformInt64 pago;
 
@@ -1246,6 +1249,7 @@ class Fatura {
     required this.fechamento,
     required this.vencimento,
     required this.valor,
+    required this.transferido,
     required this.pago,
     required this.agendado,
     required this.restante,
@@ -1258,6 +1262,7 @@ class Fatura {
       fechamento.hashCode ^
       vencimento.hashCode ^
       valor.hashCode ^
+      transferido.hashCode ^
       pago.hashCode ^
       agendado.hashCode ^
       restante.hashCode ^
@@ -1272,6 +1277,7 @@ class Fatura {
           fechamento == other.fechamento &&
           vencimento == other.vencimento &&
           valor == other.valor &&
+          transferido == other.transferido &&
           pago == other.pago &&
           agendado == other.agendado &&
           restante == other.restante &&

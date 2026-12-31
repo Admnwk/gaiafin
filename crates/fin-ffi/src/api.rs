@@ -1222,6 +1222,8 @@ pub struct Fatura {
     pub vencimento: String,
     /// O total: compras menos estornos.
     pub valor: i64,
+    /// Quanto do total saiu do cartao por transferencia: nao esta' em [`lancamentos_da_fatura`].
+    pub transferido: i64,
     /// Quanto dos pagamentos feitos ate' o dia consultado ficou com ela.
     pub pago: i64,
     /// Quanto dos pagamentos marcados para depois vai ficar com ela.
@@ -1266,6 +1268,7 @@ pub fn cartao(conta: String, hoje: String) -> Result<Cartao, Falha> {
                     fechamento: f.fechamento.to_string(),
                     vencimento: f.vencimento.to_string(),
                     valor: f.valor.centavos(),
+                    transferido: f.transferido.centavos(),
                     pago: f.pago.centavos(),
                     agendado: f.agendado.centavos(),
                     restante: f.restante.centavos(),

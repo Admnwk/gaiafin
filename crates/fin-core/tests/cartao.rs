@@ -896,13 +896,16 @@ fn o_que_sai_do_cartao_por_transferencia_entra_na_fatura_do_dia_dele() {
             .faturas
             .iter()
             .take(2)
-            .map(|f| (f.mes.to_string(), f.valor, f.pago, f.restante))
+            .map(|f| {
+                let mes = f.mes.to_string();
+                (mes, f.valor, f.transferido, f.pago, f.restante)
+            })
             .collect();
         assert_eq!(
             faturas,
             [
-                ("2026-12".to_string(), c(10_000), c(10_000), c(0)),
-                ("2027-01".to_string(), c(3000), c(0), c(3000))
+                ("2026-12".to_string(), c(10_000), c(0), c(10_000), c(0)),
+                ("2027-01".to_string(), c(3000), c(3000), c(0), c(3000))
             ],
             "{hoje}"
         );
