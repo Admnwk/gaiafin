@@ -2,7 +2,10 @@
 
 O formato segue a ideia de um registro por versão, do mais novo para o mais antigo.
 
-## Ainda não publicado
+## 0.1.0-alpha.4
+
+Correções: telas que travavam ou perdiam o digitado, regras de conta, cartão e conta fixa, e resposta rápida com muitos
+lançamentos. Atualize por cima da versão anterior; faça antes um backup.
 
 ### Mudou
 
@@ -19,8 +22,9 @@ O formato segue a ideia de um registro por versão, do mais novo para o mais ant
 - Conta que guarda uma meta ou paga um cartão não vira cartão.
 - A busca exige todas as palavras digitadas; antes só olhava as seis primeiras.
 - Com muitos lançamentos, tudo responde mais depressa: num banco de 50 mil, confirmar 5 mil linhas de extrato caiu de
-  quase 4 minutos para cerca de 2 segundos. O banco é atualizado na primeira abertura; depois dela, o programa antigo
-  não o abre mais.
+  quase 4 minutos para cerca de 2 segundos.
+- Banco na versão 11 do desenho das tabelas (a atualização é automática ao abrir). A versão anterior do aplicativo não
+  abre o banco já atualizado.
 
 ### Corrigido
 
