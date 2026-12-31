@@ -505,6 +505,68 @@ void main() {
     },
   );
 
+  test('a pasta que mudou de lugar: o pedaco sai, e nenhum bom', () async {
+    final banca = await _aberta();
+    await _comPasta(banca);
+    for (var i = 2; i < backupsGuardados; i++) {
+      banca.agora = banca.agora.add(const Duration(days: 1));
+      await banca.sessao.fazerBackup();
+    }
+    final bons = _nomes(banca);
+    final arquivos = banca.destino.pastas.remove(_pasta)!;
+    banca.agora = banca.agora.add(const Duration(hours: 1));
+    final pedaco = await banca.preferencias.comecarBackup(
+      _pasta,
+      (aparelho) => nomeDoBackup(aparelho, banca.agora),
+    );
+    arquivos[pedaco] = (
+      Uint8List.sublistView(arquivos.values.first.$1, 0, 20),
+      banca.agora.millisecondsSinceEpoch,
+    );
+    banca.destino.pastas['mudou'] = arquivos;
+    banca.agora = banca.agora.add(const Duration(hours: 1));
+    banca.destino.proximaPasta = 'mudou';
+    await banca.sessao.escolherPastaDoBackup();
+    expect(arquivos.keys, containsAll(bons));
+    expect(arquivos.keys, isNot(contains(pedaco)));
+    expect(arquivos, hasLength(backupsGuardados));
+  });
+
+  testWidgets('salvar em outro lugar: Voltar espera, e a falha aparece', (
+    tester,
+  ) async {
+    final banca = await _naTela(tester);
+    await tocar(tester, find.text('Ajustes'));
+    await tocar(tester, find.byKey(const Key('abrir_backup')));
+    var seletor = banca.destino.seguraExportar = Completer<void>();
+    await tester.tap(find.byKey(const Key('exportar_backup')));
+    await tester.pump();
+    await tester.binding.handlePopRoute();
+    await tester.pump(const Duration(seconds: 1));
+    seletor.completeError(_falha);
+    await tester.pumpAndSettle();
+    expect(find.byType(SnackBar), findsOneWidget);
+    expect(find.byKey(const Key('exportar_backup')), findsOneWidget);
+    expect(banca.preferencias.falhaDoBackup, isNull);
+
+    // bloqueou no meio: a tela que diria ja' saiu, e o Inicio conta
+    await tester.pump(const Duration(seconds: 6));
+    seletor = banca.destino.seguraExportar = Completer<void>();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('exportar_backup')));
+    await tester.pump();
+    await banca.sessao.bloquear();
+    seletor.completeError(_falha);
+    await tester.pumpAndSettle();
+    expect(banca.preferencias.falhaDoBackup, 'arquivo.falha');
+    await digitar(tester, pin);
+    expect(find.byKey(const Key('cartao_do_backup')), findsOneWidget);
+    // o que da' certo depois tira o aviso
+    banca.destino.seguraExportar = null;
+    await banca.sessao.exportarBackup();
+    expect(banca.preferencias.falhaDoBackup, isNull);
+  });
+
   test(
     'o inacabado de outra pasta nao tira da conta o de mesmo nome',
     () async {

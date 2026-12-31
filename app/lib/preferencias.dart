@@ -473,8 +473,20 @@ class Preferencias extends ChangeNotifier {
 
   /// Um backup foi salvo em outro lugar. Nao lanca: o arquivo ja' esta' salvo; sem a anotacao no disco, a proxima
   /// abertura so' volta a lembrar do backup antes da hora.
-  Future<void> backupAvulso(int ms) =>
-      _mudarGosto(() => _backupAvulsoMs = ms, 'do backup salvo em outro lugar');
+  Future<void> backupAvulso(int ms) => _mudarGosto(() {
+    _backupAvulsoMs = ms;
+    if (_pastaDoBackup != null) return;
+    // sem o automatico, a falha guardada era de outro destes ([backupAvulsoFalhou])
+    _falhaDoBackup = null;
+    _falhaDoBackupMs = null;
+  }, 'do backup salvo em outro lugar');
+
+  /// O backup salvo em outro lugar falhou sem tela para dizer. Nao lanca: a falha dele e' a que sobe.
+  Future<void> backupAvulsoFalhou({required String codigo, required int ms}) =>
+      _mudarGosto(() {
+        _falhaDoBackup = codigo;
+        _falhaDoBackupMs = ms;
+      }, 'do backup em outro lugar que falhou');
 
   /// O ultimo backup da pasta e' igual ao banco de agora: a data que foi esquecida, ou que esta' no futuro, vira a de
   /// agora (menos com o relogio zerado, como em [trazerDatasFuturas]). Nao lanca.

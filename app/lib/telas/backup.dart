@@ -46,7 +46,8 @@ class TelaDoBackup extends StatefulWidget {
   State<TelaDoBackup> createState() => _EstadoDaTelaDoBackup();
 }
 
-class _EstadoDaTelaDoBackup extends State<TelaDoBackup> with UmaDeCadaVez {
+class _EstadoDaTelaDoBackup extends State<TelaDoBackup>
+    with UmaDeCadaVez, SemVoltar {
   bool? _temSenha;
   bool? _pastaValida;
 
@@ -96,7 +97,10 @@ class _EstadoDaTelaDoBackup extends State<TelaDoBackup> with UmaDeCadaVez {
   }, aoFalhar: _falhou);
 
   Future<void> _exportar() => umaVez(() async {
-    if (await _sessao.exportarBackup() && mounted) _avisar('Backup salvo.');
+    // uma vez: aqui. Quem saisse com a gravacao no meio nao veria a falha dela
+    if (await semVoltar(_sessao.exportarBackup) && mounted) {
+      _avisar('Backup salvo.');
+    }
   });
 
   Future<void> _pararAutomatico() => umaVez(() async {
@@ -118,12 +122,15 @@ class _EstadoDaTelaDoBackup extends State<TelaDoBackup> with UmaDeCadaVez {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Backup')),
-      body: SafeArea(
-        child: ListenableBuilder(
-          listenable: _sessao.preferencias,
-          builder: (context, _) => _lista(context),
+    return PopScope(
+      canPop: !preso,
+      child: Scaffold(
+        appBar: AppBar(title: const Text('Backup')),
+        body: SafeArea(
+          child: ListenableBuilder(
+            listenable: _sessao.preferencias,
+            builder: (context, _) => _lista(context),
+          ),
         ),
       ),
     );

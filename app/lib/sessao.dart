@@ -1009,18 +1009,28 @@ class Sessao extends ChangeNotifier {
   /// O backup que o programa nao terminou de gravar (morreu no meio) fica na pasta com nome de backup e contaria entre os
   /// [backupsGuardados], no lugar de um bom: sai o que nao confere. Nao lanca.
   Future<void> _tirarInacabados(String pasta) async {
+    // o de outra pasta tambem se procura: a pasta que mudou de lugar tem outro endereco e os mesmos arquivos
     final pedidos = {
       for (final MapEntry(key: pedido, value: onde)
           in preferencias.inacabados.entries)
-        if (onde == pasta) pedido,
+        if (onde.isNotEmpty) pedido: onde,
     };
     if (pedidos.isEmpty) return;
+    // o que nao esta' na pasta em que ficou nao existe mais; o de outra pasta que nao esta' nesta continua anotado
+    final resolvidos = {
+      for (final MapEntry(key: pedido, value: onde) in pedidos.entries)
+        if (onde == pasta) pedido,
+    };
     final semResposta = <String>{};
     try {
       for (final backup in await destino.listar(pasta)) {
-        final deste = pedidos.where((p) => ehOPedido(backup.nome, p)).toSet();
+        final deste = pedidos.keys
+            .where((p) => ehOPedido(backup.nome, p))
+            .toSet();
         if (deste.isEmpty) continue;
-        if (!await _tirarSeNaoConfere(pasta, backup.nome)) {
+        if (await _tirarSeNaoConfere(pasta, backup.nome)) {
+          resolvidos.addAll(deste);
+        } else {
           semResposta.addAll(deste);
         }
       }
@@ -1029,7 +1039,7 @@ class Sessao extends ChangeNotifier {
       if (erro is! Falha) _relatar(erro, pilha, 'ao tirar o backup inacabado');
       return;
     }
-    await preferencias.esquecerInacabados(pedidos.difference(semResposta));
+    await preferencias.esquecerInacabados(resolvidos.difference(semResposta));
   }
 
   /// O arquivo confere e fica, ou nao e' um backup inteiro e sai. `false` se nao deu para saber ou para tirar.
@@ -1062,11 +1072,7 @@ class Sessao extends ChangeNotifier {
   Future<void> _apagarOsVelhos(String pasta, String feito) async {
     final aparelho = preferencias.aparelho;
     if (aparelho == null) return;
-    final inacabados = [
-      for (final MapEntry(key: pedido, value: onde)
-          in preferencias.inacabados.entries)
-        if (onde == pasta || onde.isEmpty) pedido,
-    ];
+    final inacabados = preferencias.inacabados.keys;
     try {
       final agoraMs = agora().millisecondsSinceEpoch;
       final achados = [
@@ -1157,8 +1163,19 @@ class Sessao extends ChangeNotifier {
     final banco = _bancoDeAgora;
     final bytes = await nucleo.fazerBackup();
     await nucleo.conferirBackup(bytes);
-    if (!await destino.exportar(nomeDoBackupAvulso(agora()), bytes)) {
-      return false;
+    try {
+      if (!await destino.exportar(nomeDoBackupAvulso(agora()), bytes)) {
+        return false;
+      }
+    } on Object catch (erro) {
+      // a tela que pediu ja' saiu (bloqueou no meio): quem conta e' o aviso do Inicio
+      if (_fase != Fase.aberta) {
+        await preferencias.backupAvulsoFalhou(
+          codigo: erro is Falha ? erro.codigo : 'arquivo.falha',
+          ms: quando,
+        );
+      }
+      rethrow;
     }
     // na fila: o comecar vazio que esta' no meio termina (ou se desfaz) antes de se saber de que banco e' o arquivo
     await _naFilaDoBackup(() async {
