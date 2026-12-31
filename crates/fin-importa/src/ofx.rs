@@ -27,6 +27,9 @@ use fin_tipos::{Data, Dinheiro};
 /// O tamanho maximo do codigo de moeda guardado (o do padrao tem 3 letras).
 const MOEDA_MAXIMA: usize = 8;
 
+/// O maior trecho, do `&` ao `;`, que pode ser uma entidade.
+const ENTIDADE_MAXIMA: usize = 32;
+
 /// O conteudo e' OFX (pelo conteudo, nao pela extensao do arquivo).
 #[must_use]
 pub fn e_ofx(bytes: &[u8]) -> bool {
@@ -215,22 +218,48 @@ fn cabeca_da_conta(
     (conta, saldo_ilegivel)
 }
 
+/// A proxima `agulha` a partir de uma posicao que so' anda para a frente: a que ja' foi achada adiante (ou a que nao ha'
+/// mais) nao se procura de novo, e a leitura inteira passa pelo arquivo uma vez so'.
+struct Proxima {
+    agulha: &'static str,
+    /// O resultado da ultima procura; nada antes da primeira.
+    ultima: Option<Option<usize>>,
+}
+
+impl Proxima {
+    const fn nova(agulha: &'static str) -> Self {
+        Self {
+            agulha,
+            ultima: None,
+        }
+    }
+
+    /// `ate` e' o mesmo em todas as chamadas.
+    fn desde(&mut self, doc: &Doc<'_>, de: usize, ate: usize) -> Option<usize> {
+        match self.ultima {
+            Some(None) => None,
+            Some(Some(posicao)) if posicao >= de => Some(posicao),
+            _ => *self.ultima.insert(doc.achar(self.agulha, de, ate)),
+        }
+    }
+}
+
 /// As faixas das transacoes da conta: (inicio, fim, fechada). A transacao acaba no seu `</STMTTRN>`; sem ele,
 /// na proxima `<STMTTRN>`, no `</BANKTRANLIST>` ou no fim da conta, o que vier primeiro.
 fn transacoes(doc: &Doc<'_>, inicio: usize, fim: usize) -> Vec<(usize, usize, bool)> {
     const ABRE: &str = "<STMTTRN>";
     let mut faixas = Vec::new();
     let mut cursor = inicio;
-    while let Some(pos) = doc.achar(ABRE, cursor, fim) {
+    let mut abre = Proxima::nova(ABRE);
+    let mut fecha_a_transacao = Proxima::nova("</STMTTRN>");
+    let mut fecha_a_lista = Proxima::nova("</BANKTRANLIST>");
+    while let Some(pos) = abre.desde(doc, cursor, fim) {
         let de = pos + ABRE.len();
-        let fecha = doc.achar("</STMTTRN>", de, fim);
-        let limite = [
-            doc.achar(ABRE, de, fim),
-            doc.achar("</BANKTRANLIST>", de, fim),
-        ]
-        .into_iter()
-        .flatten()
-        .fold(fim, usize::min);
+        let fecha = fecha_a_transacao.desde(doc, de, fim);
+        let limite = [abre.desde(doc, de, fim), fecha_a_lista.desde(doc, de, fim)]
+            .into_iter()
+            .flatten()
+            .fold(fim, usize::min);
         match fecha {
             Some(f) if f <= limite => faixas.push((de, f, true)),
             _ => faixas.push((de, limite, false)),
@@ -333,7 +362,11 @@ fn entidades(texto: &str) -> String {
     while let Some(i) = resto.find('&') {
         saida.push_str(&resto[..i]);
         resto = &resto[i..];
-        let troca = resto.find(';').and_then(|fim| {
+        let fim = resto
+            .bytes()
+            .take(ENTIDADE_MAXIMA)
+            .position(|letra| letra == b';');
+        let troca = fim.and_then(|fim| {
             let nome = &resto[1..fim];
             let letra = match nome {
                 "lt" => Some('<'),
@@ -440,6 +473,34 @@ mod testes {
         assert_eq!(leitura.contas[0].tipo, TipoNoArquivo::Desconhecida);
         assert_eq!(leitura.contas[0].linhas.len(), 1);
         assert_eq!(leitura.contas[0].linhas[0].fitid, None);
+    }
+
+    /// O extrato de anos, e o de um banco que nao fecha nada: o tempo acompanha o tamanho. Antes, cada transacao
+    /// procurava o seu fim ate' o fim do arquivo, e estas 40 mil passavam de um minuto.
+    #[test]
+    fn extrato_grande_e_lido_no_tempo_do_tamanho_dele() {
+        for (fecha, avisos) in [("</STMTTRN>", 0), ("", 40_000)] {
+            let mut ofx = String::from("<OFX><STMTRS><BANKTRANLIST>");
+            for i in 0..40_000 {
+                ofx.push_str(&format!(
+                    "<STMTTRN><DTPOSTED>20261201<TRNAMT>-1.00<FITID>F{i}<MEMO>LOJA {i}{fecha}"
+                ));
+            }
+            ofx.push_str("</BANKTRANLIST></STMTRS></OFX>");
+            let comeco = std::time::Instant::now();
+            let leitura = ler_ofx(ofx.as_bytes()).expect("le");
+            let levou = comeco.elapsed();
+            assert_eq!(leitura.contas[0].linhas.len(), 40_000);
+            assert_eq!(leitura.avisos.len(), usize::from(avisos > 0));
+            assert!(levou < std::time::Duration::from_secs(20), "{levou:?}");
+        }
+        // e' comercial sem ponto e virgula: cada um procurava o `;` ate' o fim da folha
+        let folha = "&".repeat(200_000);
+        let comeco = std::time::Instant::now();
+        assert_eq!(entidades(&format!("{folha};")).len(), 200_001);
+        assert_eq!(entidades(&folha).len(), 200_000);
+        let levou = comeco.elapsed();
+        assert!(levou < std::time::Duration::from_secs(5), "{levou:?}");
     }
 
     #[test]
