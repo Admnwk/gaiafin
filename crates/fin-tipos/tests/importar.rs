@@ -6,8 +6,8 @@
 //! nucleo de mentira contra o mesmo arquivo.
 
 use fin_tipos::importar::{
-    categoria_sugerida, chave, mais_perto, planejar, Destino, JaVista, LinhaDoExtrato, Manual,
-    Opcao,
+    categoria_sugerida, chave, ja_lancados, mais_perto, mesma_base, partes_da_chave, planejar,
+    Destino, JaVista, LinhaDoExtrato, Opcao,
 };
 use fin_tipos::{Data, Dinheiro, Id, Instante, RegraDeCategoria};
 use serde_json::Value;
@@ -82,23 +82,36 @@ fn o_planejamento_bate_com_todos_os_vetores() {
                 chave: texto(&j["chave"]).expect("chave"),
             })
             .collect();
-        let manuais: Vec<Manual> = lista(v, "manuais")
+        let manuais: Vec<Opcao> = lista(v, "manuais")
             .iter()
-            .map(|m| Manual {
+            .map(|m| Opcao {
                 id: nomes.id(m["id"].as_str().expect("id")),
                 data: data(&m["data"]),
                 valor: dinheiro(&m["valor"]),
             })
             .collect();
-        let plano = planejar(&linhas, &vistas, &manuais);
+        let plano = planejar(&linhas, &vistas);
+        // so' a linha nova pergunta se ja' foi lancada, como na caixa
+        let novas: Vec<(Data, Dinheiro)> = linhas
+            .iter()
+            .zip(&plano)
+            .filter(|(_, p)| p.destino == Destino::Nova)
+            .map(|(l, _)| (l.data, l.valor))
+            .collect();
+        let mut oferecidos = ja_lancados(&novas, &manuais).into_iter();
         let obtido: Vec<Value> = plano
             .iter()
             .map(|p| {
+                let candidatos = if p.destino == Destino::Nova {
+                    oferecidos.next().expect("uma lista por linha nova")
+                } else {
+                    Vec::new()
+                };
                 serde_json::json!({
                     "fitid": p.fitid,
                     "chave": p.chave,
                     "destino": destino(p.destino),
-                    "candidatos": p.candidatos.iter().map(|c| nomes.nome(*c)).collect::<Vec<_>>(),
+                    "candidatos": candidatos.iter().map(|c| nomes.nome(*c)).collect::<Vec<_>>(),
                 })
             })
             .collect();
@@ -201,4 +214,24 @@ fn caractere_invisivel_fica_na_chave_gravada_e_nao_atrapalha_a_regra() {
         categoria_sugerida("CA\u{200B}FÉ", &[regra]),
         Some(categoria)
     );
+}
+
+#[test]
+fn a_chave_gravada_se_abre_nas_partes_e_o_numero_do_fim_nao_muda_a_base() {
+    let dia = Data::de_iso("2026-12-10").expect("data");
+    assert_eq!(
+        partes_da_chave("2026-12-10|-4290|a|b#2"),
+        Some((dia, -4290, "a|b#2"))
+    );
+    for ruim in ["", "2026-12-10|1", "2026-13-10|1|a", "2026-12-10|x|a"] {
+        assert_eq!(partes_da_chave(ruim), None, "{ruim}");
+    }
+    for igual in ["F1", "F1#2", "F1#31"] {
+        assert!(mesma_base(igual, "F1"), "{igual}");
+    }
+    for outra in ["F1#", "F1#x", "F1#2#3", "F10", "F1 #2"] {
+        assert!(!mesma_base(outra, "F1"), "{outra}");
+    }
+    assert!(mesma_base("LOJA #2", "LOJA #2"));
+    assert!(mesma_base("LOJA #2#3", "LOJA #2"));
 }

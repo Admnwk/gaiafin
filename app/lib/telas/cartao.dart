@@ -525,6 +525,15 @@ class _ResumoDaFatura extends StatelessWidget {
                     Valor(fatura.valor, oculto: oculto, estilo: suave),
                   ],
                 ),
+              if (fatura.agendado > 0)
+                Wrap(
+                  key: const Key('agendado'),
+                  crossAxisAlignment: .center,
+                  children: [
+                    Text('Pagamento marcado: ', style: suave),
+                    Valor(fatura.agendado, oculto: oculto, estilo: suave),
+                  ],
+                ),
             ],
           ),
         ),

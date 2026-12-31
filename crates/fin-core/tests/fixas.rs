@@ -701,6 +701,12 @@ fn sugestoes_saem_do_que_se_repete() {
         .sugestoes(casa, dia("2026-12-14"))
         .expect("sugestoes");
     assert_eq!(todas[3].conta, visa.id);
+    assert!(
+        todas.iter().all(|s| s.ultima.dia() == s.dia
+            && s.ultima <= dia("2026-12-14")
+            && s.ultima >= dia("2026-11-01")),
+        "{todas:?}"
+    );
     assert_eq!(todas[0].categoria, None);
     // virou fixa (com outra caixa na descricao): some
     fixa(
@@ -919,18 +925,24 @@ fn aluguel_atrasado(k: &Casa, hoje: &str) -> Vec<String> {
 }
 
 #[test]
-fn a_resolvida_mais_recente_encerra_as_atrasadas_de_antes() {
+fn resolver_a_mais_nova_nao_tira_as_atrasadas_de_antes() {
     let mut k = casa();
-    // janeiro lancado: novembro e dezembro, nunca lancados, ficaram para tras; so' fevereiro e' devido
+    // janeiro lancado: novembro e dezembro, nunca lancados, continuam na agenda, com fevereiro
     k.b.banco
         .confirmar(k.aluguel.id, mes("2027-01"), Default::default())
         .expect("janeiro");
-    assert_eq!(aluguel_atrasado(&k, "2027-02-14"), ["2027-02-05"]);
-    // o pulo tambem resolve: pulado fevereiro, nada mais e' devido
+    assert_eq!(
+        aluguel_atrasado(&k, "2027-02-14"),
+        ["2026-11-05", "2026-12-05", "2027-02-05"]
+    );
+    // cada uma sai quando e' lancada ou pulada, e so' ela
     k.b.banco
         .pular(k.aluguel.id, mes("2027-02"))
         .expect("fevereiro");
-    assert!(aluguel_atrasado(&k, "2027-02-14").is_empty());
+    k.b.banco
+        .pular(k.aluguel.id, mes("2026-11"))
+        .expect("novembro");
+    assert_eq!(aluguel_atrasado(&k, "2027-02-14"), ["2026-12-05"]);
 }
 
 #[test]

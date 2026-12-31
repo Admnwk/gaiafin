@@ -197,6 +197,7 @@ mixin _Captura {
           conta: conta.id,
           importacao: null,
           origem: OrigemDoItem.aviso,
+          pacote: a.pacote,
           linha: LinhaDoExtrato(
             data: a.data,
             valor: entra ? centavos : -centavos,
@@ -206,7 +207,6 @@ mixin _Captura {
             fitid: null,
             chave: 'aviso|$identidade',
             destino: Destino.nova,
-            candidatos: const [],
           ),
         ),
       );

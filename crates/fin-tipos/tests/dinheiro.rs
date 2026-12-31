@@ -243,6 +243,11 @@ fn recusa_o_que_nao_e_valor_sem_arredondar_nada() {
         // mais de dois digitos de centavos: nao arredonda, recusa
         "12,345",
         "0,125",
+        "0.500",
+        "R$ 0.500",
+        "00.500",
+        "0.500,00",
+        "0.500.000",
         "12,",
         ",50",
         "12.",

@@ -11,9 +11,9 @@ import 'frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `abrir_sessao`, `campos_da_categoria`, `campos_da_conta`, `com_a_sessao`, `com_banco`, `criar_sessao`, `da_ponte`, `data_de`, `data_opcional`, `do_banco`, `encerrar`, `fechar_sessao`, `guarda_da`, `guarda_para_abrir`, `id_de`, `id_opcional`, `marcar_o_banco_por_nascer`, `mes_de`, `mudou`, `sessao`, `trocar_sessao`
+// These functions are ignored because they are not marked as `pub`: `abrir_sessao`, `campos_da_categoria`, `campos_da_conta`, `com_a_sessao`, `com_banco`, `criar_sessao`, `da_ponte`, `data_de`, `data_opcional`, `do_banco`, `encerrar`, `fechar_sessao`, `guarda_da`, `guarda_para_abrir`, `id_de`, `id_opcional`, `ids`, `lido`, `marcar_o_banco_por_nascer`, `mes_de`, `mudou`, `se_mudou`, `sessao`, `trocar_sessao`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Sessao`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 
 /// Como a guarda da pasta esta'; nada se ela ainda nao foi criada (primeira abertura).
 ///
@@ -191,17 +191,18 @@ Future<List<Espaco>> garantirComeco({
 Future<List<Conta>> contas({required String espaco}) =>
     RustLib.instance.api.crateApiContas(espaco: espaco);
 
-/// Grava a conta: sem identificador cria uma no espaco; com identificador altera so' o que mudou.
+/// Grava a conta: sem `antes` cria uma no espaco; com `antes` (a conta como a tela a leu) altera so' o que mudou.
 ///
 /// # Errors
-/// `sessao.fechada` sem sessao aberta; ou a [`Falha`] com o codigo do erro do nucleo.
+/// `registro.mudou` se o mesmo campo mudou em outro lugar depois de lido; `sessao.fechada` sem sessao aberta; ou a
+/// [`Falha`] com o codigo do erro do nucleo.
 Future<Conta> salvarConta({
   required String espaco,
-  String? id,
+  Conta? antes,
   required DadosDaConta dados,
 }) => RustLib.instance.api.crateApiSalvarConta(
   espaco: espaco,
-  id: id,
+  antes: antes,
   dados: dados,
 );
 
@@ -212,45 +213,51 @@ Future<Conta> salvarConta({
 Future<List<Categoria>> categorias({required String espaco}) =>
     RustLib.instance.api.crateApiCategorias(espaco: espaco);
 
-/// Grava a categoria: sem identificador cria uma no espaco; com identificador altera so' o que mudou.
+/// Grava a categoria: sem `antes` cria uma no espaco; com `antes` (a categoria como a tela a leu) altera so' o que
+/// mudou.
 ///
 /// # Errors
-/// `sessao.fechada` sem sessao aberta; ou a [`Falha`] com o codigo do erro do nucleo.
+/// `registro.mudou` se o mesmo campo mudou em outro lugar depois de lido; `sessao.fechada` sem sessao aberta; ou a
+/// [`Falha`] com o codigo do erro do nucleo.
 Future<Categoria> salvarCategoria({
   required String espaco,
-  String? id,
+  Categoria? antes,
   required DadosDaCategoria dados,
 }) => RustLib.instance.api.crateApiSalvarCategoria(
   espaco: espaco,
-  id: id,
+  antes: antes,
   dados: dados,
 );
 
-/// Grava o lancamento: sem identificador cria um no espaco; com identificador altera so' o que mudou.
+/// Grava o lancamento: sem `antes` cria um no espaco; com `antes` (o movimento como a tela o leu) altera so' o que
+/// mudou.
 ///
 /// # Errors
-/// `sessao.fechada` sem sessao aberta; ou a [`Falha`] com o codigo do erro do nucleo.
+/// `registro.mudou` se o mesmo campo mudou em outro lugar depois de lido; `sessao.fechada` sem sessao aberta; ou a
+/// [`Falha`] com o codigo do erro do nucleo.
 Future<Movimento> salvarLancamento({
   required String espaco,
-  String? id,
+  Movimento? antes,
   required DadosDoLancamento dados,
 }) => RustLib.instance.api.crateApiSalvarLancamento(
   espaco: espaco,
-  id: id,
+  antes: antes,
   dados: dados,
 );
 
-/// Grava a transferencia: sem identificador cria uma no espaco; com identificador altera so' o que mudou.
+/// Grava a transferencia: sem `antes` cria uma no espaco; com `antes` (o movimento como a tela o leu) altera so' o que
+/// mudou.
 ///
 /// # Errors
-/// `sessao.fechada` sem sessao aberta; ou a [`Falha`] com o codigo do erro do nucleo.
+/// `registro.mudou` se o mesmo campo mudou em outro lugar depois de lido; `sessao.fechada` sem sessao aberta; ou a
+/// [`Falha`] com o codigo do erro do nucleo.
 Future<Movimento> salvarTransferencia({
   required String espaco,
-  String? id,
+  Movimento? antes,
   required DadosDaTransferencia dados,
 }) => RustLib.instance.api.crateApiSalvarTransferencia(
   espaco: espaco,
-  id: id,
+  antes: antes,
   dados: dados,
 );
 
@@ -320,17 +327,19 @@ Future<void> restaurarCompra({required List<String> parcelas}) =>
 Future<List<ContaFixa>> contasFixas({required String espaco}) =>
     RustLib.instance.api.crateApiContasFixas(espaco: espaco);
 
-/// Grava a conta fixa: sem identificador cria uma no espaco; com identificador altera so' o que mudou.
+/// Grava a conta fixa: sem `antes` cria uma no espaco; com `antes` (a conta fixa como a tela a leu) altera so' o que
+/// mudou.
 ///
 /// # Errors
-/// `recorrencia.regra` com regra fora do aceito; ou a [`Falha`] com o codigo do erro do nucleo.
+/// `recorrencia.regra` com regra fora do aceito; `registro.mudou` se o mesmo campo mudou em outro lugar depois de lido;
+/// ou a [`Falha`] com o codigo do erro do nucleo.
 Future<ContaFixa> salvarContaFixa({
   required String espaco,
-  String? id,
+  ContaFixa? antes,
   required DadosDaContaFixa dados,
 }) => RustLib.instance.api.crateApiSalvarContaFixa(
   espaco: espaco,
-  id: id,
+  antes: antes,
   dados: dados,
 );
 
@@ -425,12 +434,22 @@ Future<Totais> totais({
 Future<Habitos> habitos({required String espaco}) =>
     RustLib.instance.api.crateApiHabitos(espaco: espaco);
 
-/// Le uma linha digitada (`mercado 84,90 carteira`) e devolve o rascunho do lancamento. Nada e' gravado.
+/// Le uma linha digitada (`mercado 84,90 carteira`) e devolve o rascunho do lancamento. Nada e' gravado. O valor e a
+/// conta que quem usa ja' escolheu fora da linha (`com_valor`, `com_conta`) nao sao procurados nela.
 ///
 /// # Errors
 /// `sessao.fechada` sem sessao aberta; ou a [`Falha`] com o codigo do erro do nucleo.
-Future<Rascunho> interpretar({required String espaco, required String linha}) =>
-    RustLib.instance.api.crateApiInterpretar(espaco: espaco, linha: linha);
+Future<Rascunho> interpretar({
+  required String espaco,
+  required String linha,
+  required bool comValor,
+  required bool comConta,
+}) => RustLib.instance.api.crateApiInterpretar(
+  espaco: espaco,
+  linha: linha,
+  comValor: comValor,
+  comConta: comConta,
+);
 
 /// Roda o autoteste do nucleo numa pasta em que o aplicativo pode gravar (a pasta temporaria dele).
 ///
@@ -471,18 +490,19 @@ Future<Teto> definirTeto({
 Future<List<Meta>> metas({required String espaco}) =>
     RustLib.instance.api.crateApiMetas(espaco: espaco);
 
-/// Grava a meta: sem identificador cria uma no espaco; com identificador altera so' o que mudou.
+/// Grava a meta: sem `antes` cria uma no espaco; com `antes` (a meta como a tela a leu) altera so' o que mudou.
 ///
 /// # Errors
 /// `meta.campos` com alvo que nao e' positivo ou prazo antes do inicio; `registro.em_uso` se a conta ja' for de
-/// outra meta; `registro.referencia` se a conta for cartao; ou a [`Falha`] com o codigo do erro do nucleo.
+/// outra meta; `registro.referencia` se a conta for cartao; `registro.mudou` se o mesmo campo mudou em outro lugar
+/// depois de lido; ou a [`Falha`] com o codigo do erro do nucleo.
 Future<Meta> salvarMeta({
   required String espaco,
-  String? id,
+  Meta? antes,
   required DadosDaMeta dados,
 }) => RustLib.instance.api.crateApiSalvarMeta(
   espaco: espaco,
-  id: id,
+  antes: antes,
   dados: dados,
 );
 
@@ -1209,10 +1229,13 @@ class Fatura {
   /// O total: compras menos estornos.
   final PlatformInt64 valor;
 
-  /// Quanto dos pagamentos ficou com ela.
+  /// Quanto dos pagamentos feitos ate' o dia consultado ficou com ela.
   final PlatformInt64 pago;
 
-  /// Quanto falta pagar.
+  /// Quanto dos pagamentos marcados para depois vai ficar com ela.
+  final PlatformInt64 agendado;
+
+  /// Quanto falta pagar ou agendar.
   final PlatformInt64 restante;
 
   /// Em que pe' esta'.
@@ -1224,6 +1247,7 @@ class Fatura {
     required this.vencimento,
     required this.valor,
     required this.pago,
+    required this.agendado,
     required this.restante,
     required this.situacao,
   });
@@ -1235,6 +1259,7 @@ class Fatura {
       vencimento.hashCode ^
       valor.hashCode ^
       pago.hashCode ^
+      agendado.hashCode ^
       restante.hashCode ^
       situacao.hashCode;
 
@@ -1248,6 +1273,7 @@ class Fatura {
           vencimento == other.vencimento &&
           valor == other.valor &&
           pago == other.pago &&
+          agendado == other.agendado &&
           restante == other.restante &&
           situacao == other.situacao;
 }
@@ -1678,6 +1704,9 @@ class Rascunho {
   /// O valor em centavos, ja' com o sinal; vazio se a linha nao traz valor.
   final PlatformInt64? valor;
 
+  /// O numero que pode ser o valor, quando nao da' para ter certeza (e ai' `valor` vem vazio).
+  final ValorEmDuvida? duvida;
+
   /// A conta sugerida.
   final String? conta;
 
@@ -1689,6 +1718,7 @@ class Rascunho {
 
   const Rascunho({
     this.valor,
+    this.duvida,
     this.conta,
     this.categoria,
     required this.descricao,
@@ -1696,7 +1726,11 @@ class Rascunho {
 
   @override
   int get hashCode =>
-      valor.hashCode ^ conta.hashCode ^ categoria.hashCode ^ descricao.hashCode;
+      valor.hashCode ^
+      duvida.hashCode ^
+      conta.hashCode ^
+      categoria.hashCode ^
+      descricao.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -1704,6 +1738,7 @@ class Rascunho {
       other is Rascunho &&
           runtimeType == other.runtimeType &&
           valor == other.valor &&
+          duvida == other.duvida &&
           conta == other.conta &&
           categoria == other.categoria &&
           descricao == other.descricao;
@@ -1841,6 +1876,9 @@ class SugestaoDeFixa {
   /// O dia do mes do lancamento mais recente.
   final int dia;
 
+  /// O dia do lancamento mais recente, `AAAA-MM-DD`: a conta fixa comeca no mes seguinte.
+  final String ultima;
+
   /// Em quantos dos ultimos meses apareceu.
   final int meses;
 
@@ -1850,6 +1888,7 @@ class SugestaoDeFixa {
     required this.descricao,
     required this.valor,
     required this.dia,
+    required this.ultima,
     required this.meses,
   });
 
@@ -1860,6 +1899,7 @@ class SugestaoDeFixa {
       descricao.hashCode ^
       valor.hashCode ^
       dia.hashCode ^
+      ultima.hashCode ^
       meses.hashCode;
 
   @override
@@ -1872,6 +1912,7 @@ class SugestaoDeFixa {
           descricao == other.descricao &&
           valor == other.valor &&
           dia == other.dia &&
+          ultima == other.ultima &&
           meses == other.meses;
 }
 
@@ -2000,4 +2041,26 @@ class Totais {
           runtimeType == other.runtimeType &&
           entradas == other.entradas &&
           saidas == other.saidas;
+}
+
+/// Um numero da linha que pode ser o valor ou parte do nome (`loja 24 horas`).
+class ValorEmDuvida {
+  /// O valor que ele seria, em centavos, ja' com o sinal.
+  final PlatformInt64 valor;
+
+  /// A linha sem o numero: o que fica escrito se ele for o valor.
+  final String linha;
+
+  const ValorEmDuvida({required this.valor, required this.linha});
+
+  @override
+  int get hashCode => valor.hashCode ^ linha.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ValorEmDuvida &&
+          runtimeType == other.runtimeType &&
+          valor == other.valor &&
+          linha == other.linha;
 }

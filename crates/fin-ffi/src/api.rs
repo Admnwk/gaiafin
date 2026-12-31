@@ -814,9 +814,30 @@ fn data_opcional(texto: Option<&String>) -> Result<Option<Data>, Erro> {
     texto.map(|t| data_de(t)).transpose()
 }
 
-/// O campo so' entra na mudanca se for diferente do que esta' gravado.
-fn mudou<T: PartialEq>(novo: T, gravado: &T) -> Option<T> {
-    (novo != *gravado).then_some(novo)
+/// O campo so' entra na mudanca se quem usa mexeu nele: `antes` e' o que a tela mostrava ao abrir. O que outra janela
+/// gravou no meio tempo fica; o mesmo campo mudado nos dois lugares e' recusado, em vez de um desfazer o outro calado.
+fn mudou<T: PartialEq>(novo: T, antes: &T, gravado: &T) -> Result<Option<T>, Erro> {
+    if novo == *antes || novo == *gravado {
+        Ok(None)
+    } else if antes == gravado {
+        Ok(Some(novo))
+    } else {
+        Err(Erro::MudouDepoisDeLido)
+    }
+}
+
+/// A mudanca, se algum campo entrou nela.
+fn se_mudou<C: Default + PartialEq>(campos: C) -> Option<C> {
+    (campos != C::default()).then_some(campos)
+}
+
+fn ids(texto: Option<String>) -> Result<Option<Id>, Erro> {
+    id_opcional(texto.as_ref())
+}
+
+/// O campo mudado, lido como o nucleo guarda.
+fn lido<T, U>(campo: Option<T>, ler: impl FnOnce(T) -> Result<U, Erro>) -> Result<Option<U>, Erro> {
+    campo.map(ler).transpose()
 }
 
 /// Os espacos, do mais antigo para o mais novo.
@@ -924,46 +945,61 @@ pub fn contas(espaco: String) -> Result<Vec<Conta>, Falha> {
     })
 }
 
-/// Grava a conta: sem identificador cria uma no espaco; com identificador altera so' o que mudou.
+/// Grava a conta: sem `antes` cria uma no espaco; com `antes` (a conta como a tela a leu) altera so' o que mudou.
 ///
 /// # Errors
-/// `sessao.fechada` sem sessao aberta; ou a [`Falha`] com o codigo do erro do nucleo.
+/// `registro.mudou` se o mesmo campo mudou em outro lugar depois de lido; `sessao.fechada` sem sessao aberta; ou a
+/// [`Falha`] com o codigo do erro do nucleo.
 pub fn salvar_conta(
     espaco: String,
-    id: Option<String>,
+    antes: Option<Conta>,
     dados: DadosDaConta,
 ) -> Result<Conta, Falha> {
     com_banco(|banco| {
-        let gravada: tipos::Conta = if let Some(id) = id {
-            let tipo: tipos::TipoConta = dados.tipo.into();
-            let saldo_inicial = Dinheiro::de_centavos(dados.saldo_inicial);
-            let limite = dados.limite.map(Dinheiro::de_centavos);
-            let conta_pagamento = id_opcional(dados.conta_pagamento.as_ref())?;
-            let id = id_de(&id)?;
-            let atual: tipos::Conta = banco.obter(id)?;
-            let campos = tipos::CamposConta {
-                nome: mudou(dados.nome, &atual.nome),
-                tipo: mudou(tipo, &atual.tipo),
-                saldo_inicial: mudou(saldo_inicial, &atual.saldo_inicial),
-                arquivada: mudou(dados.arquivada, &atual.arquivada),
-                cor: mudou(dados.cor, &atual.cor),
-                icone: mudou(dados.icone, &atual.icone),
-                dia_fechamento: mudou(dados.dia_fechamento, &atual.dia_fechamento),
-                dia_vencimento: mudou(dados.dia_vencimento, &atual.dia_vencimento),
-                limite: mudou(limite, &atual.limite),
-                conta_pagamento: mudou(conta_pagamento, &atual.conta_pagamento),
+        let Some(lida) = antes else {
+            let criada: tipos::Conta = banco.criar(id_de(&espaco)?, campos_da_conta(dados)?)?;
+            return Ok(criada.into());
+        };
+        let antes = lida.dados;
+        let gravada = banco.alterar_com(id_de(&lida.id)?, |atual: &tipos::Conta| {
+            let atual = Conta::from(atual.clone()).dados;
+            Ok(se_mudou(tipos::CamposConta {
+                nome: mudou(dados.nome, &antes.nome, &atual.nome)?,
+                tipo: mudou(dados.tipo, &antes.tipo, &atual.tipo)?.map(Into::into),
+                saldo_inicial: mudou(
+                    dados.saldo_inicial,
+                    &antes.saldo_inicial,
+                    &atual.saldo_inicial,
+                )?
+                .map(Dinheiro::de_centavos),
+                arquivada: mudou(dados.arquivada, &antes.arquivada, &atual.arquivada)?,
+                cor: mudou(dados.cor, &antes.cor, &atual.cor)?,
+                icone: mudou(dados.icone, &antes.icone, &atual.icone)?,
+                dia_fechamento: mudou(
+                    dados.dia_fechamento,
+                    &antes.dia_fechamento,
+                    &atual.dia_fechamento,
+                )?,
+                dia_vencimento: mudou(
+                    dados.dia_vencimento,
+                    &antes.dia_vencimento,
+                    &atual.dia_vencimento,
+                )?,
+                limite: mudou(dados.limite, &antes.limite, &atual.limite)?
+                    .map(|limite| limite.map(Dinheiro::de_centavos)),
+                conta_pagamento: lido(
+                    mudou(
+                        dados.conta_pagamento,
+                        &antes.conta_pagamento,
+                        &atual.conta_pagamento,
+                    )?,
+                    ids,
+                )?,
                 // o numero no banco e' lembrado pela importacao, nao pela tela da conta
                 ref_banco: None,
                 excluido: None,
-            };
-            if campos == tipos::CamposConta::default() {
-                atual
-            } else {
-                banco.alterar(id, campos)?
-            }
-        } else {
-            banco.criar(id_de(&espaco)?, campos_da_conta(dados)?)?
-        };
+            }))
+        })?;
         Ok(gravada.into())
     })
 }
@@ -979,130 +1015,124 @@ pub fn categorias(espaco: String) -> Result<Vec<Categoria>, Falha> {
     })
 }
 
-/// Grava a categoria: sem identificador cria uma no espaco; com identificador altera so' o que mudou.
+/// Grava a categoria: sem `antes` cria uma no espaco; com `antes` (a categoria como a tela a leu) altera so' o que
+/// mudou.
 ///
 /// # Errors
-/// `sessao.fechada` sem sessao aberta; ou a [`Falha`] com o codigo do erro do nucleo.
+/// `registro.mudou` se o mesmo campo mudou em outro lugar depois de lido; `sessao.fechada` sem sessao aberta; ou a
+/// [`Falha`] com o codigo do erro do nucleo.
 pub fn salvar_categoria(
     espaco: String,
-    id: Option<String>,
+    antes: Option<Categoria>,
     dados: DadosDaCategoria,
 ) -> Result<Categoria, Falha> {
     com_banco(|banco| {
-        let gravada: tipos::Categoria = if let Some(id) = id {
-            let natureza: tipos::Natureza = dados.natureza.into();
-            let pai = id_opcional(dados.pai.as_ref())?;
-            let id = id_de(&id)?;
-            let atual: tipos::Categoria = banco.obter(id)?;
-            let campos = tipos::CamposCategoria {
-                nome: mudou(dados.nome, &atual.nome),
-                natureza: mudou(natureza, &atual.natureza),
-                pai: mudou(pai, &atual.pai),
-                arquivada: mudou(dados.arquivada, &atual.arquivada),
-                cor: mudou(dados.cor, &atual.cor),
-                icone: mudou(dados.icone, &atual.icone),
-                excluido: None,
-            };
-            if campos == tipos::CamposCategoria::default() {
-                atual
-            } else {
-                banco.alterar(id, campos)?
-            }
-        } else {
-            banco.criar(id_de(&espaco)?, campos_da_categoria(dados)?)?
+        let Some(lida) = antes else {
+            let criada: tipos::Categoria =
+                banco.criar(id_de(&espaco)?, campos_da_categoria(dados)?)?;
+            return Ok(criada.into());
         };
+        let antes = lida.dados;
+        let gravada = banco.alterar_com(id_de(&lida.id)?, |atual: &tipos::Categoria| {
+            let atual = Categoria::from(atual.clone()).dados;
+            Ok(se_mudou(tipos::CamposCategoria {
+                nome: mudou(dados.nome, &antes.nome, &atual.nome)?,
+                natureza: mudou(dados.natureza, &antes.natureza, &atual.natureza)?.map(Into::into),
+                pai: lido(mudou(dados.pai, &antes.pai, &atual.pai)?, ids)?,
+                arquivada: mudou(dados.arquivada, &antes.arquivada, &atual.arquivada)?,
+                cor: mudou(dados.cor, &antes.cor, &atual.cor)?,
+                icone: mudou(dados.icone, &antes.icone, &atual.icone)?,
+                excluido: None,
+            }))
+        })?;
         Ok(gravada.into())
     })
 }
 
-/// Grava o lancamento: sem identificador cria um no espaco; com identificador altera so' o que mudou.
+/// Grava o lancamento: sem `antes` cria um no espaco; com `antes` (o movimento como a tela o leu) altera so' o que
+/// mudou.
 ///
 /// # Errors
-/// `sessao.fechada` sem sessao aberta; ou a [`Falha`] com o codigo do erro do nucleo.
+/// `registro.mudou` se o mesmo campo mudou em outro lugar depois de lido; `sessao.fechada` sem sessao aberta; ou a
+/// [`Falha`] com o codigo do erro do nucleo.
 pub fn salvar_lancamento(
     espaco: String,
-    id: Option<String>,
+    antes: Option<Movimento>,
     dados: DadosDoLancamento,
 ) -> Result<Movimento, Falha> {
     com_banco(|banco| {
-        let conta = id_de(&dados.conta)?;
-        let categoria = id_opcional(dados.categoria.as_ref())?;
-        let valor = Dinheiro::de_centavos(dados.valor);
-        let data = data_de(&dados.data)?;
-        let gravado: tipos::Lancamento = if let Some(id) = id {
-            let id = id_de(&id)?;
-            let atual: tipos::Lancamento = banco.obter(id)?;
+        let Some(antes) = antes else {
             let campos = tipos::CamposLancamento {
-                conta: mudou(conta, &atual.conta),
-                categoria: mudou(categoria, &atual.categoria),
-                valor: mudou(valor, &atual.valor),
-                data: mudou(data, &atual.data),
-                descricao: mudou(dados.descricao, &atual.descricao),
-                excluido: None,
-                ..Default::default()
-            };
-            if campos == tipos::CamposLancamento::default() {
-                atual
-            } else {
-                banco.alterar(id, campos)?
-            }
-        } else {
-            let campos = tipos::CamposLancamento {
-                conta: Some(conta),
-                categoria: Some(categoria),
-                valor: Some(valor),
-                data: Some(data),
+                conta: Some(id_de(&dados.conta)?),
+                categoria: Some(ids(dados.categoria)?),
+                valor: Some(Dinheiro::de_centavos(dados.valor)),
+                data: Some(data_de(&dados.data)?),
                 descricao: Some(dados.descricao),
-                excluido: None,
                 ..Default::default()
             };
-            banco.criar(id_de(&espaco)?, campos)?
+            return Ok(banco.criar(id_de(&espaco)?, campos)?.into());
         };
+        let gravado = banco.alterar_com(id_de(&antes.id)?, |atual: &tipos::Lancamento| {
+            let atual = Movimento::from(atual.clone());
+            Ok(se_mudou(tipos::CamposLancamento {
+                conta: lido(mudou(dados.conta, &antes.conta, &atual.conta)?, |c| {
+                    id_de(&c)
+                })?,
+                categoria: lido(
+                    mudou(dados.categoria, &antes.categoria, &atual.categoria)?,
+                    ids,
+                )?,
+                valor: mudou(dados.valor, &antes.valor, &atual.valor)?.map(Dinheiro::de_centavos),
+                data: lido(mudou(dados.data, &antes.data, &atual.data)?, |d| {
+                    data_de(&d)
+                })?,
+                descricao: mudou(dados.descricao, &antes.descricao, &atual.descricao)?,
+                ..Default::default()
+            }))
+        })?;
         Ok(gravado.into())
     })
 }
 
-/// Grava a transferencia: sem identificador cria uma no espaco; com identificador altera so' o que mudou.
+/// Grava a transferencia: sem `antes` cria uma no espaco; com `antes` (o movimento como a tela o leu) altera so' o que
+/// mudou.
 ///
 /// # Errors
-/// `sessao.fechada` sem sessao aberta; ou a [`Falha`] com o codigo do erro do nucleo.
+/// `registro.mudou` se o mesmo campo mudou em outro lugar depois de lido; `sessao.fechada` sem sessao aberta; ou a
+/// [`Falha`] com o codigo do erro do nucleo.
 pub fn salvar_transferencia(
     espaco: String,
-    id: Option<String>,
+    antes: Option<Movimento>,
     dados: DadosDaTransferencia,
 ) -> Result<Movimento, Falha> {
     com_banco(|banco| {
-        let origem = id_de(&dados.origem)?;
-        let destino = id_de(&dados.destino)?;
-        let valor = Dinheiro::de_centavos(dados.valor);
-        let data = data_de(&dados.data)?;
-        let gravada: tipos::Transferencia = if let Some(id) = id {
-            let id = id_de(&id)?;
-            let atual: tipos::Transferencia = banco.obter(id)?;
+        let Some(antes) = antes else {
             let campos = tipos::CamposTransferencia {
-                origem: mudou(origem, &atual.origem),
-                destino: mudou(destino, &atual.destino),
-                valor: mudou(valor, &atual.valor),
-                data: mudou(data, &atual.data),
-                descricao: mudou(dados.descricao, &atual.descricao),
-                ..tipos::CamposTransferencia::default()
-            };
-            if campos == tipos::CamposTransferencia::default() {
-                atual
-            } else {
-                banco.alterar(id, campos)?
-            }
-        } else {
-            let campos = tipos::CamposTransferencia {
-                origem: Some(origem),
-                destino: Some(destino),
-                valor: Some(valor),
-                data: Some(data),
+                origem: Some(id_de(&dados.origem)?),
+                destino: Some(id_de(&dados.destino)?),
+                valor: Some(Dinheiro::de_centavos(dados.valor)),
+                data: Some(data_de(&dados.data)?),
                 descricao: Some(dados.descricao),
-                ..tipos::CamposTransferencia::default()
+                ..Default::default()
             };
-            banco.criar(id_de(&espaco)?, campos)?
+            return Ok(banco.criar(id_de(&espaco)?, campos)?.into());
         };
+        let gravada = banco.alterar_com(id_de(&antes.id)?, |atual: &tipos::Transferencia| {
+            let atual = Movimento::from(atual.clone());
+            let destino = mudou(Some(dados.destino), &antes.destino, &atual.destino)?;
+            Ok(se_mudou(tipos::CamposTransferencia {
+                origem: lido(mudou(dados.origem, &antes.conta, &atual.conta)?, |c| {
+                    id_de(&c)
+                })?,
+                destino: ids(destino.flatten())?,
+                valor: mudou(dados.valor, &antes.valor, &atual.valor)?.map(Dinheiro::de_centavos),
+                data: lido(mudou(dados.data, &antes.data, &atual.data)?, |d| {
+                    data_de(&d)
+                })?,
+                descricao: mudou(dados.descricao, &antes.descricao, &atual.descricao)?,
+                ..Default::default()
+            }))
+        })?;
         Ok(gravada.into())
     })
 }
@@ -1192,9 +1222,11 @@ pub struct Fatura {
     pub vencimento: String,
     /// O total: compras menos estornos.
     pub valor: i64,
-    /// Quanto dos pagamentos ficou com ela.
+    /// Quanto dos pagamentos feitos ate' o dia consultado ficou com ela.
     pub pago: i64,
-    /// Quanto falta pagar.
+    /// Quanto dos pagamentos marcados para depois vai ficar com ela.
+    pub agendado: i64,
+    /// Quanto falta pagar ou agendar.
     pub restante: i64,
     /// Em que pe' esta'.
     pub situacao: SituacaoDaFatura,
@@ -1235,6 +1267,7 @@ pub fn cartao(conta: String, hoje: String) -> Result<Cartao, Falha> {
                     vencimento: f.vencimento.to_string(),
                     valor: f.valor.centavos(),
                     pago: f.pago.centavos(),
+                    agendado: f.agendado.centavos(),
                     restante: f.restante.centavos(),
                     situacao: f.situacao.into(),
                 })
@@ -1381,61 +1414,62 @@ pub fn contas_fixas(espaco: String) -> Result<Vec<ContaFixa>, Falha> {
     })
 }
 
-/// Grava a conta fixa: sem identificador cria uma no espaco; com identificador altera so' o que mudou.
+/// Grava a conta fixa: sem `antes` cria uma no espaco; com `antes` (a conta fixa como a tela a leu) altera so' o que
+/// mudou.
 ///
 /// # Errors
-/// `recorrencia.regra` com regra fora do aceito; ou a [`Falha`] com o codigo do erro do nucleo.
+/// `recorrencia.regra` com regra fora do aceito; `registro.mudou` se o mesmo campo mudou em outro lugar depois de lido;
+/// ou a [`Falha`] com o codigo do erro do nucleo.
 pub fn salvar_conta_fixa(
     espaco: String,
-    id: Option<String>,
+    antes: Option<ContaFixa>,
     dados: DadosDaContaFixa,
 ) -> Result<ContaFixa, Falha> {
     com_banco(|banco| {
-        let conta = id_de(&dados.conta)?;
-        let categoria = id_opcional(dados.categoria.as_ref())?;
-        let valor = Dinheiro::de_centavos(dados.valor);
-        let frequencia: tipos::Frequencia = dados.frequencia.into();
-        let inicio = data_de(&dados.inicio)?;
-        let fim = data_opcional(dados.fim.as_ref())?;
-        let gravada: tipos::Recorrencia = if let Some(id) = id {
-            let id = id_de(&id)?;
-            let atual: tipos::Recorrencia = banco.obter(id)?;
+        let Some(lida) = antes else {
             let campos = tipos::CamposRecorrencia {
-                conta: mudou(conta, &atual.conta),
-                categoria: mudou(categoria, &atual.categoria),
-                valor: mudou(valor, &atual.valor),
-                descricao: mudou(dados.descricao, &atual.descricao),
-                frequencia: mudou(frequencia, &atual.frequencia),
-                intervalo: mudou(dados.intervalo, &atual.intervalo),
-                dia: mudou(dados.dia, &atual.dia),
-                inicio: mudou(inicio, &atual.inicio),
-                fim: mudou(fim, &atual.fim),
-                excluido: None,
-                // quem diz quando ela nasceu e' o nucleo
-                cadastro: None,
-            };
-            if campos == tipos::CamposRecorrencia::default() {
-                atual
-            } else {
-                banco.alterar(id, campos)?
-            }
-        } else {
-            let campos = tipos::CamposRecorrencia {
-                conta: Some(conta),
-                categoria: Some(categoria),
-                valor: Some(valor),
+                conta: Some(id_de(&dados.conta)?),
+                categoria: Some(ids(dados.categoria)?),
+                valor: Some(Dinheiro::de_centavos(dados.valor)),
                 descricao: Some(dados.descricao),
-                frequencia: Some(frequencia),
+                frequencia: Some(dados.frequencia.into()),
                 intervalo: Some(dados.intervalo),
                 dia: Some(dados.dia),
-                inicio: Some(inicio),
-                fim: Some(fim),
+                inicio: Some(data_de(&dados.inicio)?),
+                fim: Some(data_opcional(dados.fim.as_ref())?),
                 excluido: None,
                 // quem diz quando ela nasceu e' o nucleo
                 cadastro: None,
             };
-            banco.criar(id_de(&espaco)?, campos)?
+            return Ok(banco.criar(id_de(&espaco)?, campos)?.into());
         };
+        let antes = lida.dados;
+        let gravada = banco.alterar_com(id_de(&lida.id)?, |atual: &tipos::Recorrencia| {
+            let atual = ContaFixa::from(atual.clone()).dados;
+            Ok(se_mudou(tipos::CamposRecorrencia {
+                conta: lido(mudou(dados.conta, &antes.conta, &atual.conta)?, |c| {
+                    id_de(&c)
+                })?,
+                categoria: lido(
+                    mudou(dados.categoria, &antes.categoria, &atual.categoria)?,
+                    ids,
+                )?,
+                valor: mudou(dados.valor, &antes.valor, &atual.valor)?.map(Dinheiro::de_centavos),
+                descricao: mudou(dados.descricao, &antes.descricao, &atual.descricao)?,
+                frequencia: mudou(dados.frequencia, &antes.frequencia, &atual.frequencia)?
+                    .map(Into::into),
+                intervalo: mudou(dados.intervalo, &antes.intervalo, &atual.intervalo)?,
+                dia: mudou(dados.dia, &antes.dia, &atual.dia)?,
+                inicio: lido(mudou(dados.inicio, &antes.inicio, &atual.inicio)?, |d| {
+                    data_de(&d)
+                })?,
+                fim: lido(mudou(dados.fim, &antes.fim, &atual.fim)?, |d| {
+                    data_opcional(d.as_ref())
+                })?,
+                excluido: None,
+                cadastro: None,
+            }))
+        })?;
         Ok(gravada.into())
     })
 }
@@ -1543,6 +1577,8 @@ pub struct SugestaoDeFixa {
     pub valor: i64,
     /// O dia do mes do lancamento mais recente.
     pub dia: u8,
+    /// O dia do lancamento mais recente, `AAAA-MM-DD`: a conta fixa comeca no mes seguinte.
+    pub ultima: String,
     /// Em quantos dos ultimos meses apareceu.
     pub meses: u8,
 }
@@ -1562,6 +1598,7 @@ pub fn sugestoes_de_fixas(espaco: String, hoje: String) -> Result<Vec<SugestaoDe
                 descricao: s.descricao,
                 valor: s.valor.centavos(),
                 dia: s.dia,
+                ultima: s.ultima.to_string(),
                 meses: s.meses,
             })
             .collect())
@@ -1739,11 +1776,22 @@ pub fn habitos(espaco: String) -> Result<Habitos, Falha> {
     })
 }
 
+/// Um numero da linha que pode ser o valor ou parte do nome (`loja 24 horas`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ValorEmDuvida {
+    /// O valor que ele seria, em centavos, ja' com o sinal.
+    pub valor: i64,
+    /// A linha sem o numero: o que fica escrito se ele for o valor.
+    pub linha: String,
+}
+
 /// O que foi entendido de uma linha digitada.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rascunho {
     /// O valor em centavos, ja' com o sinal; vazio se a linha nao traz valor.
     pub valor: Option<i64>,
+    /// O numero que pode ser o valor, quando nao da' para ter certeza (e ai' `valor` vem vazio).
+    pub duvida: Option<ValorEmDuvida>,
     /// A conta sugerida.
     pub conta: Option<String>,
     /// A categoria sugerida.
@@ -1752,15 +1800,29 @@ pub struct Rascunho {
     pub descricao: String,
 }
 
-/// Le uma linha digitada (`mercado 84,90 carteira`) e devolve o rascunho do lancamento. Nada e' gravado.
+/// Le uma linha digitada (`mercado 84,90 carteira`) e devolve o rascunho do lancamento. Nada e' gravado. O valor e a
+/// conta que quem usa ja' escolheu fora da linha (`com_valor`, `com_conta`) nao sao procurados nela.
 ///
 /// # Errors
 /// `sessao.fechada` sem sessao aberta; ou a [`Falha`] com o codigo do erro do nucleo.
-pub fn interpretar(espaco: String, linha: String) -> Result<Rascunho, Falha> {
+pub fn interpretar(
+    espaco: String,
+    linha: String,
+    com_valor: bool,
+    com_conta: bool,
+) -> Result<Rascunho, Falha> {
     com_banco(|banco| {
-        let r = banco.interpretar(id_de(&espaco)?, &linha)?;
+        let escolhido = fin_core::Escolhido {
+            valor: com_valor,
+            conta: com_conta,
+        };
+        let r = banco.interpretar_com(id_de(&espaco)?, &linha, escolhido)?;
         Ok(Rascunho {
             valor: r.valor.map(Dinheiro::centavos),
+            duvida: r.duvida.map(|d| ValorEmDuvida {
+                valor: d.valor.centavos(),
+                linha: d.linha,
+            }),
             conta: r.conta.map(|id| id.to_string()),
             categoria: r.categoria.map(|id| id.to_string()),
             descricao: r.descricao,
@@ -1954,48 +2016,47 @@ pub fn metas(espaco: String) -> Result<Vec<Meta>, Falha> {
     })
 }
 
-/// Grava a meta: sem identificador cria uma no espaco; com identificador altera so' o que mudou.
+/// Grava a meta: sem `antes` cria uma no espaco; com `antes` (a meta como a tela a leu) altera so' o que mudou.
 ///
 /// # Errors
 /// `meta.campos` com alvo que nao e' positivo ou prazo antes do inicio; `registro.em_uso` se a conta ja' for de
-/// outra meta; `registro.referencia` se a conta for cartao; ou a [`Falha`] com o codigo do erro do nucleo.
-pub fn salvar_meta(espaco: String, id: Option<String>, dados: DadosDaMeta) -> Result<Meta, Falha> {
+/// outra meta; `registro.referencia` se a conta for cartao; `registro.mudou` se o mesmo campo mudou em outro lugar
+/// depois de lido; ou a [`Falha`] com o codigo do erro do nucleo.
+pub fn salvar_meta(espaco: String, antes: Option<Meta>, dados: DadosDaMeta) -> Result<Meta, Falha> {
     com_banco(|banco| {
-        let alvo = Dinheiro::de_centavos(dados.alvo);
-        let inicio = mes_de(&dados.inicio)?;
-        let prazo = mes_de(&dados.prazo)?;
-        let conta = id_de(&dados.conta)?;
-        let gravada: tipos::Objetivo = if let Some(id) = id {
-            let id = id_de(&id)?;
-            let atual: tipos::Objetivo = banco.obter(id)?;
-            let campos = tipos::CamposObjetivo {
-                nome: mudou(dados.nome, &atual.nome),
-                alvo: mudou(alvo, &atual.alvo),
-                inicio: mudou(inicio, &atual.inicio),
-                prazo: mudou(prazo, &atual.prazo),
-                conta: mudou(conta, &atual.conta),
-                cor: mudou(dados.cor, &atual.cor),
-                icone: mudou(dados.icone, &atual.icone),
-                excluido: None,
-            };
-            if campos == tipos::CamposObjetivo::default() {
-                atual
-            } else {
-                banco.alterar(id, campos)?
-            }
-        } else {
+        let Some(lida) = antes else {
             let campos = tipos::CamposObjetivo {
                 nome: Some(dados.nome),
-                alvo: Some(alvo),
-                inicio: Some(inicio),
-                prazo: Some(prazo),
-                conta: Some(conta),
+                alvo: Some(Dinheiro::de_centavos(dados.alvo)),
+                inicio: Some(mes_de(&dados.inicio)?),
+                prazo: Some(mes_de(&dados.prazo)?),
+                conta: Some(id_de(&dados.conta)?),
                 cor: Some(dados.cor),
                 icone: Some(dados.icone),
                 excluido: None,
             };
-            banco.criar(id_de(&espaco)?, campos)?
+            return Ok(banco.criar(id_de(&espaco)?, campos)?.into());
         };
+        let antes = lida.dados;
+        let gravada = banco.alterar_com(id_de(&lida.id)?, |atual: &tipos::Objetivo| {
+            let atual = Meta::from(atual.clone()).dados;
+            Ok(se_mudou(tipos::CamposObjetivo {
+                nome: mudou(dados.nome, &antes.nome, &atual.nome)?,
+                alvo: mudou(dados.alvo, &antes.alvo, &atual.alvo)?.map(Dinheiro::de_centavos),
+                inicio: lido(mudou(dados.inicio, &antes.inicio, &atual.inicio)?, |m| {
+                    mes_de(&m)
+                })?,
+                prazo: lido(mudou(dados.prazo, &antes.prazo, &atual.prazo)?, |m| {
+                    mes_de(&m)
+                })?,
+                conta: lido(mudou(dados.conta, &antes.conta, &atual.conta)?, |c| {
+                    id_de(&c)
+                })?,
+                cor: mudou(dados.cor, &antes.cor, &atual.cor)?,
+                icone: mudou(dados.icone, &antes.icone, &atual.icone)?,
+                excluido: None,
+            }))
+        })?;
         Ok(gravada.into())
     })
 }

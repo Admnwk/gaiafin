@@ -77,7 +77,7 @@ Future<void> _importar(
     null,
     [
       for (final (i, c) in contas.indexed)
-        DestinoDaConta(indice: i, conta: c.key),
+        DestinoDaConta(indice: i, conta: c.key, comoReais: false),
     ],
   );
   await banca.sessao.depoisDeGravar();

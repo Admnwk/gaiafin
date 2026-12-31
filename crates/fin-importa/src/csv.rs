@@ -7,11 +7,11 @@
 use crate::leitura::{
     aviso_de_corte, ContaDoArquivo, ErroDeLeitura, Leitura, Linha, Motivo, NaoLida, TipoNoArquivo,
 };
-use crate::molde::{indice, ler_data, ColunaDeValor, Molde};
+use crate::molde::{indice, ler_data, moeda_da_coluna, ColunaDeValor, Molde};
 use crate::texto::{decodificar, descricao};
 use crate::valor::de_planilha;
 use crate::ARQUIVO_MAXIMO;
-use fin_tipos::texto::para_busca;
+use fin_tipos::texto::{dobrar, para_busca};
 use fin_tipos::Dinheiro;
 
 /// Um registro da planilha.
@@ -34,67 +34,90 @@ impl Registro {
 
 /// Os registros do texto. Campo entre aspas pode ter o separador, quebra de linha e aspas dobradas (`""`).
 /// Fim de linha `\r\n`, `\n` ou `\r`.
+///
+/// A aspa que abre um campo e nao fecha (`"15 POL TV`) e' uma letra como as outras: lida como abertura, ela engolia as
+/// linhas seguintes sem dizer nada.
 pub(crate) fn registros(texto: &str, separador: char) -> Vec<Registro> {
     let mut saida = Vec::new();
     let mut campos = Vec::new();
     let mut campo = String::new();
-    let mut cru = String::new();
     let mut linha = 1u32;
     let mut comeco = 1u32;
-    let mut aspas = false;
-    let mut letras = texto.chars().peekable();
-    while let Some(letra) = letras.next() {
-        let fim_de_linha = letra == '\n' || letra == '\r';
-        if fim_de_linha && letra == '\r' && letras.peek() == Some(&'\n') {
-            letras.next();
-        }
-        if aspas {
-            if letra == '"' {
-                if letras.peek() == Some(&'"') {
-                    letras.next();
-                    campo.push('"');
-                    cru.push_str("\"\"");
-                    continue;
-                }
-                aspas = false;
-            } else if fim_de_linha {
-                linha += 1;
-                campo.push('\n');
-            } else {
-                campo.push(letra);
-            }
-            cru.push(if fim_de_linha { '\n' } else { letra });
-            continue;
-        }
-        if fim_de_linha {
+    let mut inicio_do_registro = 0usize;
+    let mut pos = 0usize;
+    // o fim do ultimo pedaco entre aspas: a aspa logo depois dele nao abre outro
+    let mut depois_das_aspas = usize::MAX;
+    while let Some(letra) = texto[pos..].chars().next() {
+        if letra == '\n' || letra == '\r' {
             campos.push(std::mem::take(&mut campo));
             saida.push(Registro {
                 linha: comeco,
                 campos: std::mem::take(&mut campos),
-                cru: std::mem::take(&mut cru),
+                cru: sem_cr(&texto[inicio_do_registro..pos]),
             });
+            pos += if texto[pos..].starts_with("\r\n") {
+                2
+            } else {
+                1
+            };
             linha += 1;
             comeco = linha;
+            inicio_do_registro = pos;
             continue;
         }
-        cru.push(letra);
+        if letra == '"' && campo.is_empty() && pos != depois_das_aspas {
+            if let Some(fim) = fim_das_aspas(texto, pos, separador) {
+                let dentro = sem_cr(&texto[pos + 1..fim]);
+                linha = linha.saturating_add(quebras(&dentro));
+                campo.push_str(&dentro.replace("\"\"", "\""));
+                pos = fim + 1;
+                depois_das_aspas = pos;
+                continue;
+            }
+        }
         if letra == separador {
             campos.push(std::mem::take(&mut campo));
-        } else if letra == '"' && campo.is_empty() {
-            aspas = true;
         } else {
             campo.push(letra);
         }
+        pos += letra.len_utf8();
     }
-    if !cru.is_empty() || !campos.is_empty() {
+    if inicio_do_registro < texto.len() {
         campos.push(campo);
         saida.push(Registro {
             linha: comeco,
             campos,
-            cru,
+            cru: sem_cr(&texto[inicio_do_registro..]),
         });
     }
     saida
+}
+
+/// O texto com todo fim de linha escrito `\n`.
+fn sem_cr(texto: &str) -> String {
+    texto.replace("\r\n", "\n").replace('\r', "\n")
+}
+
+fn quebras(texto: &str) -> u32 {
+    // CALADO-OK: mais de 4 bilhoes de linhas nao cabem no arquivo aceito (20 MiB)
+    u32::try_from(texto.bytes().filter(|b| *b == b'\n').count()).unwrap_or(u32::MAX)
+}
+
+/// Onde fecha a aspa aberta em `abre`; `None` se ela nao abre campo nenhum. Na mesma linha, a primeira aspa que nao e'
+/// dobrada fecha. Se antes dela houver quebra de linha, ela so' fecha quando o campo acaba ali (separador, fim de linha
+/// ou fim do texto): senao e' a aspa solta de outra linha.
+fn fim_das_aspas(texto: &str, abre: usize, separador: char) -> Option<usize> {
+    let mut pos = abre + 1;
+    loop {
+        let fim = pos + texto[pos..].find('"')?;
+        let depois = &texto[fim + 1..];
+        if depois.starts_with('"') {
+            pos = fim + 2;
+            continue;
+        }
+        let acaba = depois.is_empty() || depois.starts_with([separador, '\n', '\r']);
+        return (acaba || !texto[abre..fim].contains(['\n', '\r'])).then_some(fim);
+    }
 }
 
 /// Le a planilha pelo molde. As linhas antes do cabecalho e as em branco sao puladas; toda outra linha vira
@@ -111,8 +134,12 @@ pub fn ler_csv(bytes: &[u8], molde: &Molde) -> Result<Leitura, ErroDeLeitura> {
     let mut leitura = Leitura::default();
     let mut linhas = Vec::new();
     let mut cortadas = 0u32;
+    let mut moeda = None;
     let primeira = molde.cabecalho.map_or(1, |c| c.saturating_add(2));
     for registro in registros(&texto, molde.separador) {
+        if registro.linha.checked_add(1) == Some(primeira) {
+            moeda = moeda_do_valor(&registro.campos, molde.valor);
+        }
         if registro.linha < primeira || registro.vazio() {
             continue;
         }
@@ -140,11 +167,26 @@ pub fn ler_csv(bytes: &[u8], molde: &Molde) -> Result<Leitura, ErroDeLeitura> {
         banco: None,
         conta: None,
         tipo: TipoNoArquivo::Desconhecida,
+        moeda,
         saldo: None,
         linhas,
     });
     leitura.avisos.extend(aviso_de_corte(cortadas));
     Ok(leitura)
+}
+
+/// A moeda que o cabecalho da' a' coluna do valor, se nao for o real.
+fn moeda_do_valor(cabecalho: &[String], valor: ColunaDeValor) -> Option<String> {
+    let colunas = match valor {
+        ColunaDeValor::Uma(c) => [Some(c), None],
+        ColunaDeValor::DebitoCredito { debito, credito } => [Some(debito), Some(credito)],
+    };
+    colunas
+        .into_iter()
+        .flatten()
+        .filter_map(|c| cabecalho.get(indice(c)))
+        .find_map(|nome| moeda_da_coluna(&dobrar(nome.trim())))
+        .map(str::to_string)
 }
 
 /// O campo da coluna, sem espacos nas pontas (a coluna existe: o chamador conferiu o tamanho).
@@ -176,13 +218,16 @@ fn linha(campos: &[String], molde: &Molde) -> Result<(Linha, bool), Motivo> {
             de_planilha(campo(campos, c), molde.decimal).ok_or(Motivo::Valor)?
         }
         ColunaDeValor::DebitoCredito { debito, credito } => {
-            let (d, c) = (campo(campos, debito), campo(campos, credito));
-            match (d.is_empty(), c.is_empty()) {
-                (false, true) => negativo(de_planilha(d, molde.decimal).ok_or(Motivo::Valor)?),
-                (true, false) => negativo(de_planilha(c, molde.decimal).ok_or(Motivo::Valor)?)
-                    .oposto()
-                    .map_err(|_| Motivo::Valor)?,
-                _ => return Err(Motivo::Valor),
+            let d = da_coluna(campo(campos, debito), molde)?;
+            let c = da_coluna(campo(campos, credito), molde)?;
+            // a coluna que a linha nao usa vem vazia ou zerada, conforme o banco
+            match (d, c) {
+                (None, None) => return Err(Motivo::Valor),
+                (d, None | Some(Dinheiro::ZERO)) => negativo(d.unwrap_or_default()),
+                (None | Some(Dinheiro::ZERO), Some(c)) => {
+                    negativo(c).oposto().map_err(|_| Motivo::Valor)?
+                }
+                (Some(_), Some(_)) => return Err(Motivo::Valor),
             }
         }
     };
@@ -200,6 +245,16 @@ fn linha(campos: &[String], molde: &Molde) -> Result<(Linha, bool), Motivo> {
         numero: opcional(campos, molde.coluna_numero),
     };
     Ok((linha, cortada))
+}
+
+/// O valor da coluna de debito ou de credito; `None` quando ela esta' vazia (ou so' com o traco de quem nao tem valor).
+fn da_coluna(celula: &str, molde: &Molde) -> Result<Option<Dinheiro>, Motivo> {
+    if celula.is_empty() || celula == "-" {
+        return Ok(None);
+    }
+    de_planilha(celula, molde.decimal)
+        .map(Some)
+        .ok_or(Motivo::Valor)
 }
 
 /// O valor como saida, seja qual for o sinal escrito (coluna de debito com ou sem o `-`).
@@ -257,6 +312,76 @@ mod testes {
         let r = registros("a;\"b\"\"\"\r\nc", ';');
         assert_eq!(r[0].cru, "a;\"b\"\"\"");
         assert_eq!(r[1].linha, 2);
+    }
+
+    #[test]
+    fn aspa_que_nao_fecha_nao_engole_as_linhas_seguintes() {
+        assert_eq!(
+            campos("1;\"15 POL TV\n2;B\n3;C", ';'),
+            vec![
+                (1, v(&["1", "\"15 POL TV"])),
+                (2, v(&["2", "B"])),
+                (3, v(&["3", "C"]))
+            ]
+        );
+        // duas aspas soltas em linhas diferentes nao formam um campo
+        assert_eq!(
+            campos("1;\"15 POL\r\n2;B\r\n3;\"20 POL\r\n4;D", ';'),
+            vec![
+                (1, v(&["1", "\"15 POL"])),
+                (2, v(&["2", "B"])),
+                (3, v(&["3", "\"20 POL"])),
+                (4, v(&["4", "D"]))
+            ]
+        );
+        // o campo de varias linhas de verdade fecha antes do separador, do fim de linha ou do fim do texto
+        assert_eq!(
+            campos("\"x\r\n\"\"y\"\"\";z\n\"k\nw\"", ';'),
+            vec![(1, v(&["x\n\"y\"", "z"])), (3, v(&["k\nw"]))]
+        );
+        assert_eq!(campos("\"", ';'), vec![(1, v(&["\""]))]);
+        assert_eq!(campos("\"\";a", ';'), vec![(1, v(&["", "a"]))]);
+        assert_eq!(campos("\"\"\"\";a", ';'), vec![(1, v(&["\"", "a"]))]);
+    }
+
+    #[test]
+    fn debito_e_credito_com_a_coluna_nao_usada_zerada() {
+        let molde = Molde {
+            valor: ColunaDeValor::DebitoCredito {
+                debito: 2,
+                credito: 3,
+            },
+            colunas_descricao: vec![1],
+            coluna_fitid: None,
+            inverter: false,
+            ..molde()
+        };
+        let texto = "01/12/2026;A;10,00;0,00\n02/12/2026;B;0,00;20,00\n03/12/2026;C;-;30,00\n\
+04/12/2026;D;-40,00;\n05/12/2026;E;0,00;0,00\n06/12/2026;F;;\n07/12/2026;G;1,00;2,00\n\
+08/12/2026;H;x;2,00\n09/12/2026;I;0,00;\n10/12/2026;J;;0,00\n";
+        let leitura = ler_csv(texto.as_bytes(), &molde).expect("le");
+        let valores: Vec<i64> = leitura.contas[0]
+            .linhas
+            .iter()
+            .map(|l| l.valor.centavos())
+            .collect();
+        assert_eq!(valores, vec![-1000, 2000, 3000, -4000]);
+        let motivos: Vec<_> = leitura
+            .nao_lidas
+            .iter()
+            .map(|n| (n.onde, n.motivo))
+            .collect();
+        assert_eq!(
+            motivos,
+            vec![
+                (5, Motivo::ValorZero),
+                (6, Motivo::Valor),
+                (7, Motivo::Valor),
+                (8, Motivo::Valor),
+                (9, Motivo::ValorZero),
+                (10, Motivo::ValorZero)
+            ]
+        );
     }
 
     fn molde() -> Molde {

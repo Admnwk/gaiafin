@@ -7,7 +7,10 @@
 //! O aplicativo guarda os bytes do arquivo entre a leitura e a importacao; a ponte nao guarda nada: le de novo ao
 //! importar (a leitura e' a mesma para os mesmos bytes e o mesmo molde).
 
-use super::{com_a_sessao, com_banco, data_de, id_de, id_opcional, mes_de, Falha, Movimento};
+use super::{
+    com_a_sessao, com_banco, data_de, id_de, id_opcional, lido, mes_de, mudou, se_mudou, Falha,
+    Movimento,
+};
 use fin_core::tipos::{self, Dinheiro};
 use fin_core::{Erro, Formato};
 use fin_importa as leitor;
@@ -81,6 +84,8 @@ pub enum MotivoDaNaoLida {
     Saldo,
     /// A linha nao tem as colunas que o molde pede.
     Colunas,
+    /// O valor da linha esta' em outra moeda.
+    Moeda,
 }
 
 impl From<leitor::Motivo> for MotivoDaNaoLida {
@@ -91,6 +96,7 @@ impl From<leitor::Motivo> for MotivoDaNaoLida {
             leitor::Motivo::ValorZero => Self::ValorZero,
             leitor::Motivo::Saldo => Self::Saldo,
             leitor::Motivo::Colunas => Self::Colunas,
+            leitor::Motivo::Moeda => Self::Moeda,
         }
     }
 }
@@ -156,6 +162,8 @@ pub struct ContaNoArquivo {
     pub numero: Option<String>,
     /// O tipo segundo o arquivo.
     pub tipo: TipoNoArquivo,
+    /// A moeda dos valores, quando o arquivo diz que nao e' o real: importar pede [`DestinoDaConta::como_reais`].
+    pub moeda: Option<String>,
     /// O saldo informado, em centavos.
     pub saldo: Option<i64>,
     /// O dia do saldo, `AAAA-MM-DD`.
@@ -431,6 +439,7 @@ pub fn ler_arquivo(
                 banco: c.banco,
                 numero: c.conta,
                 tipo: c.tipo.into(),
+                moeda: c.moeda,
                 saldo: c.saldo.map(|s| s.valor.centavos()),
                 saldo_em: c.saldo.map(|s| s.data.to_string()),
                 linhas: contagem(c.linhas.len()),
@@ -478,6 +487,8 @@ pub struct DestinoDaConta {
     pub indice: u32,
     /// A conta do app.
     pub conta: String,
+    /// Quem usa sabe que o arquivo diz outra moeda e quer os numeros como reais, sem conversao.
+    pub como_reais: bool,
 }
 
 /// Importa as contas escolhidas do arquivo: le os bytes de novo com o mesmo molde, leva as linhas novas de cada
@@ -487,7 +498,8 @@ pub struct DestinoDaConta {
 /// so' a conta como repetida).
 ///
 /// # Errors
-/// `importar.destino` sem destino, com conta do arquivo que nao existe ou repetida; os de [`ler_arquivo`]; ou a
+/// `importar.destino` sem destino, com conta do arquivo que nao existe ou repetida; `importar.moeda` se a conta do
+/// arquivo e' de outra moeda e o destino nao diz [`DestinoDaConta::como_reais`]; os de [`ler_arquivo`]; ou a
 /// [`Falha`] com o codigo do erro do nucleo.
 pub fn importar_arquivo(
     espaco: String,
@@ -504,6 +516,9 @@ pub fn importar_arquivo(
             let ja = escolhidas.iter().any(|(i, _)| *i == indice);
             if ja || indice >= lido.leitura.contas.len() {
                 return Err(Falha::da_ponte("importar.destino"));
+            }
+            if lido.leitura.contas[indice].moeda.is_some() && !d.como_reais {
+                return Err(Falha::da_ponte("importar.moeda"));
             }
             escolhidas.push((indice, id_de(&d.conta)?));
         }
@@ -574,8 +589,13 @@ pub struct ItemDaCaixa {
     pub descricao: String,
     /// A categoria que as regras sugerem agora.
     pub categoria: Option<String>,
-    /// "Ja' lancado?": os lancamentos digitados que podem ser esta linha, o mais provavel primeiro.
+    /// "Ja' lancado?": os lancamentos que podem ser esta linha, o mais provavel primeiro.
     pub candidatos: Vec<Movimento>,
+    /// So' no aviso: as linhas pendentes do extrato da mesma conta que podem ser o mesmo gasto, a mais provavel
+    /// primeiro (ver [`juntar_ao_extrato`]).
+    pub no_extrato: Vec<ParNaCaixa>,
+    /// O banco ja' mandou esta linha com outro valor.
+    pub outro_valor: Option<ValorDeAntes>,
     /// As transferencias ja' feitas que podem ser esta linha (esta conta do lado da linha, esse lado sem extrato,
     /// o valor da linha sem sinal, ate' 3 dias), a mais perto primeiro.
     pub transferencias: Vec<Movimento>,
@@ -584,7 +604,17 @@ pub struct ItemDaCaixa {
     pub pares: Vec<ParNaCaixa>,
 }
 
-/// Um item pendente de outra conta que pode ser o outro lado de uma linha (os dois extratos importados).
+/// O dia e o valor com que o banco ja' tinha mandado uma linha.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ValorDeAntes {
+    /// O dia, `AAAA-MM-DD`.
+    pub data: String,
+    /// O valor em centavos.
+    pub valor: i64,
+}
+
+/// Outro item pendente que tem a ver com a linha: o outro lado dela em outra conta (os dois extratos importados) ou a
+/// linha do extrato que e' o gasto do aviso.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ParNaCaixa {
     /// O identificador do item.
@@ -593,7 +623,7 @@ pub struct ParNaCaixa {
     pub conta: String,
     /// O dia, `AAAA-MM-DD`.
     pub data: String,
-    /// O valor em centavos (o oposto do da linha).
+    /// O valor em centavos (o do outro lado e' o oposto do da linha).
     pub valor: i64,
     /// O texto do banco.
     pub descricao: String,
@@ -633,12 +663,14 @@ pub fn caixa(espaco: String) -> Result<Vec<ItemDaCaixa>, Falha> {
                 let feita: tipos::Transferencia = banco.obter(id)?;
                 transferencias.push(feita.into());
             }
-            // o par e' um item pendente da mesma leitura: sempre esta' no mapa
-            let pares = item
-                .pares
-                .iter()
-                .filter_map(|id| por_id.get(id).cloned())
-                .collect();
+            // sao itens pendentes da mesma leitura: sempre estao no mapa
+            let da_caixa = |ids: &[tipos::Id]| -> Vec<ParNaCaixa> {
+                ids.iter()
+                    .filter_map(|id| por_id.get(id).cloned())
+                    .collect()
+            };
+            let pares = da_caixa(&item.pares);
+            let no_extrato = da_caixa(&item.no_extrato);
             saida.push(ItemDaCaixa {
                 id: item.id.to_string(),
                 conta: item.conta.to_string(),
@@ -653,6 +685,11 @@ pub fn caixa(espaco: String) -> Result<Vec<ItemDaCaixa>, Falha> {
                 descricao: item.descricao,
                 categoria: item.categoria.map(|c| c.to_string()),
                 candidatos,
+                no_extrato,
+                outro_valor: item.outro_valor.map(|(data, valor)| ValorDeAntes {
+                    data: data.to_string(),
+                    valor: valor.centavos(),
+                }),
                 transferencias,
                 pares,
             });
@@ -707,7 +744,7 @@ pub fn confirmar_item(item: String, ajuste: AjusteDoItem) -> Result<Movimento, F
 /// Confirma os itens de uma vez, cada um com a categoria sugerida: todos entram, ou nenhum.
 ///
 /// # Errors
-/// Os de [`confirmar_item`], do primeiro item que falhar.
+/// `importar.tem_duvida` se algum pedir decisao agora (a lista lida antes pode estar velha); os de [`confirmar_item`], do primeiro item que falhar.
 pub fn confirmar_itens(itens: Vec<String>) -> Result<Vec<Movimento>, Falha> {
     com_banco(|banco| {
         let ids = itens
@@ -730,11 +767,20 @@ pub fn descartar_item(item: String) -> Result<(), Falha> {
     com_banco(|banco| banco.descartar_item(id_de(&item)?))
 }
 
-/// Casa o item com um lancamento ja' digitado: o lancamento fica como esta' e ganha a identidade da linha.
+/// O aviso e a linha do extrato, os dois pendentes, sao o mesmo gasto: o aviso sai da caixa e a linha fica.
+///
+/// # Errors
+/// `registro.nao_encontrado` se um dos itens ja' foi resolvido; `importar.nao_casa` se nao forem um aviso e uma linha
+/// do extrato da mesma conta e do mesmo valor.
+pub fn juntar_ao_extrato(aviso: String, do_extrato: String) -> Result<(), Falha> {
+    com_banco(|banco| banco.juntar_ao_extrato(id_de(&aviso)?, id_de(&do_extrato)?))
+}
+
+/// Casa o item com um lancamento ja' feito: o lancamento fica como esta' e ganha a identidade da linha.
 ///
 /// # Errors
 /// `registro.nao_encontrado` se o item ja' foi resolvido ou o lancamento nao existe; `importar.nao_casa` se o
-/// lancamento nao serve (outra conta, outro valor, excluido, ja' veio de extrato).
+/// lancamento nao serve (outra conta, outro valor, excluido, ja' veio de extrato ou ja' tem aviso deste aplicativo).
 pub fn casar_item(item: String, lancamento: String) -> Result<Movimento, Falha> {
     com_banco(|banco| Ok(banco.casar_item(id_de(&item)?, id_de(&lancamento)?)?.into()))
 }
@@ -820,47 +866,42 @@ pub fn regras(espaco: String) -> Result<Vec<Regra>, Falha> {
     })
 }
 
-/// Grava a regra: sem identificador cria uma no espaco; com identificador altera so' o que mudou. Excluir e
-/// restaurar sao os de sempre, com [`super::TipoDeRegistro::Regra`].
+/// Grava a regra: sem `antes` cria uma no espaco; com `antes` (a regra como a tela a leu) altera so' o que mudou.
+/// Excluir e restaurar sao os de sempre, com [`super::TipoDeRegistro::Regra`].
 ///
 /// # Errors
-/// `texto.invalido` com texto vazio; `registro.referencia` com categoria que nao esta' viva; ou a [`Falha`] com o
-/// codigo do erro do nucleo.
+/// `texto.invalido` com texto vazio; `registro.referencia` com categoria que nao esta' viva; `registro.mudou` se o
+/// mesmo campo mudou em outro lugar depois de lido; ou a [`Falha`] com o codigo do erro do nucleo.
 pub fn salvar_regra(
     espaco: String,
-    id: Option<String>,
+    antes: Option<Regra>,
     contem: String,
     categoria: String,
 ) -> Result<Regra, Falha> {
     com_banco(|banco| {
-        let categoria = id_de(&categoria)?;
-        let gravada: tipos::RegraDeCategoria = if let Some(id) = id {
-            let id = id_de(&id)?;
-            let atual: tipos::RegraDeCategoria = banco.obter(id)?;
-            // so' o texto que muda depois de normalizado; o que nao passa vai e volta com o erro do nucleo
-            let mesmo =
-                tipos::texto::nome(&contem).is_ok_and(|n| tipos::texto::dobrar(&n) == atual.contem);
-            let contem = (!mesmo).then_some(contem);
+        let Some(antes) = antes else {
             let campos = tipos::CamposRegraDeCategoria {
-                contem,
-                categoria: super::mudou(categoria, &atual.categoria),
+                contem: Some(contem),
+                categoria: Some(id_de(&categoria)?),
                 excluido: None,
             };
-            if campos == tipos::CamposRegraDeCategoria::default() {
-                atual
-            } else {
-                banco.alterar(id, campos)?
-            }
-        } else {
-            banco.criar(
-                id_de(&espaco)?,
-                tipos::CamposRegraDeCategoria {
-                    contem: Some(contem),
-                    categoria: Some(categoria),
-                    excluido: None,
-                },
-            )?
+            return Ok(banco.criar(id_de(&espaco)?, campos)?.into());
         };
+        // comparado como fica gravado; o que nao passa vai como veio e volta com o erro do nucleo
+        let contem = match tipos::texto::nome(&contem) {
+            Ok(nome) => tipos::texto::dobrar(&nome),
+            Err(_) => contem,
+        };
+        let gravada = banco.alterar_com(id_de(&antes.id)?, |atual: &tipos::RegraDeCategoria| {
+            let atual = Regra::from(atual.clone());
+            Ok(se_mudou(tipos::CamposRegraDeCategoria {
+                contem: mudou(contem, &antes.contem, &atual.contem)?,
+                categoria: lido(mudou(categoria, &antes.categoria, &atual.categoria)?, |c| {
+                    id_de(&c)
+                })?,
+                excluido: None,
+            }))
+        })?;
         Ok(gravada.into())
     })
 }

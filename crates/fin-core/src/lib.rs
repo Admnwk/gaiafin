@@ -54,5 +54,5 @@ pub use importacao::{identidade_do_arquivo, Formato, Importacao, ItemDaCaixa};
 pub use movimentos::{Filtro, Movimento, Sentido, PAGINA_MAXIMA, PALAVRAS_DA_BUSCA};
 pub use notas::{Loja, NotaConhecida, CHAVE_DA_NOTA, CNPJ};
 pub use operacoes::TOLERANCIA_DO_RELOGIO_MS;
-pub use rascunho::Rascunho;
+pub use rascunho::{Escolhido, Rascunho, ValorEmDuvida};
 pub use tabelas::Guardado;

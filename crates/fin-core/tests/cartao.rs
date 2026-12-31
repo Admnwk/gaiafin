@@ -501,8 +501,16 @@ fn pagamento_cobre_as_faturas_da_mais_velha_para_a_mais_nova() {
         40_000,
         "2027-01-04",
     );
+    // na vespera o pagamento de 04/01 esta' so' marcado: nao falta agendar nada dele, mas nada foi pago
+    let antes = b.banco.cartao(visa.id, dia("2027-01-03")).expect("cartao");
+    let primeira = &antes.faturas[0];
     assert_eq!(
-        resumo(&b.banco, visa.id, "2027-01-03"),
+        (primeira.pago, primeira.agendado, primeira.restante),
+        (c(0), c(40_000), c(3334))
+    );
+    assert_eq!(antes.disponivel, Some(c(500_000 - 115_001 + 2000)));
+    assert_eq!(
+        resumo(&b.banco, visa.id, "2027-01-04"),
         [
             ("2027-01".into(), 43_334, 40_000, 3334, Fechada),
             ("2027-02".into(), 36_334, 0, 36_334, Aberta),
@@ -819,4 +827,47 @@ fn a_conta_que_paga_um_cartao_vivo_nao_se_exclui() {
     // sem o cartao, a conta sai
     b.banco.excluir::<Conta>(visa.id).expect("excluir o cartao");
     assert!(b.banco.excluir::<Conta>(corrente.id).is_ok());
+}
+
+#[test]
+fn pagamento_marcado_para_depois_nao_paga_a_fatura_vencida() {
+    use SituacaoDaFatura::{Aberta, Paga, Vencida};
+    let mut b = bancada();
+    let casa = espaco(&mut b.banco, "Casa").id;
+    let corrente = conta(&mut b.banco, casa, "Corrente").id;
+    let visa = cartao(&mut b.banco, casa, 10, 20, Some(100_000)).id;
+    lancamento(&mut b.banco, casa, visa, -5000, "2026-12-05");
+    lancamento(&mut b.banco, casa, visa, -3000, "2026-12-15");
+    transferencia(&mut b.banco, casa, corrente, visa, 6000, "2027-02-05");
+    // venceu em 20/12; o dinheiro so' sai em 05/02: ate' la' ela esta' vencida, com o pagamento marcado
+    let ver = |hoje: &str| {
+        let cartao = b.banco.cartao(visa, dia(hoje)).expect("cartao");
+        let faturas: Vec<_> = cartao
+            .faturas
+            .iter()
+            .take(2)
+            .map(|f| (f.pago, f.agendado, f.restante, f.situacao))
+            .collect();
+        (faturas, cartao.disponivel)
+    };
+    assert_eq!(
+        ver("2026-12-31"),
+        (
+            vec![
+                (c(0), c(5000), c(0), Vencida),
+                (c(0), c(1000), c(2000), Aberta)
+            ],
+            Some(c(92_000))
+        )
+    );
+    assert_eq!(
+        ver("2027-02-05"),
+        (
+            vec![
+                (c(5000), c(0), c(0), Paga),
+                (c(1000), c(0), c(2000), Vencida)
+            ],
+            Some(c(98_000))
+        )
+    );
 }

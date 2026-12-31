@@ -184,7 +184,15 @@ pub fn adivinhar_molde(bytes: &[u8]) -> Option<Sugestao> {
         .filter(|&c| c != coluna_data && !nomes[c].contains("saldo"))
         .collect();
     let decimal = decimal(dados, &livres);
-    let valor = coluna_de_valor(dados, &nomes, &livres, decimal)?;
+    // a planilha de cartao traz o valor em dolar ao lado do em real: o dolar so' serve se nao houver outro (e ai' a
+    // leitura diz a moeda)
+    let em_real: Vec<usize> = livres
+        .iter()
+        .copied()
+        .filter(|&c| !e_de_cambio(&nomes[c]))
+        .collect();
+    let valor = coluna_de_valor(dados, &nomes, &em_real, decimal)
+        .or_else(|| coluna_de_valor(dados, &nomes, &livres, decimal))?;
     let mut usadas: Vec<usize> = match valor {
         ColunaDeValor::Uma(c) => vec![indice(c)],
         ColunaDeValor::DebitoCredito { debito, credito } => vec![indice(debito), indice(credito)],
@@ -323,6 +331,34 @@ fn decimal(dados: &[Registro], livres: &[usize]) -> Decimal {
 
 fn contem(nome: &str, palavras: &[&str]) -> bool {
     palavras.iter().any(|p| nome.contains(p))
+}
+
+/// A moeda que o nome da coluna (dobrado) diz, se nao for o real: `valor (em us$)` e' `USD`. O nome que tambem fala
+/// em real (`valor em r$ (us$ 10)`) nao conta.
+pub(crate) fn moeda_da_coluna(nome: &str) -> Option<&'static str> {
+    let palavra = |p: &str| {
+        nome.split(|c: char| !c.is_alphanumeric())
+            .any(|parte| parte == p)
+    };
+    let dolar = contem(nome, &["us$", "u$", "dolar"]) || palavra("usd");
+    let real = nome.replace("us$", "").contains("r$")
+        || palavra("brl")
+        || palavra("real")
+        || palavra("reais");
+    if real {
+        None
+    } else if dolar {
+        Some("USD")
+    } else if palavra("eur") || palavra("euro") || palavra("euros") || nome.contains('€') {
+        Some("EUR")
+    } else {
+        None
+    }
+}
+
+/// A coluna fala de cambio: a taxa ou o valor em outra moeda. Nunca e' o palpite do valor enquanto houver outra.
+fn e_de_cambio(nome: &str) -> bool {
+    moeda_da_coluna(nome).is_some() || contem(nome, &["cotacao", "cambio", "moeda"])
 }
 
 fn e_numero(nome: &str) -> bool {
@@ -736,6 +772,63 @@ mod testes {
         assert!(e_numero("numero"));
         assert!(!e_numero("docx"));
         assert!(!e_numero("data"));
+    }
+
+    #[test]
+    fn a_coluna_em_dolar_nao_e_o_valor_se_houver_a_em_real() {
+        let texto = "Data de Compra;Descrição;Valor (em US$);Cotação (em R$);Valor (em R$)\n\
+01/12/2026;PADARIA;0,00;0,00;12,50\n02/12/2026;LOJA FORA;10,00;5,50;55,00\n";
+        assert_eq!(valores(texto), (ColunaDeValor::Uma(4), vec![1250, 5500]));
+        // sem nome que diga "valor": a de dolar tambem nao entra pelo conteudo
+        let texto = "Data;Loja;US$;Total\n01/12/2026;A;1,00;5,50\n02/12/2026;B;2,00;11,00\n";
+        assert_eq!(valores(texto), (ColunaDeValor::Uma(3), vec![550, 1100]));
+        // debito e credito em dolar ao lado do valor em real
+        let texto = "Data;Loja;Debito US$;Credito US$;Valor\n01/12/2026;A;1,00;;5,50\n";
+        assert_eq!(valores(texto), (ColunaDeValor::Uma(4), vec![550]));
+    }
+
+    #[test]
+    fn planilha_so_em_outra_moeda_diz_qual() {
+        let le = |texto: &str| {
+            let s = adivinhar_molde(texto.as_bytes()).expect("molde");
+            crate::ler_csv(texto.as_bytes(), &s.molde)
+                .expect("le")
+                .contas[0]
+                .moeda
+                .clone()
+        };
+        assert_eq!(
+            le("Data;Loja;Valor em US$\n01/12/2026;A;1,00\n").as_deref(),
+            Some("USD")
+        );
+        assert_eq!(
+            le("banco\nData;Loja;Debito (EUR);Credito (EUR)\n01/12/2026;A;1,00;\n").as_deref(),
+            Some("EUR")
+        );
+        assert_eq!(le("Data;Loja;Valor\n01/12/2026;A US$ 3;1,00\n"), None);
+        assert_eq!(le("01/12/2026;A;1,00\n02/12/2026;US$;2,00\n"), None);
+    }
+
+    #[test]
+    fn a_moeda_pelo_nome_da_coluna() {
+        for (nome, moeda) in [
+            ("valor (em us$)", Some("USD")),
+            ("usd", Some("USD")),
+            ("valor em dolares", Some("USD")),
+            ("total u$", Some("USD")),
+            ("valor eur", Some("EUR")),
+            ("valor €", Some("EUR")),
+            ("valor (em r$)", None),
+            ("valor em r$ (us$)", None),
+            ("us$ em reais", None),
+            ("valor", None),
+            ("neuro", None),
+            ("usdt", None),
+        ] {
+            assert_eq!(moeda_da_coluna(nome), moeda, "{nome}");
+        }
+        assert!(e_de_cambio("cotacao (em r$)"));
+        assert!(!e_de_cambio("valor (em r$)"));
     }
 
     #[test]

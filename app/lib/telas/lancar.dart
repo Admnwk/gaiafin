@@ -133,6 +133,15 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
   Timer? _pausa;
   Habitos? _habitos;
   bool _contaEscolhida = false;
+
+  /// O valor veio do teclado (ou do QR): o que se escreve na linha nao mexe mais nele.
+  bool _valorEscolhido = false;
+
+  /// Despesa ou Receita foi tocada: o sinal lido da linha nao troca o tipo.
+  bool _tipoEscolhido = false;
+
+  /// O numero da linha que pode ser o valor ou parte do nome ("loja 24 horas"): quem usa decide.
+  ValorEmDuvida? _duvida;
   bool _categoriaEscolhida = false;
   String? _aviso;
 
@@ -205,6 +214,8 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
   void _mudarTipo(_Tipo tipo) {
     setState(() {
       _tipo = tipo;
+      _tipoEscolhido = true;
+      if (tipo == .transferencia) _duvida = null;
       _aviso = null;
       final categoria = _sessao.categoria(_categoria);
       if (tipo == .transferencia ||
@@ -220,14 +231,40 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
     if (_centavos.toString().length >= digitosDoValor) return;
     setState(() {
       _centavos = _centavos * 10 + int.parse(digito);
+      _valorEscolhido = true;
+      _duvida = null;
       _aviso = null;
     });
   }
 
-  void _apagar() => setState(() => _centavos = _centavos ~/ 10);
+  void _apagar() => setState(() {
+    _centavos = _centavos ~/ 10;
+    // apagado ate' o fim, a linha volta a poder dizer o valor
+    _valorEscolhido = _centavos != 0;
+  });
+
+  /// O numero em duvida era mesmo o valor: sai da linha e vira o valor.
+  void _usarDuvida() {
+    final duvida = _duvida;
+    if (duvida == null) return;
+    setState(() {
+      _centavos = duvida.valor.abs();
+      _valorEscolhido = true;
+      if (!_tipoEscolhido) _tipo = duvida.valor > 0 ? .receita : .despesa;
+      _linha.value = TextEditingValue(
+        text: duvida.linha,
+        selection: .collapsed(offset: duvida.linha.length),
+      );
+      _duvida = null;
+      _aviso = null;
+    });
+    _lerLinha();
+  }
 
   void _aoEscrever(String _) {
     _pausa?.cancel();
+    // a duvida era do texto de antes
+    if (_duvida != null) setState(() => _duvida = null);
     _pausa = Timer(const Duration(milliseconds: 250), _lerLinha);
   }
 
@@ -236,14 +273,20 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
     _pausa?.cancel();
     final texto = _linha.text;
     if (texto == _lido) return;
-    if (_tipo == .transferencia) {
+    // ao alterar, o texto e' so' a descricao: um numero escrito nela nao mexe no valor, na conta nem no tipo
+    if (_tipo == .transferencia || _alterando) {
       _lido = texto;
       _descricao = texto.trim();
       return;
     }
     final Rascunho rascunho;
     try {
-      rascunho = await _sessao.nucleo.interpretar(_sessao.espaco, texto);
+      rascunho = await _sessao.nucleo.interpretar(
+        _sessao.espaco,
+        texto,
+        comValor: _valorEscolhido,
+        comConta: _contaEscolhida,
+      );
     } on Object catch (erro, pilha) {
       // sem leitura, a linha vale como descricao; o erro que nao e' Falha (defeito) vai para o registro. Pelo
       // temporizador da digitacao ninguem espera este Future: um erro que escapasse daqui ficava sem quem o tratasse.
@@ -257,17 +300,23 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
       _lido = texto;
       _descricao = rascunho.descricao;
       final valor = rascunho.valor;
-      if (valor != null) {
-        _centavos = valor.abs();
-        _tipo = valor > 0 ? .receita : .despesa;
-        _aviso = null;
+      // o teclado pode ter sido tocado enquanto o nucleo lia: o que foi escolhido fica
+      if (!_valorEscolhido) {
+        // o numero que saiu da linha leva junto o valor que veio dele
+        _centavos = valor?.abs() ?? 0;
+        _duvida = rascunho.duvida;
+        if (valor != null) {
+          if (!_tipoEscolhido) _tipo = valor > 0 ? .receita : .despesa;
+          _aviso = null;
+        }
       }
       if (rascunho.conta != null && !_contaEscolhida) _conta = rascunho.conta;
       if (!_categoriaEscolhida) {
         final sugerida = _sessao.categoria(rascunho.categoria);
         if (sugerida != null && sugerida.dados.natureza == _natureza) {
           _categoria = sugerida.id;
-        } else if (valor != null) {
+        } else if (valor != null ||
+            _sessao.categoria(_categoria)?.dados.natureza != _natureza) {
           _categoria = null;
         }
       }
@@ -369,6 +418,9 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
       }
       // CALADO-OK: a nota sem valor deixa o teclado em zero e a tela pede "digite o valor do cupom" (aviso do preenchido).
       _centavos = preenchido.centavos ?? 0;
+      _valorEscolhido = _centavos != 0;
+      _tipoEscolhido = true;
+      _duvida = null;
       _data = preenchido.data;
       _diaSuposto = preenchido.diaSuposto;
       // a descricao vale como veio: o nome da loja com numero ("LOJA 24 HORAS") nao vira valor no interpretar
@@ -410,8 +462,11 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
     if (!mounted) return;
     final conta = _conta;
     final destino = _destino;
+    final duvida = _duvida;
     final falta = _centavos == 0
-        ? 'Digite o valor.'
+        ? duvida == null
+              ? 'Digite o valor.'
+              : 'Digite o valor, ou toque em "Usar ${dinheiro(duvida.valor.abs())} como valor".'
         : _diaSuposto
         ? 'Escolha o dia da compra: a nota não traz o dia.'
         : conta == null
@@ -423,12 +478,12 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
       setState(() => _aviso = falta);
       return;
     }
-    final id = widget.movimento?.id;
+    final antes = widget.movimento;
     final Movimento salvo;
     if (_tipo == .transferencia) {
       salvo = await _sessao.nucleo.salvarTransferencia(
         _sessao.espaco,
-        id,
+        antes,
         DadosDaTransferencia(
           origem: conta,
           destino: destino!,
@@ -453,7 +508,7 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
     } else {
       salvo = await _sessao.nucleo.salvarLancamento(
         _sessao.espaco,
-        id,
+        antes,
         DadosDoLancamento(
           conta: conta,
           categoria: _categoria,
@@ -661,6 +716,18 @@ class _EstadoDeLancar extends State<TelaLancar> with UmaDeCadaVez {
                       onChanged: _aoEscrever,
                       onSubmitted: (_) => _salvar(),
                     ),
+                    if (_duvida case final duvida?)
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton.icon(
+                          key: const Key('usar_valor'),
+                          icon: const Icon(Icons.payments_outlined),
+                          label: Text(
+                            'Usar ${dinheiro(duvida.valor.abs())} como valor',
+                          ),
+                          onPressed: ocupado ? null : _usarDuvida,
+                        ),
+                      ),
                     if (_siteDaNota != null && !transferencia)
                       Align(
                         alignment: Alignment.centerLeft,

@@ -113,10 +113,12 @@ fn importar(espaco: &str, corrente: &str, cartao: &str) {
             DestinoDaConta {
                 indice: 0,
                 conta: corrente.to_string(),
+                como_reais: false,
             },
             DestinoDaConta {
                 indice: 1,
                 conta: cartao.to_string(),
+                como_reais: false,
             },
         ],
     )

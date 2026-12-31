@@ -28,20 +28,20 @@ String semAcento(String texto) {
   return saida.toString();
 }
 
-/// A primeira data em que a conta fixa do dia [dia] cai depois de [hoje]: a ocorrencia deste mes ja' foi
-/// lancada a mao, e virar fixa nao pode criar outra.
-String inicioDaSugestao(int dia, DateTime hoje) {
-  DateTime noMes(int ano, int mes) {
-    final ultimo = DateTime(ano, mes + 1, 0).day;
-    return DateTime(ano, mes, dia > ultimo ? ultimo : dia);
+/// A primeira data em que a conta fixa do dia [dia] cai: no mes seguinte ao do [ultima] pagamento (o dele ja' foi
+/// lancado a mao, mesmo pago antes do dia de sempre), e nunca antes de [hoje].
+String inicioDaSugestao(int dia, String ultima, DateTime hoje) {
+  final pago = deIso(ultima);
+  final hojeSemHora = DateTime(hoje.year, hoje.month, hoje.day);
+  for (var mes = 1; ; mes++) {
+    final ultimoDia = DateTime(pago.year, pago.month + mes + 1, 0).day;
+    final data = DateTime(
+      pago.year,
+      pago.month + mes,
+      dia > ultimoDia ? ultimoDia : dia,
+    );
+    if (!data.isBefore(hojeSemHora)) return paraIso(data);
   }
-
-  final neste = noMes(hoje.year, hoje.month);
-  return paraIso(
-    neste.isAfter(DateTime(hoje.year, hoje.month, hoje.day))
-        ? neste
-        : noMes(hoje.year, hoje.month + 1),
-  );
 }
 
 /// As contas fixas e as que o historico sugere.
@@ -140,7 +140,7 @@ class _EstadoDasFixas extends State<TelaFixas> with UmaDeCadaVez {
           frequencia: .mensal,
           intervalo: 1,
           dia: s.dia,
-          inicio: inicioDaSugestao(s.dia, _sessao.dia),
+          inicio: inicioDaSugestao(s.dia, s.ultima, _sessao.dia),
         ),
       );
       // aceita, sai da lista ja': um toque antes de a leitura nova chegar criava outra fixa igual
@@ -430,7 +430,7 @@ class _EstadoDaFixa extends State<TelaFixa> with UmaDeCadaVez {
     await _fazer(
       () => _sessao.nucleo.salvarContaFixa(
         _sessao.espaco,
-        widget.fixa?.id,
+        widget.fixa,
         DadosDaContaFixa(
           conta: conta,
           categoria: _categoria,

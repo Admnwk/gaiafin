@@ -86,7 +86,9 @@ class _EstadoDaImportacao extends State<TelaImportar> with UmaDeCadaVez {
     _destinos.clear();
     for (final (i, conta) in lido.contas.indexed) {
       final lembrada = conta.contaLembrada;
+      // a conta em outra moeda so' entra com a decisao de quem usa
       if (lembrada != null &&
+          conta.moeda == null &&
           _compativeis(conta).any((c) => c.id == lembrada)) {
         _destinos[i] = lembrada;
       }
@@ -110,6 +112,11 @@ class _EstadoDaImportacao extends State<TelaImportar> with UmaDeCadaVez {
       'Não importar esta',
     ]);
     if (escolha == null || !mounted) return;
+    final moeda = conta.moeda;
+    if (moeda != null && escolha < opcoes.length) {
+      final comoReais = await _entrarComoReais(moeda);
+      if (!comoReais || !mounted) return;
+    }
     setState(() {
       if (escolha < opcoes.length) {
         _destinos[indice] = opcoes[escolha].id;
@@ -117,6 +124,32 @@ class _EstadoDaImportacao extends State<TelaImportar> with UmaDeCadaVez {
         _destinos.remove(indice);
       }
     });
+  }
+
+  /// Os valores estao em [moeda] e o aplicativo so' guarda reais: quem usa diz se entram assim mesmo.
+  Future<bool> _entrarComoReais(String moeda) async {
+    final sim = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Este extrato está em $moeda'),
+        content: const Text(
+          'O aplicativo guarda tudo em reais e não converte: uma compra de 100 entraria como R\$ 100,00. '
+          'Só continue se os valores do arquivo já forem reais.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Voltar'),
+          ),
+          TextButton(
+            key: const Key('entrar_como_reais'),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Entrar como reais'),
+          ),
+        ],
+      ),
+    );
+    return sim ?? false;
   }
 
   Future<void> _importar() => umaVez(() async {
@@ -127,7 +160,12 @@ class _EstadoDaImportacao extends State<TelaImportar> with UmaDeCadaVez {
       _lido!.planilha?.molde,
       [
         for (final MapEntry(key: indice, value: conta) in _destinos.entries)
-          DestinoDaConta(indice: indice, conta: conta),
+          DestinoDaConta(
+            indice: indice,
+            conta: conta,
+            // so' chega aqui escolhida depois da pergunta de [_entrarComoReais]
+            comoReais: _lido!.contas[indice].moeda != null,
+          ),
       ],
     );
     await _sessao.depoisDeGravar();
@@ -274,7 +312,8 @@ class _EstadoDaImportacao extends State<TelaImportar> with UmaDeCadaVez {
             title: Text(_nomeNoArquivo(conta)),
             subtitle: Text(
               '${conta.linhas} ${conta.linhas == 1 ? 'linha' : 'linhas'}'
-              '${conta.de != null && conta.ate != null ? ' · ${diaEMes(conta.de!)} a ${diaEMes(conta.ate!)}' : ''}\n'
+              '${conta.de != null && conta.ate != null ? ' · ${diaEMes(conta.de!)} a ${diaEMes(conta.ate!)}' : ''}'
+              '${conta.moeda == null ? '' : ' · em ${conta.moeda}, não em reais'}\n'
               '${_destinos[i] == null ? 'Não entra' : 'Entra em ${_sessao.conta(_destinos[i])?.dados.nome ?? 'conta excluída'}'}',
             ),
             isThreeLine: true,
@@ -354,6 +393,7 @@ String _motivo(MotivoDaNaoLida motivo) => switch (motivo) {
   MotivoDaNaoLida.valorZero => 'valor zero',
   MotivoDaNaoLida.saldo => 'é uma linha de saldo, não um lançamento',
   MotivoDaNaoLida.colunas => 'faltam colunas nesta linha',
+  MotivoDaNaoLida.moeda => 'o valor está em outra moeda',
 };
 
 /// As linhas que o leitor nao entendeu: nunca somem caladas, aparecem com o texto do arquivo.

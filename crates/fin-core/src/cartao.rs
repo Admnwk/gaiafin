@@ -6,7 +6,8 @@
 //!
 //! A fatura nao e' guardada: e' a soma dos lancamentos do cartao que entram nela. Pagar a fatura e' transferir para
 //! a conta do cartao; o que foi pago cobre as faturas da mais velha para a mais nova, e o que sobra de uma fatura
-//! paga em parte continua devido nela.
+//! paga em parte continua devido nela. O pagamento marcado para depois do dia consultado conta a' parte: a fatura so'
+//! esta' paga quando o dinheiro chegou.
 
 use crate::banco::{novo_id, Banco};
 use crate::operacoes::proximo_relogio;
@@ -43,9 +44,11 @@ pub struct Fatura {
     pub vencimento: Data,
     /// O total da fatura: compras menos estornos. Negativo quando os estornos passam das compras.
     pub valor: Dinheiro,
-    /// Quanto dos pagamentos ficou com esta fatura.
+    /// Quanto dos pagamentos feitos ate' o dia consultado ficou com esta fatura.
     pub pago: Dinheiro,
-    /// Quanto falta pagar (zero ou mais).
+    /// Quanto dos pagamentos marcados para depois do dia consultado vai ficar com esta fatura.
+    pub agendado: Dinheiro,
+    /// Quanto falta pagar ou agendar (zero ou mais).
     pub restante: Dinheiro,
     /// Em que pe' ela esta'.
     pub situacao: SituacaoDaFatura,
@@ -58,7 +61,8 @@ pub struct Cartao {
     pub conta: Conta,
     /// Os dias do fechamento e do vencimento.
     pub ciclo: Ciclo,
-    /// O limite menos tudo o que esta' devido, parcelas futuras incluidas; `None` sem limite informado.
+    /// O limite menos tudo o que esta' devido, parcelas futuras incluidas; `None` sem limite informado. O pagamento
+    /// marcado para depois ainda nao liberou limite.
     pub disponivel: Option<Dinheiro>,
     /// As faturas com lancamento e a fatura aberta do dia, da mais velha para a mais nova.
     pub faturas: Vec<Fatura>,
@@ -194,6 +198,17 @@ impl Banco {
     /// [`Erro::NaoEncontrado`] se a conta nao existir; [`Erro::Fatura`] se ela nao for cartao com os dois dias;
     /// [`Erro::Invalido`] se uma soma nao couber.
     pub fn cartao(&self, conta: Id, hoje: Data) -> Result<Cartao, Erro> {
+        self.cartao_com(conta, hoje, &BTreeMap::new())
+    }
+
+    /// O cartao com o que ainda vai entrar em cada fatura (`previsto`, positivo = a pagar): as contas fixas lancadas
+    /// nele. O credito e os pagamentos cobrem tambem o previsto, na ordem das faturas.
+    pub(crate) fn cartao_com(
+        &self,
+        conta: Id,
+        hoje: Data,
+        previsto: &BTreeMap<Mes, Dinheiro>,
+    ) -> Result<Cartao, Erro> {
         let conta: Conta = self.obter(conta)?;
         let ciclo = conta.ciclo().ok_or(Erro::Fatura)?;
         let lancamentos: Vec<Lancamento> =
@@ -209,24 +224,28 @@ impl Banco {
             // a compra entra negativa na conta e positiva na fatura
             *total = total.subtrair(l.valor)?;
         }
-        let entrou = self.soma_de_transferencias("destino_id", conta.id)?;
-        let saiu = self.soma_de_transferencias("origem_id", conta.id)?;
+        for (mes, valor) in previsto {
+            let total = por_fatura.entry(*mes).or_insert(Dinheiro::ZERO);
+            *total = total.somar(*valor)?;
+        }
+        let entrou = self.entrou_por_transferencia(conta.id, "data <= ?2", hoje)?;
+        let vai_entrar = self.entrou_por_transferencia(conta.id, "data > ?2", hoje)?;
+        let saiu = self.saiu_por_transferencia(conta.id)?;
         // o que cobre faturas: os pagamentos e o saldo inicial (negativo e' divida de antes do primeiro lancamento)
-        let mut credito = Dinheiro::soma([entrou, conta.saldo_inicial])?.subtrair(saiu)?;
+        let credito = Dinheiro::soma([entrou, conta.saldo_inicial])?.subtrair(saiu)?;
+        let pagos = cobrir(&por_fatura, credito)?;
+        let cobertos = cobrir(&por_fatura, credito.somar(vai_entrar)?)?;
         let mut faturas = Vec::with_capacity(por_fatura.len());
-        for (mes, valor) in por_fatura {
+        for ((mes, valor), (pago, coberto)) in
+            por_fatura.into_iter().zip(pagos.into_iter().zip(cobertos))
+        {
             let devido = valor.max(Dinheiro::ZERO);
-            let pago = credito.clamp(Dinheiro::ZERO, devido);
-            // a fatura negativa (estorno maior que a compra) vira credito para as seguintes
-            credito = credito
-                .subtrair(pago)?
-                .subtrair(valor.min(Dinheiro::ZERO))?;
-            let restante = devido.subtrair(pago)?;
+            let restante = devido.subtrair(coberto)?;
             let fechamento = ciclo.fechamento(mes)?;
             let vencimento = ciclo.vencimento(mes);
             let situacao = if hoje < fechamento {
                 SituacaoDaFatura::Aberta
-            } else if restante == Dinheiro::ZERO {
+            } else if pago == devido {
                 SituacaoDaFatura::Paga
             } else if hoje <= vencimento {
                 SituacaoDaFatura::Fechada
@@ -239,12 +258,17 @@ impl Banco {
                 vencimento,
                 valor,
                 pago,
+                agendado: coberto.subtrair(pago)?,
                 restante,
                 situacao,
             });
         }
         let disponivel = match conta.limite {
-            Some(limite) => Some(limite.somar(self.saldo(conta.id, None)?)?),
+            Some(limite) => Some(
+                limite
+                    .somar(self.saldo(conta.id, None)?)?
+                    .subtrair(vai_entrar)?,
+            ),
             None => None,
         };
         Ok(Cartao {
@@ -277,15 +301,48 @@ impl Banco {
         Ok(da_fatura)
     }
 
-    /// A soma das transferencias vivas em que a conta e' a origem ou o destino.
-    fn soma_de_transferencias(&self, coluna: &str, conta: Id) -> Result<Dinheiro, Erro> {
+    /// A soma das transferencias vivas para a conta que passam no filtro de data (`?2` e' o dia).
+    fn entrou_por_transferencia(
+        &self,
+        conta: Id,
+        quando: &str,
+        dia: Data,
+    ) -> Result<Dinheiro, Erro> {
         let centavos: i64 = self.con.query_row(
             &format!(
-                "SELECT coalesce(sum(valor), 0) FROM transferencia WHERE {coluna} = ?1 AND excluido = 0"
+                "SELECT coalesce(sum(valor), 0) FROM transferencia
+                 WHERE destino_id = ?1 AND excluido = 0 AND {quando}"
             ),
+            (conta.to_string(), dia.to_string()),
+            |l| l.get(0),
+        )?;
+        Ok(Dinheiro::de_centavos(centavos))
+    }
+
+    /// A soma das transferencias vivas que saem da conta, de qualquer data.
+    fn saiu_por_transferencia(&self, conta: Id) -> Result<Dinheiro, Erro> {
+        let centavos: i64 = self.con.query_row(
+            "SELECT coalesce(sum(valor), 0) FROM transferencia WHERE origem_id = ?1 AND excluido = 0",
             [conta.to_string()],
             |l| l.get(0),
         )?;
         Ok(Dinheiro::de_centavos(centavos))
     }
+}
+
+/// Quanto do credito fica com cada fatura, da mais velha para a mais nova. A fatura negativa (estorno maior que a
+/// compra) vira credito para as seguintes.
+fn cobrir(
+    por_fatura: &BTreeMap<Mes, Dinheiro>,
+    mut credito: Dinheiro,
+) -> Result<Vec<Dinheiro>, Invalido> {
+    let mut cobertos = Vec::with_capacity(por_fatura.len());
+    for valor in por_fatura.values() {
+        let coberto = credito.clamp(Dinheiro::ZERO, (*valor).max(Dinheiro::ZERO));
+        credito = credito
+            .subtrair(coberto)?
+            .subtrair((*valor).min(Dinheiro::ZERO))?;
+        cobertos.push(coberto);
+    }
+    Ok(cobertos)
 }

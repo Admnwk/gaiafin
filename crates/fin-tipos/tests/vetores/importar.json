@@ -1,5 +1,5 @@
 {
-  "_leia": "Conta pura da importacao, feita a mao. planejar: linhas do extrato (na ordem do arquivo) contra o que a conta ja viu (fitid/chave) e os lancamentos digitados sem identidade (manuais). Chave = AAAA-MM-DD|centavos|descricao dobrada; repetida no arquivo ganha #2, #3 (o FITID tambem); a nova cuja chave a conta ja viu ganha o proximo #N livre. destino: nova, repetida ou instavel (banco que troca o FITID). candidatos: os manuais do 'ja lancado?', o oferecido primeiro. regras: a categoria sugerida pela descricao. perto: as transferencias e os pares de outra conta do item, com o valor esperado (quem chama ja da o sinal) a ate 3 dias, do mais perto para o mais longe; empate, a data anterior, depois o menor id.",
+  "_leia": "Conta pura da importacao, feita a mao. planejar: linhas do extrato (na ordem do arquivo) contra o que a conta ja viu (fitid/chave) e os lancamentos digitados sem identidade (manuais). Chave = AAAA-MM-DD|centavos|descricao dobrada; repetida no arquivo ganha #2, #3 (o FITID tambem); a nova cuja chave a conta ja viu ganha o proximo #N livre. destino: nova, repetida ou instavel (banco que troca o FITID). FITID ja visto so' vale para a mesma linha (igual, ou o mesmo valor no mesmo dia, ou o mesmo valor e texto a ate 3 dias); o numero reaproveitado em outra compra entra como nova com o proximo #N. candidatos: os manuais do 'ja lancado?', o oferecido primeiro. regras: a categoria sugerida pela descricao. perto: as transferencias e os pares de outra conta do item, com o valor esperado (quem chama ja da o sinal) a ate 3 dias, do mais perto para o mais longe; empate, a data anterior, depois o menor id.",
   "planejar": [
     {
       "nome": "arquivo novo, nada visto: tudo nova, acento sai da chave",
@@ -91,6 +91,86 @@
       "espera": [
         { "fitid": "F2", "chave": "2026-12-03|-500|cafe#4", "destino": "nova", "candidatos": [] },
         { "fitid": "F1", "chave": "2026-12-03|-500|cafe#2", "destino": "repetida", "candidatos": [] }
+      ]
+    },
+    {
+      "nome": "o banco recomeca a numeracao no mes seguinte: outra compra com o mesmo FITID e nova",
+      "linhas": [
+        { "data": "2026-12-05", "valor": -50000, "descricao": "GELADEIRA", "fitid": "1" },
+        { "data": "2026-12-06", "valor": -700, "descricao": "PAO", "fitid": "2" }
+      ],
+      "vistas": [
+        { "fitid": "1", "chave": "2026-11-05|-1000|padaria" }
+      ],
+      "manuais": [],
+      "espera": [
+        { "fitid": "1#2", "chave": "2026-12-05|-50000|geladeira", "destino": "nova", "candidatos": [] },
+        { "fitid": "2", "chave": "2026-12-06|-700|pao", "destino": "nova", "candidatos": [] }
+      ]
+    },
+    {
+      "nome": "o FITID reaproveitado ja importado como #2: o mesmo arquivo de novo e repetido",
+      "linhas": [
+        { "data": "2026-12-05", "valor": -50000, "descricao": "GELADEIRA", "fitid": "1" }
+      ],
+      "vistas": [
+        { "fitid": "1", "chave": "2026-11-05|-1000|padaria" },
+        { "fitid": "1#2", "chave": "2026-12-05|-50000|geladeira" }
+      ],
+      "manuais": [],
+      "espera": [
+        { "fitid": "1", "chave": "2026-12-05|-50000|geladeira", "destino": "repetida", "candidatos": [] }
+      ]
+    },
+    {
+      "nome": "o mesmo FITID e o mesmo valor: outro texto no mesmo dia e repetida; outro dia e outro texto e nova",
+      "linhas": [
+        { "data": "2026-12-05", "valor": -5000, "descricao": "LOJA CENTRO LTDA", "fitid": "7" },
+        { "data": "2026-12-06", "valor": -900, "descricao": "FEIRA", "fitid": "8" }
+      ],
+      "vistas": [
+        { "fitid": "7", "chave": "2026-12-05|-5000|compra pendente" },
+        { "fitid": "8", "chave": "2026-12-05|-900|banca" }
+      ],
+      "manuais": [],
+      "espera": [
+        { "fitid": "7", "chave": "2026-12-05|-5000|loja centro ltda", "destino": "repetida", "candidatos": [] },
+        { "fitid": "8#2", "chave": "2026-12-06|-900|feira", "destino": "nova", "candidatos": [] }
+      ]
+    },
+    {
+      "nome": "o mesmo FITID e o mesmo texto: ate 3 dias e repetida, 4 dias e nova, outro valor e nova",
+      "linhas": [
+        { "data": "2026-12-08", "valor": -100, "descricao": "ALUGUEL #2", "fitid": "a" },
+        { "data": "2026-12-09", "valor": -200, "descricao": "ALUGUEL", "fitid": "b" },
+        { "data": "2026-12-05", "valor": -301, "descricao": "ALUGUEL", "fitid": "c" }
+      ],
+      "vistas": [
+        { "fitid": "a", "chave": "2026-12-05|-100|aluguel #2" },
+        { "fitid": "b", "chave": "2026-12-05|-200|aluguel" },
+        { "fitid": "c", "chave": "2026-12-05|-300|aluguel" }
+      ],
+      "manuais": [],
+      "espera": [
+        { "fitid": "a", "chave": "2026-12-08|-100|aluguel #2", "destino": "repetida", "candidatos": [] },
+        { "fitid": "b#2", "chave": "2026-12-09|-200|aluguel", "destino": "nova", "candidatos": [] },
+        { "fitid": "c#2", "chave": "2026-12-05|-301|aluguel", "destino": "nova", "candidatos": [] }
+      ]
+    },
+    {
+      "nome": "banco que poe o dia como FITID, do mais novo para o mais velho: a vista responde por uma linha so",
+      "linhas": [
+        { "data": "2026-12-05", "valor": -500, "descricao": "PAO", "fitid": "0512" },
+        { "data": "2026-12-05", "valor": -500, "descricao": "CAFE", "fitid": "0512" }
+      ],
+      "vistas": [
+        { "fitid": "0512", "chave": "2026-12-05|-500|cafe" },
+        { "fitid": "0512", "chave": "2026-12-05|-500|cafe" }
+      ],
+      "manuais": [],
+      "espera": [
+        { "fitid": "0512#3", "chave": "2026-12-05|-500|pao", "destino": "nova", "candidatos": [] },
+        { "fitid": "0512#2", "chave": "2026-12-05|-500|cafe", "destino": "repetida", "candidatos": [] }
       ]
     },
     {

@@ -91,8 +91,8 @@ void main() {
 
   Future<void> importar(String corrente, String cartao) =>
       n.importarArquivo(espaco, _osDoisLados, null, [
-        DestinoDaConta(indice: 0, conta: corrente),
-        DestinoDaConta(indice: 1, conta: cartao),
+        DestinoDaConta(indice: 0, conta: corrente, comoReais: false),
+        DestinoDaConta(indice: 1, conta: cartao, comoReais: false),
       ]);
 
   Future<ItemDaCaixa> item(String descricao) async =>

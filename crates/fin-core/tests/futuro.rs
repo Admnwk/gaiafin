@@ -246,3 +246,49 @@ fn entrada_atrasada_nao_pesa_e_saida_atrasada_pesa() {
         .expect("05/01");
     assert_eq!(jan5.entradas, c(300_000));
 }
+
+/// (dia, saida) de cada dia com saida, em centavos.
+fn saidas(b: &comum::Bancada, casa: Id, hoje: &str, ate: &str) -> Vec<(String, i64)> {
+    b.banco
+        .projecao(casa, dia(hoje), dia(ate))
+        .expect("projecao")
+        .iter()
+        .filter(|d| d.saidas != c(0))
+        .map(|d| (d.data.to_string(), d.saidas.centavos()))
+        .collect()
+}
+
+#[test]
+fn o_credito_do_cartao_cobre_a_conta_fixa_antes_de_sair_dinheiro() {
+    let mut b = bancada();
+    let casa = espaco(&mut b.banco, "Casa").id;
+    let corrente = conta(&mut b.banco, casa, "Corrente").id;
+    let visa = cartao(&mut b.banco, casa, 10, 20, None).id;
+    transferencia(&mut b.banco, casa, corrente, visa, 12_000, "2026-12-01");
+    fixa(&mut b.banco, casa, visa, -5000, 5, "2027-01-05");
+    // R$ 120 de credito cobrem janeiro, fevereiro e R$ 20 de marco
+    assert_eq!(
+        saidas(&b, casa, "2026-12-31", "2027-04-30"),
+        [
+            ("2027-03-20".to_string(), -3000),
+            ("2027-04-20".to_string(), -5000)
+        ]
+    );
+}
+
+#[test]
+fn o_pagamento_marcado_sai_no_dia_dele_e_nao_de_novo_no_vencimento() {
+    let mut b = bancada();
+    let casa = espaco(&mut b.banco, "Casa").id;
+    let corrente = conta(&mut b.banco, casa, "Corrente").id;
+    let visa = cartao(&mut b.banco, casa, 10, 20, None).id;
+    lancamento(&mut b.banco, casa, visa, -5000, "2026-12-05");
+    transferencia(&mut b.banco, casa, corrente, visa, 4000, "2027-01-15");
+    assert_eq!(
+        saidas(&b, casa, "2026-12-31", "2027-02-28"),
+        [
+            ("2026-12-31".to_string(), -1000),
+            ("2027-01-15".to_string(), -4000)
+        ]
+    );
+}

@@ -208,15 +208,16 @@ fn digitos(texto: &str) -> Result<i64, Invalido> {
         .ok_or(Invalido::Estouro)
 }
 
-/// A parte inteira: so' digitos, ou grupos de milhar separados por ponto (o primeiro com um a tres digitos e os
-/// outros com tres).
+/// A parte inteira: so' digitos, ou grupos de milhar separados por ponto (o primeiro com um a tres digitos, sem zero
+/// na frente, e os outros com tres). `0.500` nao e' milhar: e' o meio escrito com ponto, e lido como quinhentos seria
+/// mil vezes o valor.
 fn ler_inteiro(inteiro: &str) -> Result<i64, Invalido> {
     if !inteiro.contains('.') {
         return digitos(inteiro);
     }
     let mut grupos = inteiro.split('.');
     let primeiro = grupos.next().unwrap_or_default();
-    if primeiro.is_empty() || primeiro.len() > 3 {
+    if primeiro.is_empty() || primeiro.len() > 3 || primeiro.starts_with('0') {
         return Err(Invalido::Dinheiro);
     }
     let mut juntos = String::from(primeiro);

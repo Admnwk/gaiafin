@@ -36,7 +36,7 @@ DadosDaConta _conta(String nome, TipoDeConta tipo) {
 }
 
 DestinoDaConta _destino(int indice, String conta) =>
-    DestinoDaConta(indice: indice, conta: conta);
+    DestinoDaConta(indice: indice, conta: conta, comoReais: false);
 
 /// As mesmas linhas da amostra `ofx_duas_contas.ofx` do leitor.
 final Uint8List _duasContas = arquivoDeMentira(
@@ -206,7 +206,7 @@ void main() {
 
       final regra = await n.salvarRegra(espaco, null, ' Café ', mercado);
       expect(regra.contem, 'cafe');
-      expect(await n.salvarRegra(espaco, regra.id, 'CAFE', mercado), regra);
+      expect(await n.salvarRegra(espaco, regra, 'CAFE', mercado), regra);
       expect(
         await _codigo(n.salvarRegra(espaco, null, 'x', mercado)),
         'texto.invalido',

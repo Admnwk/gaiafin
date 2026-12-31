@@ -177,7 +177,7 @@ void main() {
         banca.sessao.espaco,
         arquivoDeMentira(contas: [_corrente]),
         null,
-        [DestinoDaConta(indice: 0, conta: corrente)],
+        [DestinoDaConta(indice: 0, conta: corrente, comoReais: false)],
       );
       await banca.sessao.depoisDeGravar();
       await tester.pumpAndSettle();
@@ -253,7 +253,7 @@ void main() {
           ],
         ),
         null,
-        [DestinoDaConta(indice: 0, conta: corrente)],
+        [DestinoDaConta(indice: 0, conta: corrente, comoReais: false)],
       );
       await banca.sessao.depoisDeGravar();
       await tester.pumpAndSettle();
@@ -292,7 +292,7 @@ void main() {
         banca.sessao.espaco,
         arquivoDeMentira(contas: [_corrente]),
         null,
-        [DestinoDaConta(indice: 0, conta: corrente)],
+        [DestinoDaConta(indice: 0, conta: corrente, comoReais: false)],
       );
       await banca.sessao.depoisDeGravar();
       await tester.pumpAndSettle();
@@ -426,7 +426,7 @@ void main() {
         banca.sessao.espaco,
         arquivoDeMentira(contas: [_corrente]),
         null,
-        [DestinoDaConta(indice: 0, conta: corrente)],
+        [DestinoDaConta(indice: 0, conta: corrente, comoReais: false)],
       );
       await banca.sessao.depoisDeGravar();
       await tester.pumpAndSettle();

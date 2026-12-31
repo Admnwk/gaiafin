@@ -930,6 +930,8 @@ fn cada_erro_tem_o_seu_codigo() {
     let codigos = [
         (Erro::NaoEncontrado, "registro.nao_encontrado"),
         (Erro::EmUso, "registro.em_uso"),
+        (Erro::MudouDepoisDeLido, "registro.mudou"),
+        (Erro::TemDuvida, "importar.tem_duvida"),
         (Erro::Referencia, "registro.referencia"),
         (Erro::CategoriaNivel, "categoria.nivel"),
         (Erro::CategoriaNatureza, "categoria.natureza"),
@@ -1066,5 +1068,43 @@ fn o_que_ficou_sem_aquilo_de_que_depende_ainda_pode_ser_excluido() {
     assert_eq!(
         banco.restaurar::<Categoria>(lazer.id),
         Err(Erro::Referencia)
+    );
+}
+
+#[test]
+fn alterar_com_decide_pelo_que_esta_gravado_e_nada_muda_sem_campos_nem_com_erro() {
+    let mut b = bancada();
+    let casa = espaco(&mut b.banco, "Casa").id;
+    let corrente = conta(&mut b.banco, casa, "Corrente").id;
+    let l = lancamento(&mut b.banco, casa, corrente, -5000, "2026-12-10");
+    let operacoes = b.banco.operacoes().expect("operacoes").len();
+    let igual: Lancamento = b
+        .banco
+        .alterar_com(l.id, |atual: &Lancamento| {
+            assert_eq!(atual, &l);
+            Ok(None)
+        })
+        .expect("nada");
+    assert_eq!(igual, l);
+    assert_eq!(
+        b.banco
+            .alterar_com(l.id, |_: &Lancamento| Err(Erro::MudouDepoisDeLido)),
+        Err(Erro::MudouDepoisDeLido)
+    );
+    assert_eq!(b.banco.operacoes().expect("operacoes").len(), operacoes);
+    let dobrado: Lancamento = b
+        .banco
+        .alterar_com(l.id, |atual: &Lancamento| {
+            Ok(Some(CamposLancamento {
+                valor: Some(atual.valor.somar(atual.valor)?),
+                ..Default::default()
+            }))
+        })
+        .expect("dobrar");
+    assert_eq!(dobrado.valor, c(-10_000));
+    b.banco.excluir::<Lancamento>(l.id).expect("excluir");
+    assert_eq!(
+        b.banco.alterar_com(l.id, |_: &Lancamento| Ok(None)),
+        Err(Erro::NaoEncontrado)
     );
 }

@@ -762,7 +762,7 @@ class _EstadoDaMeta extends State<TelaMeta> with UmaDeCadaVez {
     return _fazer(
       () => widget.sessao.nucleo.salvarMeta(
         widget.sessao.espaco,
-        widget.meta?.id,
+        widget.meta,
         DadosDaMeta(
           nome: _nome.text,
           alvo: _alvo,

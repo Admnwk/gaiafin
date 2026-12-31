@@ -1131,3 +1131,91 @@ fn importar_e_descartar_mudam_a_marca_sem_operacao_nova() {
     assert_ne!(descartado, de_novo);
     assert_eq!(b.banco.marca(), Ok(descartado), "ler nao muda");
 }
+
+fn importar_ofx(b: &mut comum::Bancada, casa: Id, conta: Id, linhas: &[Linha]) -> (u32, u32, u32) {
+    let feita = b
+        .banco
+        .importar(casa, conta, Formato::Ofx, b"arquivo", linhas, &[])
+        .expect("importar");
+    (feita.novas, feita.repetidas, feita.instaveis)
+}
+
+#[test]
+fn o_digitado_depois_de_o_extrato_chegar_tambem_pergunta_e_o_lote_nao_duplica() {
+    let mut b = bancada();
+    let casa = espaco(&mut b.banco, "Casa").id;
+    let corrente = conta(&mut b.banco, casa, "Corrente").id;
+    let mercado = [linha("2026-12-10", -5000, "MERCADO", Some("F1"))];
+    importar_ofx(&mut b, casa, corrente, &mercado);
+    let item = b.banco.caixa(casa).expect("caixa").remove(0);
+    assert!(!item.tem_duvida());
+    let digitado = lancamento(&mut b.banco, casa, corrente, -5000, "2026-12-12").id;
+    // a lista antiga ainda diz "sem duvida": o lote confere de novo e nao grava
+    assert_eq!(b.banco.confirmar_itens(&[item.id]), Err(Erro::TemDuvida));
+    assert_eq!(b.banco.saldo(corrente, None), Ok(c(-5000)));
+    assert_eq!(
+        b.banco.caixa(casa).expect("caixa")[0].candidatos,
+        [digitado]
+    );
+    b.banco.casar_item(item.id, digitado).expect("casar");
+    assert_eq!(b.banco.saldo(corrente, None), Ok(c(-5000)));
+}
+
+#[test]
+fn numero_do_banco_reaproveitado_no_outro_mes_nao_some_com_a_compra() {
+    let mut b = bancada();
+    let casa = espaco(&mut b.banco, "Casa").id;
+    let corrente = conta(&mut b.banco, casa, "Corrente").id;
+    let novembro = [linha("2026-11-05", -1000, "PADARIA", Some("1"))];
+    let dezembro = [linha("2026-12-05", -50_000, "GELADEIRA", Some("1"))];
+    assert_eq!(importar_ofx(&mut b, casa, corrente, &novembro), (1, 0, 0));
+    let da_padaria = b.banco.caixa(casa).expect("caixa")[0].id;
+    b.banco.confirmar_itens(&[da_padaria]).expect("novembro");
+    assert_eq!(importar_ofx(&mut b, casa, corrente, &dezembro), (1, 0, 0));
+    let caixa = b.banco.caixa(casa).expect("caixa");
+    assert!(!caixa[0].tem_duvida());
+    let lancado = b
+        .banco
+        .confirmar_itens(&[caixa[0].id])
+        .expect("dezembro")
+        .remove(0);
+    assert_eq!(lancado.fitid.as_deref(), Some("1#2"));
+    // os dois arquivos de novo: nada novo
+    for linhas in [&novembro, &dezembro] {
+        assert_eq!(importar_ofx(&mut b, casa, corrente, linhas), (0, 1, 0));
+    }
+    assert_eq!(b.banco.saldo(corrente, None), Ok(c(-51_000)));
+}
+
+#[test]
+fn a_linha_que_o_banco_mandou_de_novo_com_outro_valor_pede_decisao() {
+    let mut b = bancada();
+    let casa = espaco(&mut b.banco, "Casa").id;
+    let corrente = conta(&mut b.banco, casa, "Corrente").id;
+    let hotel = |centavos: i64, dia: &str, texto: &str| [linha(dia, centavos, texto, Some("H"))];
+    let importar = |b: &mut comum::Bancada, l: &[Linha]| {
+        assert_eq!(importar_ofx(b, casa, corrente, l), (1, 0, 0));
+        let caixa = b.banco.caixa(casa).expect("caixa");
+        let valor = l[0].valor;
+        caixa.into_iter().find(|i| i.valor == valor).expect("item")
+    };
+    let reserva = importar(&mut b, &hotel(-10_000, "2026-12-10", "Hotel"));
+    assert_eq!(reserva.outro_valor, None);
+    b.banco.confirmar_itens(&[reserva.id]).expect("confirmar");
+    let final_ = importar(&mut b, &hotel(-10_500, "2026-12-13", "HOTEL"));
+    assert_eq!(
+        final_.outro_valor,
+        Some((comum::dia("2026-12-10"), c(-10_000)))
+    );
+    assert_eq!(b.banco.confirmar_itens(&[final_.id]), Err(Erro::TemDuvida));
+    // outro texto, ou mais de 3 dias depois: e' outra compra
+    let bar = importar(&mut b, &hotel(-300, "2026-12-13", "Bar"));
+    assert_eq!(bar.outro_valor, None);
+    let depois = importar(&mut b, &hotel(-400, "2026-12-17", "Hotel"));
+    assert_eq!(depois.outro_valor, None);
+    // sozinho, com a decisao de quem usa, entra
+    assert!(b
+        .banco
+        .confirmar_item(final_.id, Default::default())
+        .is_ok());
+}

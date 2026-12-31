@@ -5,7 +5,8 @@
 //! A conta da importacao de extrato: o que cada linha do arquivo vira, sem banco e sem arquivo.
 //!
 //! * [`planejar`]: a linha ja' vista pela conta e' repetida (ou instavel, quando o banco troca a identidade a cada
-//!   arquivo); a nova pode ser um lancamento que quem usa ja' digitou ("ja' lancado?");
+//!   arquivo); as outras sao novas;
+//! * [`ja_lancados`]: os registros que podem ser a linha ("ja' lancado?"), cada um oferecido a uma linha so';
 //! * [`categoria_sugerida`]: a categoria pela regra que a descricao contem;
 //! * [`mais_perto`]: as transferencias e os pares de outra conta que podem ser a linha, do mais perto para o mais
 //!   longe.
@@ -45,17 +46,6 @@ pub struct JaVista {
     pub chave: String,
 }
 
-/// Um lancamento vivo da conta que quem usa digitou (sem identidade de banco).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Manual {
-    /// O lancamento.
-    pub id: Id,
-    /// O dia dele.
-    pub data: Data,
-    /// O valor dele.
-    pub valor: Dinheiro,
-}
-
 /// O que a linha vira.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -72,14 +62,13 @@ pub enum Destino {
 /// A linha com a identidade final e o destino.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Planejada {
-    /// A identidade do banco, com `#2`, `#3` quando repete no arquivo.
+    /// A identidade do banco, com `#2`, `#3` quando repete no arquivo ou quando o banco ja' usou o numero em outra
+    /// linha da conta.
     pub fitid: Option<String>,
     /// A chave da linha, com `#2`, `#3` quando repete no arquivo.
     pub chave: String,
     /// O destino.
     pub destino: Destino,
-    /// Os lancamentos digitados que podem ser esta linha, o oferecido primeiro. Vazio fora da [`Destino::Nova`].
-    pub candidatos: Vec<Id>,
 }
 
 /// A chave de uma linha: `AAAA-MM-DD|centavos|descricao dobrada`. Duas linhas com a mesma chave sao a mesma para
@@ -100,25 +89,106 @@ fn na_ordem(base: &str, vezes: &mut HashMap<String, u32>) -> String {
     }
 }
 
+/// A identidade sem o `#N` do fim; como veio, se nao tiver.
+fn sem_a_ordem(identidade: &str) -> &str {
+    match identidade.rsplit_once('#') {
+        Some((base, n)) if !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => base,
+        _ => identidade,
+    }
+}
+
+/// `identidade` e' `base`, com ou sem o `#N` que a conta poe no fim (a base pode ela mesma terminar em `#N`).
+#[must_use]
+pub fn mesma_base(identidade: &str, base: &str) -> bool {
+    identidade == base || sem_a_ordem(identidade) == base
+}
+
+/// O proximo `base#N` que ninguem usa; ele passa a estar em `tomadas`.
+fn proxima_livre(base: &str, tomadas: &mut HashSet<String>) -> String {
+    let mut n = 2u32;
+    loop {
+        let livre = format!("{base}#{n}");
+        if tomadas.insert(livre.clone()) {
+            return livre;
+        }
+        n += 1;
+    }
+}
+
+/// O dia, os centavos e a descricao dobrada de uma chave gravada (a descricao pode ter `|` e o `#N` do fim).
+#[must_use]
+pub fn partes_da_chave(chave: &str) -> Option<(Data, i64, &str)> {
+    let mut partes = chave.splitn(3, '|');
+    let data = Data::de_iso(partes.next()?).ok()?;
+    let centavos = partes.next()?.parse().ok()?;
+    Some((data, centavos, partes.next()?))
+}
+
+/// A linha (pelo lugar no arquivo) e' a vista?
+type Criterio<'a> = &'a dyn Fn(usize, &JaVista) -> bool;
+
+/// As linhas que o banco ja' mandou com o mesmo numero (FITID) e que sao a mesma linha. O numero sozinho nao basta:
+/// ha' banco que recomeca a contagem todo mes, e a compra nova sumia como repetida. Cada vista responde por uma linha
+/// so'. Primeiro casa a linha igual (dia, valor e descricao); depois a que o banco reescreveu: o mesmo valor, no mesmo
+/// dia com outro texto, ou com o mesmo texto a ate' [`JANELA_DO_JA_LANCADO`] dias.
+fn ja_mandadas(linhas: &[LinhaDoExtrato], bases: &[String], vistas: &[JaVista]) -> Vec<bool> {
+    // o lancamento e o item da caixa de que ele veio trazem a mesma identidade: e' uma linha so'
+    let mut unicas: HashSet<(&str, &str)> = HashSet::new();
+    let mut por_numero: HashMap<&str, Vec<usize>> = HashMap::new();
+    for (i, vista) in vistas.iter().enumerate() {
+        let Some(fitid) = vista.fitid.as_deref() else {
+            continue;
+        };
+        if !unicas.insert((fitid, vista.chave.as_str())) {
+            continue;
+        }
+        por_numero.entry(fitid).or_default().push(i);
+        let base = sem_a_ordem(fitid);
+        if base != fitid {
+            por_numero.entry(base).or_default().push(i);
+        }
+    }
+    let igual = |l: usize, vista: &JaVista| mesma_base(&vista.chave, &bases[l]);
+    let reescrita = |l: usize, vista: &JaVista| {
+        let linha = &linhas[l];
+        partes_da_chave(&vista.chave).is_some_and(|(data, centavos, descricao)| {
+            let dias = linha.data.dias_ate(data).abs();
+            centavos == linha.valor.centavos()
+                && (dias == 0
+                    || (dias <= JANELA_DO_JA_LANCADO
+                        && mesma_base(descricao, &dobrar(&linha.descricao))))
+        })
+    };
+    let mut gasta = vec![false; vistas.len()];
+    let mut achada = vec![false; linhas.len()];
+    let criterios: [Criterio<'_>; 2] = [&igual, &reescrita];
+    for serve in criterios {
+        for (l, linha) in linhas.iter().enumerate() {
+            let numero = linha.fitid.as_deref().filter(|_| !achada[l]);
+            let Some(mesmas) = numero.and_then(|f| por_numero.get(f)) else {
+                continue;
+            };
+            if let Some(&v) = mesmas.iter().find(|&&v| !gasta[v] && serve(l, &vistas[v])) {
+                gasta[v] = true;
+                achada[l] = true;
+            }
+        }
+    }
+    achada
+}
+
 /// O destino de cada linha do extrato, na ordem do arquivo.
 ///
 /// * FITID repetido no arquivo vira `FITID#2` (e assim por diante); a chave igual, idem: dois cafes iguais no mesmo
 ///   dia sao duas linhas.
-/// * Repetida: o FITID ja' foi visto; ou a chave ja' foi vista e a linha nao tem FITID, ou a vista nao tinha FITID
-///   (veio de planilha). Instavel: a chave foi vista so' com FITIDs que nao estao no arquivo. Chave vista com um
-///   FITID que esta' no arquivo e' de outra linha (o banco mudou a ordem): esta e' nova, e ganha o proximo `#N`
-///   que nem a conta nem o arquivo usam (a chave de uma linha nova nunca repete uma ja' vista).
-/// * Candidatos da linha nova: os digitados com o mesmo valor (e sinal) a ate' [`JANELA_DO_JA_LANCADO`] dias. Cada
-///   digitado e' oferecido (primeiro da lista) a uma linha so', a mais perto dele (empate: a primeira do arquivo,
-///   depois o digitado de data anterior, depois o de menor id); nas outras linhas ele nao aparece. O resto da lista
-///   sao os digitados que nao foram oferecidos a outra linha, do mais perto para o mais longe (empate: data
-///   anterior, depois menor id).
+/// * Repetida: a conta ja' viu o FITID nesta mesma linha (ver [`ja_mandadas`]; o numero reaproveitado em outra compra
+///   nao conta); ou a chave ja' foi vista e a linha nao tem FITID, ou a vista nao tinha FITID (veio de planilha).
+///   Instavel: a chave foi vista so' com FITIDs que nao estao no arquivo. Chave vista com um FITID que esta' no arquivo
+///   e' de outra linha (o banco mudou a ordem): esta e' nova.
+/// * A linha nova nunca repete uma identidade que a conta ja' viu: a chave e o FITID ganham o proximo `#N` que nem a
+///   conta nem o arquivo usam.
 #[must_use]
-pub fn planejar(
-    linhas: &[LinhaDoExtrato],
-    vistas: &[JaVista],
-    manuais: &[Manual],
-) -> Vec<Planejada> {
+pub fn planejar(linhas: &[LinhaDoExtrato], vistas: &[JaVista]) -> Vec<Planejada> {
     let mut vezes_do_fitid = HashMap::new();
     let mut vezes_da_chave = HashMap::new();
     let bases: Vec<String> = linhas
@@ -137,7 +207,6 @@ pub fn planejar(
         .iter()
         .filter_map(|(f, _)| f.as_deref())
         .collect();
-    let fitids_vistos: HashSet<&str> = vistas.iter().filter_map(|v| v.fitid.as_deref()).collect();
     let mut por_chave: HashMap<&str, Vec<Option<&str>>> = HashMap::new();
     for v in vistas {
         por_chave
@@ -148,8 +217,9 @@ pub fn planejar(
 
     let destinos: Vec<Destino> = identidades
         .iter()
-        .map(|(fitid, chave)| {
-            if fitid.as_deref().is_some_and(|f| fitids_vistos.contains(f)) {
+        .zip(ja_mandadas(linhas, &bases, vistas))
+        .map(|((fitid, chave), ja_mandada)| {
+            if ja_mandada {
                 return Destino::Repetida;
             }
             let Some(da_chave) = por_chave.get(chave.as_str()) else {
@@ -169,83 +239,79 @@ pub fn planejar(
         })
         .collect();
 
-    // a nova nunca fica com uma chave que a conta ja' viu (a chave e' unica na caixa): o proximo `#N` livre
-    let mut tomadas: HashSet<String> = vistas.iter().map(|v| v.chave.clone()).collect();
-    tomadas.extend(identidades.iter().map(|(_, c)| c.clone()));
-    for ((identidade, destino), base) in identidades.iter_mut().zip(&destinos).zip(&bases) {
-        if *destino == Destino::Nova && por_chave.contains_key(identidade.1.as_str()) {
-            let livre = (2u32..)
-                .map(|n| format!("{base}#{n}"))
-                .find(|c| !tomadas.contains(c))
-                .unwrap_or_else(|| base.clone()); // CALADO-OK: a busca acima nunca termina sem achar
-            tomadas.insert(livre.clone());
-            identidade.1 = livre;
+    // a chave e o FITID sao unicos na caixa
+    let fitids_vistos: HashSet<&str> = vistas.iter().filter_map(|v| v.fitid.as_deref()).collect();
+    let mut chaves: HashSet<String> = vistas.iter().map(|v| v.chave.clone()).collect();
+    chaves.extend(identidades.iter().map(|(_, c)| c.clone()));
+    let mut fitids: HashSet<String> = fitids_vistos.iter().map(|f| (*f).to_string()).collect();
+    fitids.extend(identidades.iter().filter_map(|(f, _)| f.clone()));
+    for (i, (fitid, chave)) in identidades.iter_mut().enumerate() {
+        if destinos[i] != Destino::Nova {
+            continue;
+        }
+        if por_chave.contains_key(chave.as_str()) {
+            *chave = proxima_livre(&bases[i], &mut chaves);
+        }
+        if let (Some(atual), Some(do_banco)) = (fitid.as_mut(), linhas[i].fitid.as_deref()) {
+            if fitids_vistos.contains(atual.as_str()) {
+                *atual = proxima_livre(do_banco, &mut fitids);
+            }
         }
     }
 
-    let candidatos = candidatos(linhas, &destinos, manuais);
     identidades
         .into_iter()
         .zip(destinos)
-        .zip(candidatos)
-        .map(|(((fitid, chave), destino), candidatos)| Planejada {
+        .map(|((fitid, chave), destino)| Planejada {
             fitid,
             chave,
             destino,
-            candidatos,
         })
         .collect()
 }
 
-/// A distancia em dias entre a linha e o digitado, se ele puder ser a linha.
-fn distancia(linha: &LinhaDoExtrato, manual: &Manual) -> Option<i64> {
-    let dias = linha.data.dias_ate(manual.data).abs();
-    (manual.valor == linha.valor && dias <= JANELA_DO_JA_LANCADO).then_some(dias)
-}
-
-/// Os candidatos de cada linha (vazio na que nao e' nova).
-fn candidatos(linhas: &[LinhaDoExtrato], destinos: &[Destino], manuais: &[Manual]) -> Vec<Vec<Id>> {
-    // (distancia, linha, data do digitado, id do digitado, indice do digitado)
+/// Os registros que podem ser cada linha ("ja' lancado?"), na ordem das linhas: os do mesmo valor (e sinal) a ate'
+/// [`JANELA_DO_JA_LANCADO`] dias. Cada registro e' oferecido (primeiro da lista) a uma linha so', a mais perto dele
+/// (empate: a primeira linha, depois o registro de data anterior, depois o de menor id); nas outras linhas ele nao
+/// aparece. O resto da lista sao os que nao foram oferecidos a outra linha, do mais perto para o mais longe (empate:
+/// data anterior, depois menor id).
+#[must_use]
+pub fn ja_lancados(linhas: &[(Data, Dinheiro)], registros: &[Opcao]) -> Vec<Vec<Id>> {
+    let mut por_valor: HashMap<Dinheiro, Vec<usize>> = HashMap::new();
+    for (j, registro) in registros.iter().enumerate() {
+        por_valor.entry(registro.valor).or_default().push(j);
+    }
+    // (distancia, linha, data do registro, id do registro, indice do registro)
     let mut pares: Vec<(i64, usize, Data, Id, usize)> = Vec::new();
-    for (i, (linha, destino)) in linhas.iter().zip(destinos).enumerate() {
-        if *destino != Destino::Nova {
-            continue;
-        }
-        for (j, manual) in manuais.iter().enumerate() {
-            if let Some(dias) = distancia(linha, manual) {
-                pares.push((dias, i, manual.data, manual.id, j));
+    for (i, (data, valor)) in linhas.iter().enumerate() {
+        for &j in por_valor.get(valor).into_iter().flatten() {
+            let registro = &registros[j];
+            let dias = data.dias_ate(registro.data).abs();
+            if dias <= JANELA_DO_JA_LANCADO {
+                pares.push((dias, i, registro.data, registro.id, j));
             }
         }
     }
     pares.sort_unstable();
 
-    let mut oferecido: Vec<Option<usize>> = vec![None; linhas.len()];
-    let mut tomado_por: Vec<Option<usize>> = vec![None; manuais.len()];
-    for &(_, i, _, _, j) in &pares {
-        if oferecido[i].is_none() && tomado_por[j].is_none() {
-            oferecido[i] = Some(j);
-            tomado_por[j] = Some(i);
+    let mut por_linha: Vec<Vec<Id>> = vec![Vec::new(); linhas.len()];
+    let mut tomado = vec![false; registros.len()];
+    for &(_, i, _, id, j) in &pares {
+        if por_linha[i].is_empty() && !tomado[j] {
+            por_linha[i].push(id);
+            tomado[j] = true;
         }
     }
-
-    let mut por_linha: Vec<Vec<Id>> = vec![Vec::new(); linhas.len()];
-    for (i, lista) in por_linha.iter_mut().enumerate() {
-        let Some(primeiro) = oferecido[i] else {
-            continue;
-        };
-        lista.push(manuais[primeiro].id);
-        lista.extend(
-            pares
-                .iter()
-                .filter(|&&(_, linha, _, _, j)| linha == i && tomado_por[j].is_none())
-                .map(|&(_, _, _, id, _)| id),
-        );
+    for &(_, i, _, id, j) in &pares {
+        if !por_linha[i].is_empty() && !tomado[j] {
+            por_linha[i].push(id);
+        }
     }
     por_linha
 }
 
-/// Um registro que pode ser a linha do extrato: uma transferencia (pelo lado desta conta) ou o item de outra conta
-/// que e' o outro lado dela.
+/// Um registro que pode ser a linha: um lancamento da conta, uma transferencia (pelo lado desta conta) ou o item de
+/// outra conta que e' o outro lado dela.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Opcao {
     /// O registro.

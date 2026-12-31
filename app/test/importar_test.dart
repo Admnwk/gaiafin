@@ -50,22 +50,34 @@ void main() {
           for (final j in lista(v['vistas']))
             JaVista(fitid: j['fitid'] as String?, chave: j['chave'] as String),
         ],
-        [
-          for (final m in lista(v['manuais']))
-            Manual(
-              id: nomes.id(m['id'] as String),
-              data: m['data'] as String,
-              valor: m['valor'] as int,
-            ),
-        ],
       );
+      final manuais = [
+        for (final m in lista(v['manuais']))
+          Opcao(
+            id: nomes.id(m['id'] as String),
+            data: m['data'] as String,
+            valor: m['valor'] as int,
+          ),
+      ];
+      // so' a linha nova pergunta se ja' foi lancada, como na caixa
+      final oferecidos = jaLancados([
+        for (final (i, l) in lista(v['linhas']).indexed)
+          if (plano[i].destino == Destino.nova)
+            (l['data'] as String, l['valor'] as int),
+      ], manuais).iterator;
+      List<String> candidatos(Planejada p) {
+        if (p.destino != Destino.nova) return const [];
+        oferecidos.moveNext();
+        return [for (final c in oferecidos.current) nomes.nome(c)];
+      }
+
       final obtido = [
         for (final p in plano)
           {
             'fitid': p.fitid,
             'chave': p.chave,
             'destino': p.destino.name,
-            'candidatos': [for (final c in p.candidatos) nomes.nome(c)],
+            'candidatos': candidatos(p),
           },
       ];
       expect(obtido, v['espera'], reason: v['nome'] as String);

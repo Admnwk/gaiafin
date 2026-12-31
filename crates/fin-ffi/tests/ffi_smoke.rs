@@ -14,11 +14,11 @@ use fin_ffi::api::{
     posicao, previstas, projecao, pular, recuperar_com_frase, restaurar, restaurar_compra,
     salvar_categoria, salvar_conta, salvar_conta_fixa, salvar_lancamento, salvar_meta,
     salvar_transferencia, segredo_aceito, situacao_da_guarda, sortear_frase, sugestoes_de_fixas,
-    tetos, totais, trocar_frase, trocar_segredo, AjusteDaPrevista, DadosDaCategoria, DadosDaConta,
-    DadosDaContaFixa, DadosDaMeta, DadosDaTransferencia, DadosDoLancamento, EstadoDaSessao, Falha,
-    FiltroDeMovimentos, Frequencia, NaturezaDaCategoria, Origem, SentidoDoMovimento,
-    SituacaoDaCategoria, SituacaoDaFatura, SituacaoDaGuarda, SituacaoDaMeta, TipoDeConta,
-    TipoDeEspaco, TipoDeRegistro, TipoDeSegredo,
+    tetos, totais, trocar_frase, trocar_segredo, AjusteDaPrevista, Conta, DadosDaCategoria,
+    DadosDaConta, DadosDaContaFixa, DadosDaMeta, DadosDaTransferencia, DadosDoLancamento,
+    EstadoDaSessao, Falha, FiltroDeMovimentos, Frequencia, NaturezaDaCategoria, Origem,
+    SentidoDoMovimento, SituacaoDaCategoria, SituacaoDaFatura, SituacaoDaGuarda, SituacaoDaMeta,
+    TipoDeConta, TipoDeEspaco, TipoDeRegistro, TipoDeSegredo, ValorEmDuvida,
 };
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -172,7 +172,12 @@ fn sem_sessao_aberta_nada_e_lido_nem_gravado() {
     assert_eq!(codigo(posicao(id.clone(), None)), "sessao.fechada");
     assert_eq!(codigo(habitos(id.clone())), "sessao.fechada");
     assert_eq!(
-        codigo(interpretar(id.clone(), "mercado 10".to_string())),
+        codigo(interpretar(
+            id.clone(),
+            "mercado 10".to_string(),
+            false,
+            false
+        )),
         "sessao.fechada"
     );
     assert_eq!(codigo(excluir(TipoDeRegistro::Conta, id)), "sessao.fechada");
@@ -748,13 +753,35 @@ fn a_jornada_de_lancar_e_achar_pela_ponte() {
     assert_eq!(costume.despesas, [feira.id.as_str()]);
     assert_eq!(costume.receitas, [salario.id.as_str()]);
 
-    let rascunho = interpretar(casa.clone(), "feira 12,50 banco".to_string()).expect("rascunho");
+    let rascunho =
+        interpretar(casa.clone(), "feira 12,50 banco".to_string(), false, false).expect("rascunho");
     assert_eq!(rascunho.valor, Some(-1250));
     assert_eq!(rascunho.conta.as_deref(), Some(banco.id.as_str()));
     assert_eq!(rascunho.categoria.as_deref(), Some(feira.id.as_str()));
     assert_eq!(rascunho.descricao, "feira");
-    let vazio = interpretar(casa.clone(), String::new()).expect("rascunho");
+    let vazio = interpretar(casa.clone(), String::new(), false, false).expect("rascunho");
     assert_eq!((vazio.valor, vazio.categoria), (None, None));
+    // o numero que pode ser do nome volta como duvida; o que ja' foi escolhido fora da linha nao se procura nela
+    let loja =
+        interpretar(casa.clone(), "loja 24 horas".to_string(), false, false).expect("rascunho");
+    assert_eq!(
+        (loja.valor, loja.descricao.as_str()),
+        (None, "loja 24 horas")
+    );
+    assert_eq!(
+        loja.duvida,
+        Some(ValorEmDuvida {
+            valor: -2400,
+            linha: "loja horas".to_string()
+        })
+    );
+    let escolhido =
+        interpretar(casa.clone(), "feira 12,50 banco".to_string(), true, true).expect("rascunho");
+    assert_eq!(
+        (escolhido.valor, escolhido.conta),
+        (None, Some(carteira.id.clone()))
+    );
+    assert_eq!(escolhido.descricao, "feira 12,50 banco");
 
     // excluir e restaurar
     assert_eq!(
@@ -871,21 +898,17 @@ fn alterar_grava_so_o_que_mudou_e_nada_quando_nada_mudou() {
 
     // gravar de novo o que ja' esta' gravado devolve o registro e nao anota operacao
     assert_eq!(
-        salvar_conta(
-            casa.clone(),
-            Some(carteira.id.clone()),
-            carteira.dados.clone()
-        ),
+        salvar_conta(casa.clone(), Some(carteira.clone()), carteira.dados.clone()),
         Ok(carteira.clone())
     );
     assert_eq!(
-        salvar_categoria(casa.clone(), Some(feira.id.clone()), feira.dados.clone()),
+        salvar_categoria(casa.clone(), Some(feira.clone()), feira.dados.clone()),
         Ok(feira.clone())
     );
     assert_eq!(
         salvar_lancamento(
             casa.clone(),
-            Some(compra.id.clone()),
+            Some(compra.clone()),
             lancamento_de(&carteira.id, Some(&feira.id), -2350, "2026-12-06", "Feira")
         ),
         Ok(compra.clone())
@@ -893,7 +916,7 @@ fn alterar_grava_so_o_que_mudou_e_nada_quando_nada_mudou() {
     assert_eq!(
         salvar_transferencia(
             casa.clone(),
-            Some(saque.id.clone()),
+            Some(saque.clone()),
             DadosDaTransferencia {
                 origem: banco.id.clone(),
                 destino: carteira.id.clone(),
@@ -908,7 +931,7 @@ fn alterar_grava_so_o_que_mudou_e_nada_quando_nada_mudou() {
     // cada campo mudado, um de cada vez e todos juntos
     let renomeada = salvar_conta(
         casa.clone(),
-        Some(carteira.id.clone()),
+        Some(carteira.clone()),
         DadosDaConta {
             nome: "Bolso".to_string(),
             ..carteira.dados.clone()
@@ -919,7 +942,7 @@ fn alterar_grava_so_o_que_mudou_e_nada_quando_nada_mudou() {
     assert_eq!(renomeada.dados.cor.as_deref(), Some("verde"));
     let sem_cor = salvar_conta(
         casa.clone(),
-        Some(carteira.id.clone()),
+        Some(renomeada.clone()),
         DadosDaConta {
             cor: None,
             ..renomeada.dados.clone()
@@ -939,14 +962,13 @@ fn alterar_grava_so_o_que_mudou_e_nada_quando_nada_mudou() {
         limite: None,
         conta_pagamento: None,
     };
-    let mudada =
-        salvar_conta(casa.clone(), Some(carteira.id.clone()), toda.clone()).expect("alterar");
+    let mudada = salvar_conta(casa.clone(), Some(sem_cor), toda.clone()).expect("alterar");
     assert_eq!(mudada.dados, toda);
     assert_eq!(mudada.id, carteira.id);
 
     let filha = salvar_categoria(
         casa.clone(),
-        Some(feira.id.clone()),
+        Some(feira.clone()),
         DadosDaCategoria {
             pai: Some(mercado.id.clone()),
             ..feira.dados.clone()
@@ -964,7 +986,7 @@ fn alterar_grava_so_o_que_mudou_e_nada_quando_nada_mudou() {
     };
     let solta = salvar_categoria(
         casa.clone(),
-        Some(mercado.id.clone()),
+        Some(mercado.clone()),
         DadosDaCategoria {
             nome: "Compras".to_string(),
             ..mercado.dados.clone()
@@ -978,13 +1000,12 @@ fn alterar_grava_so_o_que_mudou_e_nada_quando_nada_mudou() {
         categoria_de("Lazer", NaturezaDaCategoria::Despesa, None),
     )
     .expect("categoria");
-    let virada =
-        salvar_categoria(casa.clone(), Some(lazer.id.clone()), outra.clone()).expect("alterar");
+    let virada = salvar_categoria(casa.clone(), Some(lazer), outra.clone()).expect("alterar");
     assert_eq!(virada.dados, outra);
 
     let movido = salvar_lancamento(
         casa.clone(),
-        Some(compra.id.clone()),
+        Some(compra.clone()),
         lancamento_de(&banco.id, None, -9900, "2026-12-08", "Outra coisa"),
     )
     .expect("alterar");
@@ -1000,14 +1021,14 @@ fn alterar_grava_so_o_que_mudou_e_nada_quando_nada_mudou() {
     );
     let so_o_valor = salvar_lancamento(
         casa.clone(),
-        Some(compra.id.clone()),
+        Some(movido.clone()),
         lancamento_de(&banco.id, None, -100, "2026-12-08", "Outra coisa"),
     )
     .expect("alterar");
     assert_eq!(so_o_valor.valor, -100);
     let devolvida = salvar_transferencia(
         casa.clone(),
-        Some(saque.id.clone()),
+        Some(saque.clone()),
         DadosDaTransferencia {
             origem: carteira.id.clone(),
             destino: banco.id.clone(),
@@ -1036,7 +1057,10 @@ fn alterar_grava_so_o_que_mudou_e_nada_quando_nada_mudou() {
     assert_eq!(
         codigo(salvar_conta(
             casa.clone(),
-            Some(casa.clone()),
+            Some(Conta {
+                id: casa.clone(),
+                ..carteira.clone()
+            }),
             conta_de("Cofre", TipoDeConta::Dinheiro, 0)
         )),
         "registro.nao_encontrado"
@@ -1557,7 +1581,7 @@ fn plano_tetos_e_metas_pela_ponte() {
     );
     let renomeada = salvar_meta(
         casa.clone(),
-        Some(viagem.id.clone()),
+        Some(viagem.clone()),
         DadosDaMeta {
             nome: "Ferias".to_string(),
             ..dados.clone()

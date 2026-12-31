@@ -10,6 +10,8 @@
 //! * folha vazia no XML (`<MEMO></MEMO>`) nao esconde a outra (`NAME`);
 //! * entidades (`&amp;`, `&#231;`) decodificadas;
 //! * data com hora e fuso (`20261201100000[-3:BRT]`): vale o dia escrito;
+//! * extrato em outra moeda (`CURDEF`): a conta diz qual, para ninguem somar dolar como real; a transacao com moeda
+//!   propria (`CURRENCY`) diferente da conta vai para as nao lidas;
 //! * valor com virgula decimal; valor ilegivel, zero ou data que nao existe vao para as nao lidas.
 
 use crate::leitura::{
@@ -21,6 +23,9 @@ use crate::valor::de_ofx;
 use crate::ARQUIVO_MAXIMO;
 use fin_tipos::texto::dobrar;
 use fin_tipos::{Data, Dinheiro};
+
+/// O tamanho maximo do codigo de moeda guardado (o do padrao tem 3 letras).
+const MOEDA_MAXIMA: usize = 8;
 
 /// O conteudo e' OFX (pelo conteudo, nao pela extensao do arquivo).
 #[must_use]
@@ -61,7 +66,7 @@ pub fn ler_ofx(bytes: &[u8]) -> Result<Leitura, ErroDeLeitura> {
         for (de, ate, fechada) in transacoes(&doc, inicio, fim) {
             ordem += 1;
             sem_fechamento += u32::from(!fechada);
-            match transacao(&doc, de, ate) {
+            match transacao(&doc, de, ate, conta.moeda.as_deref()) {
                 Ok((linha, cortada)) => {
                     cortadas += u32::from(cortada);
                     conta.linhas.push(linha);
@@ -186,6 +191,11 @@ fn cabeca_da_conta(
         }
         None => (None, None, tipo_padrao),
     };
+    // a moeda da conta vem antes da lista; depois dela so' ha' a de cada transacao
+    let lista = doc.achar("<STMTTRN>", inicio, fim).unwrap_or(fim);
+    let moeda = doc
+        .folha("CURDEF", inicio, lista)
+        .and_then(|m| outra_moeda(&m));
     let bloco_do_saldo = doc.bloco("LEDGERBAL", inicio, fim);
     let saldo = bloco_do_saldo.and_then(|(de, ate)| {
         Some(Saldo {
@@ -198,6 +208,7 @@ fn cabeca_da_conta(
         banco,
         conta,
         tipo,
+        moeda,
         saldo,
         linhas: Vec::new(),
     };
@@ -229,7 +240,20 @@ fn transacoes(doc: &Doc<'_>, inicio: usize, fim: usize) -> Vec<(usize, usize, bo
     faixas
 }
 
-fn transacao(doc: &Doc<'_>, de: usize, ate: usize) -> Result<(Linha, bool), Motivo> {
+/// O codigo da moeda, se nao for o real (o banco escreve `BRL`, `R$` ou o numero dele, 986).
+fn outra_moeda(texto: &str) -> Option<String> {
+    let codigo = texto.trim().to_uppercase();
+    let real = ["BRL", "R$", "986", "REAL", "REAIS"].contains(&codigo.as_str());
+    (!real).then(|| codigo.chars().take(MOEDA_MAXIMA).collect())
+}
+
+/// Le uma transacao. `da_conta` e' a moeda da conta, quando nao e' o real.
+fn transacao(
+    doc: &Doc<'_>,
+    de: usize,
+    ate: usize,
+    da_conta: Option<&str>,
+) -> Result<(Linha, bool), Motivo> {
     let data = doc
         .folha("DTPOSTED", de, ate)
         .as_deref()
@@ -242,6 +266,14 @@ fn transacao(doc: &Doc<'_>, de: usize, ate: usize) -> Result<(Linha, bool), Moti
         .ok_or(Motivo::Valor)?;
     if valor == Dinheiro::ZERO {
         return Err(Motivo::ValorZero);
+    }
+    // `CURRENCY` diz a moeda do proprio valor (`ORIGCURRENCY` e' so' a da compra: o valor ja' vem convertido)
+    if let Some((de, ate)) = doc.bloco("CURRENCY", de, ate) {
+        if let Some(moeda) = doc.folha("CURSYM", de, ate) {
+            if outra_moeda(&moeda).as_deref() != da_conta {
+                return Err(Motivo::Moeda);
+            }
+        }
     }
     let texto = juntar(
         doc.folha("NAME", de, ate),
@@ -449,5 +481,54 @@ mod testes {
         let leitura = ler_ofx(ofx.as_bytes()).expect("le");
         assert_eq!(leitura.avisos, vec![Aviso::DescricaoCortada(1)]);
         assert_eq!(leitura.contas[0].linhas[0].descricao.len(), 200);
+    }
+
+    fn com_moeda(cabeca: &str, da_linha: &str) -> Leitura {
+        let ofx = format!(
+            "<OFX><STMTRS>{cabeca}<BANKTRANLIST><STMTTRN><DTPOSTED>20261201<TRNAMT>-100.00<MEMO>LOJA\
+{da_linha}</STMTTRN></BANKTRANLIST></STMTRS></OFX>"
+        );
+        ler_ofx(ofx.as_bytes()).expect("le")
+    }
+
+    #[test]
+    fn a_conta_diz_a_moeda_que_nao_e_o_real() {
+        for real in [
+            "",
+            "<CURDEF>BRL",
+            "<CURDEF>brl</CURDEF>",
+            "<CURDEF>R$",
+            "<CURDEF>986",
+        ] {
+            assert_eq!(com_moeda(real, "").contas[0].moeda, None, "{real}");
+        }
+        let dolar = com_moeda("<CURDEF>usd", "");
+        assert_eq!(dolar.contas[0].moeda.as_deref(), Some("USD"));
+        assert_eq!(dolar.contas[0].linhas.len(), 1);
+        let longa = com_moeda("<CURDEF>dolar dos estados unidos", "");
+        assert_eq!(longa.contas[0].moeda.as_deref(), Some("DOLAR DO"));
+    }
+
+    #[test]
+    fn a_transacao_com_moeda_propria_nao_entra_como_se_fosse_a_da_conta() {
+        let em = |sigla: &str| format!("<CURRENCY><CURRATE>5.5<CURSYM>{sigla}</CURRENCY>");
+        let fora = com_moeda("<CURDEF>BRL", &em("USD"));
+        assert!(fora.contas[0].linhas.is_empty());
+        assert_eq!(fora.nao_lidas[0].motivo, Motivo::Moeda);
+        for (cabeca, da_linha) in [
+            ("<CURDEF>BRL", em("BRL")),
+            ("", em("R$")),
+            ("<CURDEF>USD", em("usd")),
+            ("<CURDEF>BRL", "<CURRENCY><CURRATE>1</CURRENCY>".to_string()),
+            (
+                "<CURDEF>BRL",
+                "<ORIGCURRENCY><CURRATE>5.5<CURSYM>USD</ORIGCURRENCY>".to_string(),
+            ),
+        ] {
+            let lida = com_moeda(cabeca, &da_linha);
+            assert_eq!(lida.contas[0].linhas.len(), 1, "{cabeca} {da_linha}");
+        }
+        let em_real = com_moeda("<CURDEF>USD", &em("BRL"));
+        assert_eq!(em_real.nao_lidas[0].motivo, Motivo::Moeda);
     }
 }

@@ -10,12 +10,16 @@ class ContaDeMentira {
     this.numero,
     this.tipo = TipoNoArquivo.corrente,
     this.saldo,
+    this.moeda,
     this.linhas = const [],
   });
 
   final String? numero;
   final TipoNoArquivo tipo;
   final int? saldo;
+
+  /// A moeda, quando nao e' o real.
+  final String? moeda;
   final List<LinhaDoExtrato> linhas;
 }
 
@@ -35,6 +39,7 @@ Uint8List arquivoDeMentira({
             'numero': c.numero,
             'tipo': c.tipo.name,
             'saldo': c.saldo,
+            'moeda': c.moeda,
             'linhas': [
               for (final l in c.linhas)
                 {
@@ -75,6 +80,7 @@ class _ItemNaCaixa {
     required this.linha,
     required this.planejada,
     this.origem = OrigemDoItem.extrato,
+    this.pacote,
   });
 
   final String id;
@@ -84,6 +90,9 @@ class _ItemNaCaixa {
   /// A importacao que trouxe a linha; `null` no item do aviso do banco.
   final String? importacao;
   final OrigemDoItem origem;
+
+  /// O aplicativo do aviso; `null` na linha do extrato.
+  final String? pacote;
   final LinhaDoExtrato linha;
   final Planejada planejada;
   String situacao = 'pendente';
@@ -106,6 +115,9 @@ class _Importados {
   /// Os aplicativos lidos (pacote -> fonte) e a identidade de cada aviso que ja' entrou.
   final fontes = <String, FonteDeCaptura>{};
   final avisos = <String>{};
+
+  /// (aplicativo, movimento): o movimento que ja' tem um aviso desse aplicativo.
+  final avisados = <(String, String)>{};
   final alteracaoDaRegra = <String, int>{};
   int relogio = 0;
 }
@@ -115,6 +127,7 @@ const _destinoRuim = Falha(codigo: 'importar.destino', esperaS: 0);
 const _naoEncontrado = Falha(codigo: 'registro.nao_encontrado', esperaS: 0);
 const _moldeRuim = Falha(codigo: 'importar.molde', esperaS: 0);
 const _jaImportada = Falha(codigo: 'importar.ja_importada', esperaS: 0);
+const _temDuvida = Falha(codigo: 'importar.tem_duvida', esperaS: 0);
 const _naoCasa = Falha(codigo: 'importar.nao_casa', esperaS: 0);
 
 /// O arquivo de mentira lido.
@@ -155,6 +168,7 @@ mixin _Importacao {
           numero: c['numero'] as String?,
           tipo: TipoNoArquivo.values.byName(c['tipo'] as String),
           saldo: c['saldo'] as int?,
+          moeda: c['moeda'] as String?,
           linhas: [
             for (final l in (c['linhas'] as List).cast<Map<String, dynamic>>())
               LinhaDoExtrato(
@@ -239,6 +253,7 @@ mixin _Importacao {
             numero: c.numero,
             tipo: c.tipo,
             saldo: c.saldo,
+            moeda: c.moeda,
             linhas: c.linhas.length,
             de: c.linhas
                 .map((l) => l.data)
@@ -301,22 +316,52 @@ mixin _Importacao {
             ),
       );
 
-  /// A transferencia serve para a linha: viva, com a conta no lado da linha, esse lado sem extrato, o valor sem
-  /// sinal.
-  bool _serveATransferencia(Movimento m, String conta, int valor) =>
-      _vivo(m.id) &&
-      m.transferencia &&
-      m.valor == valor.abs() &&
-      (valor < 0
-          ? m.conta == conta && !_imp.ladoDaOrigem.containsKey(m.id)
-          : m.destino == conta && !_imp.ladoDoDestino.containsKey(m.id));
+  /// O movimento ainda pode receber o item: sem extrato no lado dele, ou sem outro aviso do mesmo aplicativo.
+  bool _livrePara(
+    Movimento m,
+    _ItemNaCaixa item,
+    Map<String, (String?, String)> doExtrato,
+  ) => switch (item.pacote) {
+    final pacote? => !_imp.avisados.contains((pacote, m.id)),
+    null => !doExtrato.containsKey(m.id),
+  };
 
-  bool _serve(Movimento m, String conta, int valor) =>
+  /// A transferencia serve para a linha: viva, com a conta no lado da linha, esse lado livre, o valor sem sinal.
+  bool _serveATransferencia(Movimento m, _ItemNaCaixa item) {
+    final saida = item.linha.valor < 0;
+    return _vivo(m.id) &&
+        m.transferencia &&
+        m.valor == item.linha.valor.abs() &&
+        (saida ? m.conta : m.destino) == item.conta &&
+        _livrePara(m, item, saida ? _imp.ladoDaOrigem : _imp.ladoDoDestino);
+  }
+
+  bool _serve(Movimento m, _ItemNaCaixa item) =>
       _vivo(m.id) &&
       !m.transferencia &&
-      m.conta == conta &&
-      m.valor == valor &&
-      !_imp.identidades.containsKey(m.id);
+      m.conta == item.conta &&
+      m.valor == item.linha.valor &&
+      _livrePara(m, item, _imp.identidades);
+
+  /// O dia e o valor com que o banco ja' tinha mandado a mesma linha (mesmo numero e texto, ate' 3 dias).
+  ValorDeAntes? _outroValor(_ItemNaCaixa item) {
+    final fitid = item.planejada.fitid;
+    if (fitid == null || semAOrdem(fitid) == fitid) return null;
+    final base = semAOrdem(fitid);
+    for (final v in _vistas(item.conta)) {
+      final numero = v.fitid;
+      final partes = partesDaChave(v.chave);
+      if (numero == null || numero == fitid || partes == null) continue;
+      final (data, valor, descricao) = partes;
+      if (mesmaBase(numero, base) &&
+          valor != item.linha.valor &&
+          mesmaBase(descricao, dobrar(item.linha.descricao)) &&
+          diasEntre(data, item.linha.data) <= janelaDoJaLancado) {
+        return ValorDeAntes(data: data, valor: valor);
+      }
+    }
+    return null;
+  }
 
   Future<List<ResumoDaImportacao>> importarArquivo(
     String espaco,
@@ -333,17 +378,17 @@ mixin _Importacao {
       throw _destinoRuim;
     }
     final resumos = <ResumoDaImportacao>[];
+    if (destinos.any(
+      (d) => lido.contas[d.indice].moeda != null && !d.comoReais,
+    )) {
+      throw const Falha(codigo: 'importar.moeda', esperaS: 0);
+    }
     for (final (vez, d) in destinos.indexed) {
       if (!_dados.contas.any((c) => c.id == d.conta && _vivo(c.id))) {
         throw const Falha(codigo: 'registro.referencia', esperaS: 0);
       }
       final linhas = lido.contas[d.indice].linhas;
-      final manuais = [
-        for (final m in _dados.movimentos)
-          if (_serve(m, d.conta, m.valor))
-            Manual(id: m.id, data: m.data, valor: m.valor),
-      ];
-      final plano = planejar(linhas, _vistas(d.conta), manuais);
+      final plano = planejar(linhas, _vistas(d.conta));
       final importacao = _novoId();
       for (final (i, p) in plano.indexed) {
         if (p.destino != Destino.nova) continue;
@@ -392,17 +437,49 @@ mixin _Importacao {
           .firstOrNull ??
       (throw _naoEncontrado);
 
-  Future<List<ItemDaCaixa>> caixa(String espaco) async {
+  Future<List<ItemDaCaixa>> caixa(String espaco) async => _itens(espaco);
+
+  List<ItemDaCaixa> _itens(String espaco) {
     final pendentes =
         _imp.caixa
             .where((i) => i.espaco == espaco && i.situacao == 'pendente')
             .toList()
           ..sort((a, b) => b.linha.data.compareTo(a.linha.data));
     final vivas = _regrasVivas(espaco);
+    ParNaCaixa naCaixa(_ItemNaCaixa o) => ParNaCaixa(
+      id: o.id,
+      conta: o.conta,
+      data: o.linha.data,
+      valor: o.linha.valor,
+      descricao: o.linha.descricao.trim(),
+    );
+    // cada registro e' oferecido a uma linha so'; o aviso concorre tambem as linhas do extrato ainda na caixa
+    final ofertas = <String, List<String>>{};
+    for (final grupo in {for (final i in pendentes) (i.conta, i.pacote)}) {
+      final itens = [
+        for (final i in pendentes)
+          if ((i.conta, i.pacote) == grupo) i,
+      ];
+      final achados = jaLancados(
+        [for (final i in itens) (i.linha.data, i.linha.valor)],
+        [
+          for (final m in _dados.movimentos)
+            if (itens.any((i) => _serve(m, i)))
+              Opcao(id: m.id, data: m.data, valor: m.valor),
+          if (grupo.$2 != null)
+            for (final o in pendentes)
+              if (o.conta == grupo.$1 && o.pacote == null)
+                Opcao(id: o.id, data: o.linha.data, valor: o.linha.valor),
+        ],
+      );
+      for (final (n, i) in itens.indexed) {
+        ofertas[i.id] = achados[n];
+      }
+    }
     List<Movimento> transferencias(_ItemNaCaixa i) {
       final ids = maisPerto(i.linha.data, i.linha.valor.abs(), [
         for (final m in _dados.movimentos)
-          if (_serveATransferencia(m, i.conta, i.linha.valor))
+          if (_serveATransferencia(m, i))
             Opcao(id: m.id, data: m.data, valor: m.valor),
       ]);
       return [
@@ -417,15 +494,7 @@ mixin _Importacao {
             Opcao(id: o.id, data: o.linha.data, valor: o.linha.valor),
       ]);
       return [
-        for (final id in ids)
-          if (pendentes.firstWhere((o) => o.id == id) case final o)
-            ParNaCaixa(
-              id: o.id,
-              conta: o.conta,
-              data: o.linha.data,
-              valor: o.linha.valor,
-              descricao: o.linha.descricao.trim(),
-            ),
+        for (final id in ids) naCaixa(pendentes.firstWhere((o) => o.id == id)),
       ];
     }
 
@@ -441,10 +510,16 @@ mixin _Importacao {
           descricao: i.linha.descricao.trim(),
           categoria: categoriaSugerida(i.linha.descricao, vivas),
           candidatos: [
-            for (final c in i.planejada.candidatos)
+            for (final c in ofertas[i.id]!)
               for (final m in _dados.movimentos)
-                if (m.id == c && _serve(m, i.conta, i.linha.valor)) m,
+                if (m.id == c) m,
           ],
+          noExtrato: [
+            for (final c in ofertas[i.id]!)
+              for (final o in pendentes)
+                if (o.id == c) naCaixa(o),
+          ],
+          outroValor: _outroValor(i),
           transferencias: transferencias(i),
           pares: pares(i),
         ),
@@ -476,8 +551,11 @@ mixin _Importacao {
       ),
     );
     // o item do aviso nao da' identidade de extrato: o extrato que chegar depois oferece "ja' lancado?"
-    if (item.origem == OrigemDoItem.extrato) {
+    final pacote = item.pacote;
+    if (pacote == null) {
       _imp.identidades[movimento.id] = (fitid, chave);
+    } else {
+      _imp.avisados.add((pacote, movimento.id));
     }
     item.situacao = 'confirmada';
     return movimento;
@@ -492,6 +570,17 @@ mixin _Importacao {
     _gravar();
     final pendentes = [for (final i in itens) _pendente(i)];
     if (pendentes.toSet().length != pendentes.length) throw _naoEncontrado;
+    for (final espaco in {for (final p in pendentes) p.espaco}) {
+      final comDuvida = _itens(espaco).where(
+        (i) =>
+            i.candidatos.isNotEmpty ||
+            i.noExtrato.isNotEmpty ||
+            i.transferencias.isNotEmpty ||
+            i.pares.isNotEmpty ||
+            i.outroValor != null,
+      );
+      if (comDuvida.any((i) => itens.contains(i.id))) throw _temDuvida;
+    }
     final antes = (
       List.of(_dados.movimentos),
       Map.of(_imp.identidades),
@@ -536,19 +625,39 @@ mixin _Importacao {
     final digitado =
         _dados.movimentos.where((m) => m.id == lancamento).firstOrNull ??
         (throw _naoEncontrado);
-    if (!_serve(digitado, pendente.conta, pendente.linha.valor)) {
-      throw _naoCasa;
+    if (!_serve(digitado, pendente)) throw _naoCasa;
+    final pacote = pendente.pacote;
+    if (pacote == null) {
+      _imp.identidades[digitado.id] = (
+        pendente.planejada.fitid,
+        pendente.planejada.chave,
+      );
+    } else {
+      _imp.avisados.add((pacote, digitado.id));
     }
-    _imp.identidades[digitado.id] = (
-      pendente.planejada.fitid,
-      pendente.planejada.chave,
-    );
     pendente.situacao = 'casada';
     return digitado;
   }
 
+  Future<void> juntarAoExtrato(String aviso, String doExtrato) async {
+    _gravar();
+    final doAviso = _pendente(aviso);
+    final linha = _pendente(doExtrato);
+    if (doAviso.pacote == null ||
+        linha.pacote != null ||
+        doAviso.conta != linha.conta ||
+        doAviso.linha.valor != linha.linha.valor) {
+      throw _naoCasa;
+    }
+    doAviso.situacao = 'substituida';
+  }
+
   /// Grava a identidade da linha no lado da conta dela.
   void _darOLado(String transferencia, _ItemNaCaixa item) {
+    if (item.pacote case final pacote?) {
+      _imp.avisados.add((pacote, transferencia));
+      return;
+    }
     final identidade = (item.planejada.fitid, item.planejada.chave);
     if (item.linha.valor < 0) {
       _imp.ladoDaOrigem[transferencia] = identidade;
@@ -604,9 +713,7 @@ mixin _Importacao {
     final feita =
         _dados.movimentos.where((m) => m.id == transferencia).firstOrNull ??
         (throw _naoEncontrado);
-    if (!_serveATransferencia(feita, pendente.conta, pendente.linha.valor)) {
-      throw _naoCasa;
-    }
+    if (!_serveATransferencia(feita, pendente)) throw _naoCasa;
     if (_identidadeEmUso(
       pendente.conta,
       pendente.planejada.fitid,
@@ -674,7 +781,7 @@ mixin _Importacao {
 
   Future<Regra> salvarRegra(
     String espaco,
-    String? id,
+    Regra? antes,
     String contem,
     String categoria,
   ) async {
@@ -687,7 +794,7 @@ mixin _Importacao {
       throw const Falha(codigo: 'registro.referencia', esperaS: 0);
     }
     final regra = Regra(
-      id: id ?? _novoId(),
+      id: antes?.id ?? _novoId(),
       contem: dobrado,
       categoria: categoria,
     );

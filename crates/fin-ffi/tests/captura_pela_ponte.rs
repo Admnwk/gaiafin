@@ -8,7 +8,9 @@
 use fin_ffi::api::captura::{
     fontes_de_captura, guardar_fonte, receber_avisos, AvisoDoAparelho, ResumoDosAvisos,
 };
-use fin_ffi::api::importacao::{caixa, OrigemDoItem};
+use fin_ffi::api::importacao::{
+    caixa, confirmar_itens, importar_arquivo, juntar_ao_extrato, DestinoDaConta, OrigemDoItem,
+};
 use fin_ffi::api::{
     criar_espaco, criar_guarda, fechar, salvar_conta, DadosDaConta, Falha, TipoDeConta,
     TipoDeEspaco, TipoDeSegredo,
@@ -182,4 +184,58 @@ fn debug_do_aviso_do_aparelho_mostra_so_o_pacote_e_o_dia() {
     for escondido in ["FULANO", "9,99", "chave-secreta", "Titulo com nome"] {
         assert!(!visto.contains(escondido), "{escondido} em {visto}");
     }
+}
+
+#[test]
+fn o_aviso_e_a_linha_do_extrato_do_mesmo_gasto_viram_um_lancamento() {
+    let (_b, espaco, conta) = bancada();
+    guardar_fonte(PACOTE.into(), conta.clone(), "Banco".into(), true).expect("ligar");
+    let extrato = "OFXHEADER:100\nDATA:OFXSGML\n\n<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><CURDEF>BRL<BANKACCTFROM>\
+         <BANKID>001<ACCTID>12345<ACCTTYPE>CHECKING</BANKACCTFROM><BANKTRANLIST><STMTTRN><TRNTYPE>DEBIT\
+         <DTPOSTED>20261210<TRNAMT>-12.90<FITID>P1<MEMO>PADARIA</STMTTRN></BANKTRANLIST></STMTRS></STMTTRNRS>\
+         </BANKMSGSRSV1></OFX>";
+    importar_arquivo(
+        espaco.clone(),
+        extrato.as_bytes().to_vec(),
+        None,
+        vec![DestinoDaConta {
+            indice: 0,
+            conta,
+            como_reais: false,
+        }],
+    )
+    .expect("importar");
+    receber_avisos(vec![aviso(
+        "k1",
+        "2026-12-10",
+        "Compra de R$ 12,90 em PADARIA EXEMPLO",
+    )])
+    .expect("receber");
+    let itens = caixa(espaco.clone()).expect("caixa");
+    let do_aviso = itens
+        .iter()
+        .find(|i| i.origem == OrigemDoItem::Aviso)
+        .expect("aviso");
+    let linha = &do_aviso.no_extrato[0];
+    assert_eq!(
+        (
+            do_aviso.no_extrato.len(),
+            linha.descricao.as_str(),
+            linha.valor
+        ),
+        (1, "PADARIA", -1290)
+    );
+    assert_eq!(
+        codigo(juntar_ao_extrato(linha.id.clone(), do_aviso.id.clone())),
+        "importar.nao_casa"
+    );
+    juntar_ao_extrato(do_aviso.id.clone(), linha.id.clone()).expect("juntar");
+    let resta = caixa(espaco).expect("caixa");
+    assert_eq!(resta.len(), 1);
+    assert_eq!(
+        confirmar_itens(vec![resta[0].id.clone()])
+            .expect("confirmar")
+            .len(),
+        1
+    );
 }
