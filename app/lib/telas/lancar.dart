@@ -129,6 +129,7 @@ class _EstadoDeLancar extends State<TelaLancar>
   String? _destino;
   String? _categoria;
   late String _data;
+  late final String _dataAoAbrir;
   final _linha = TextEditingController();
   final _focoDaLinha = FocusNode();
 
@@ -172,7 +173,7 @@ class _EstadoDeLancar extends State<TelaLancar>
   void initState() {
     super.initState();
     final movimento = widget.movimento;
-    _data = movimento?.data ?? _sessao.hoje;
+    _data = _dataAoAbrir = movimento?.data ?? _sessao.hoje;
     if (movimento == null) {
       _tipo = .despesa;
       _conta = _sessao.contasEmUso.firstOrNull?.id;
@@ -600,11 +601,19 @@ class _EstadoDeLancar extends State<TelaLancar>
   Object? get digitado =>
       (_tipo, _centavos, _conta, _destino, _categoria, _data, _linha.text);
 
-  /// Ao criar, a conta e a categoria chegam sugeridas depois de a tela abrir: so' o valor e a descricao sao de quem usa.
+  /// Ao criar, a conta e a categoria chegam sugeridas depois de a tela abrir: so' conta o que quem usa escolheu ou leu do
+  /// QR. O tipo sozinho nao conta: e' um toque.
   @override
   bool get mudou => _alterando
       ? super.mudou
-      : _centavos != 0 || _linha.text.trim().isNotEmpty;
+      : _centavos != 0 ||
+            _linha.text.trim().isNotEmpty ||
+            _contaEscolhida ||
+            (_categoriaEscolhida && _categoria != null) ||
+            _destino != null ||
+            _parcelas != 1 ||
+            _data != _dataAoAbrir ||
+            _siteDaNota != null;
 
   @override
   Widget build(BuildContext context) => guardado(_tela(context));

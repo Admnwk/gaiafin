@@ -148,16 +148,20 @@ class DestinoComPrazo implements DestinoDoBackup {
 
   final DestinoDoBackup destino;
 
-  /// Quantas vezes a pasta ja' respondeu, bem ou mal: quem espera distingue a pasta lenta da que parou.
+  /// Quantos pedidos a pasta recebeu e quantas respostas deu, bem ou mal: quem espera distingue a lenta da que parou.
+  int pedidos = 0;
   int respostas = 0;
 
-  Future<T> _comPrazo<T>(Future<T> pedido) => pedido
-      .whenComplete(() => respostas++)
-      .timeout(
-        prazoDaPasta,
-        onTimeout: () =>
-            throw const Falha(codigo: 'backup.sem_resposta', esperaS: 0),
-      );
+  Future<T> _comPrazo<T>(Future<T> pedido) {
+    pedidos++;
+    return pedido
+        .timeout(
+          prazoDaPasta,
+          onTimeout: () =>
+              throw const Falha(codigo: 'backup.sem_resposta', esperaS: 0),
+        )
+        .whenComplete(() => respostas++);
+  }
 
   @override
   Future<String?> escolherPasta() => destino.escolherPasta();

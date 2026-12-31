@@ -530,17 +530,21 @@ class Sessao extends ChangeNotifier {
     }
   }
 
-  /// Espera o [backup] enquanto a pasta responde. `false` se ela passou [esperaDoBackupAoSair] calada (e ele segue por
-  /// conta propria).
+  /// Espera o [backup] enquanto a pasta responde. `false` se um pedido a ela passou [esperaDoBackupAoSair] sem resposta (e
+  /// ele segue por conta propria). O tempo do nucleo, que gera e confere o arquivo, nao e' silencio da pasta.
   Future<bool> _enquantoResponde(Future<void> backup) async {
+    const passo = Duration(seconds: 1);
     final feito = backup.then((_) => true);
-    while (true) {
+    var calada = Duration.zero;
+    while (calada < esperaDoBackupAoSair) {
       final antes = destino.respostas;
-      if (await feito.timeout(esperaDoBackupAoSair, onTimeout: () => false)) {
-        return true;
-      }
-      if (destino.respostas == antes) return false;
+      if (await feito.timeout(passo, onTimeout: () => false)) return true;
+      final esperando = destino.pedidos > destino.respostas;
+      calada = esperando && destino.respostas == antes
+          ? calada + passo
+          : Duration.zero;
     }
+    return false;
   }
 
   /// Fecha o banco. Dos dados de exemplo, volta para onde o aparelho estava (primeira abertura ou bloqueio). O backup que

@@ -851,6 +851,24 @@ void main() {
       await tester.pump(prazoDaPasta);
     });
 
+    testWidgets('o nucleo que demora nao e culpa da pasta', (tester) async {
+      final banca = Banca();
+      final (sessao, destino) = await _comPastaSemResposta(banca);
+      destino.demora = const Duration(milliseconds: 1);
+      final gerar = banca.nucleo.seguraMarca = Completer<void>();
+      unawaited(sessao.bloquear());
+      await tester.pump(esperaDoBackupAoSair * 2);
+      await tester.pump(esperaDoBackupAoSair);
+      gerar.complete();
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(sessao.fase, Fase.bloqueada);
+      expect(banca.preferencias.falhaDoBackup, isNull);
+      expect(banca.preferencias.ultimoBackupMs, isNotNull);
+      await tester.pump(prazoDaPasta);
+    });
+
     testWidgets('vira falha dita a quem pediu o backup', (tester) async {
       final banca = Banca();
       final (sessao, _) = await _comPastaSemResposta(banca);
@@ -863,6 +881,24 @@ void main() {
         isA<Falha>().having((f) => f.codigo, 'codigo', 'backup.sem_resposta'),
       );
     });
+  });
+
+  testWidgets('o que se escolheu em Lancar, sem valor ainda, tambem conta', (
+    tester,
+  ) async {
+    await _aberta(tester);
+    final tela = find.byKey(const Key('linha'));
+    // so' olhou, ou trocou o tipo: sai sem pergunta
+    await tocar(tester, find.byKey(const Key('lancar')));
+    await tocar(tester, find.text('Receita'));
+    await _voltar(tester);
+    expect(tela, findsNothing);
+    await tocar(tester, find.byKey(const Key('lancar')));
+    await tocar(tester, find.text('Ontem'));
+    await _perguntaAntesDeSair(tester, tela);
+    await tocar(tester, find.byKey(const Key('lancar')));
+    await tocar(tester, find.byKey(const Key('parcelas_3')));
+    await _perguntaAntesDeSair(tester, tela);
   });
 
   group('fechar a janela', () {
