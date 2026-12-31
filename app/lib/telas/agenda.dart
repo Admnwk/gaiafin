@@ -39,6 +39,7 @@ class ItemDaAgenda {
   final Movimento? lancamento;
 
   /// O dinheiro muda de conta: nao e' entrada nem saida.
+  // CALADO-OK: a prevista e a fatura nao sao lancamento, e aparecem como entrada ou saida
   bool get transferencia => lancamento?.transferencia ?? false;
 
   String get data => prevista?.data ?? lancamento?.data ?? fatura!.vencimento;
