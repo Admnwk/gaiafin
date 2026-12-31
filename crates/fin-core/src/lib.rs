@@ -19,6 +19,7 @@
 pub mod banco;
 mod captura;
 mod cartao;
+mod comeco;
 mod consultas;
 pub mod copia;
 pub mod diagnostico;
@@ -44,6 +45,7 @@ pub use captura::{
     PACOTE_MAXIMO, TEXTO_DO_AVISO_MAXIMO,
 };
 pub use cartao::{Cartao, Fatura, SituacaoDaFatura};
+pub use comeco::CategoriaDeComeco;
 pub use consultas::{Habitos, Posicao, Totais};
 pub use erro::Erro;
 pub use fixas::{Prevista, Sugestao};

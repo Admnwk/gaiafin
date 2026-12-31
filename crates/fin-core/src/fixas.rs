@@ -91,7 +91,7 @@ impl Banco {
         for recorrencia in self.recorrencias(espaco)? {
             let resolvidas = self.competencias_resolvidas(recorrencia.id)?;
             let de = de
-                .max(dia_em_que_nasceu(&recorrencia))
+                .max(dia_em_que_nasceu(&recorrencia, hoje))
                 .max(depois_da_ultima_resolvida(&recorrencia, &resolvidas, hoje)?);
             let regra = recorrencia.regra();
             // `ocorrencias` para em `Regra::OCORRENCIAS_MAXIMAS`, da mais antiga para a frente: lote cheio, o proximo
@@ -312,10 +312,14 @@ fn depois_da_ultima_resolvida(
     }
 }
 
-/// O dia em que a conta fixa foi cadastrada, menos um: o instante da criacao nao tem fuso, e um dia de folga cobre
-/// qualquer fuso (na duvida, uma ocorrencia a mais aparece para confirmar ou pular, nunca uma a menos).
-fn dia_em_que_nasceu(recorrencia: &Recorrencia) -> Data {
+/// O dia em que a conta fixa foi cadastrada, menos um: o instante nao tem fuso, e um dia de folga cobre qualquer fuso
+/// (na duvida, uma ocorrencia a mais aparece para confirmar ou pular, nunca uma a menos). Cadastro depois de `hoje` e'
+/// de um relogio que estava adiantado: nao diz quando foi, e a conta fixa vale desde o inicio dela.
+fn dia_em_que_nasceu(recorrencia: &Recorrencia, hoje: Data) -> Data {
     const MS_POR_DIA: i64 = 86_400_000;
-    Data::de_dias_corridos(recorrencia.criado_em.ms().div_euclid(MS_POR_DIA) - 1)
-        .unwrap_or(recorrencia.inicio) // CALADO-OK: relogio do aparelho fora de 1900-2999 ao cadastrar: a fixa vale desde o inicio, como antes
+    let quando = recorrencia.cadastro.unwrap_or(recorrencia.criado_em);
+    Data::de_dias_corridos(quando.ms().div_euclid(MS_POR_DIA) - 1)
+        .ok()
+        .filter(|vespera| *vespera <= hoje)
+        .unwrap_or(recorrencia.inicio) // CALADO-OK: sem um dia que sirva a fixa vale desde o inicio, e as previstas a mais aparecem na agenda
 }

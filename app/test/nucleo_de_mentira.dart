@@ -187,6 +187,11 @@ class NucleoDeMentira with _Importacao, _Captura implements Nucleo {
   @override
   void _gravar() {
     gravacoes++;
+    final faltam = gravacoesAntesDeFalhar;
+    if (faltam != null) {
+      gravacoesAntesDeFalhar = faltam == 0 ? null : faltam - 1;
+      if (faltam == 0) throw const Falha(codigo: 'banco.falha', esperaS: 0);
+    }
     final falha = falhaAoGravar;
     if (falha != null) {
       falhaAoGravar = null;
@@ -307,16 +312,33 @@ class NucleoDeMentira with _Importacao, _Captura implements Nucleo {
     TipoDeSegredo tipo,
   ) async {
     _conferir(atual);
+    await seguraTrocaDoSegredo?.future;
     segredo = novo;
     this.tipo = tipo;
   }
 
   @override
-  Future<String> novaFrase(String segredo) async {
+  Future<String> sortearFrase(String segredo) async {
     _conferir(segredo);
     final palavras = frase.split(' ');
-    frase = [...palavras.skip(1), palavras.first].join(' ');
-    return frase;
+    return [...palavras.skip(1), palavras.first].join(' ');
+  }
+
+  /// A troca do segredo so' responde quando completar.
+  Completer<void>? seguraTrocaDoSegredo;
+
+  /// Lancado (uma vez) pela proxima troca de frase, com a de antes ainda valendo.
+  Object? excecaoAoTrocarFrase;
+
+  /// A troca da frase so' responde quando completar.
+  Completer<void>? seguraTrocaDaFrase;
+
+  @override
+  Future<void> trocarFrase(String segredo, String frase) async {
+    _conferir(segredo);
+    await seguraTrocaDaFrase?.future;
+    _lancar(() => excecaoAoTrocarFrase, () => excecaoAoTrocarFrase = null);
+    this.frase = frase;
   }
 
   @override
@@ -344,6 +366,9 @@ class NucleoDeMentira with _Importacao, _Captura implements Nucleo {
 
   @override
   Future<void> abrirDemonstracao() async {
+    // como na ponte: o banco que estava aberto fecha antes
+    aberto = false;
+    _lancar(() => excecaoNoExemplo, () => excecaoNoExemplo = null);
     _deExemplo = _Dados();
     aberto = true;
     exemplo = true;
@@ -357,6 +382,57 @@ class NucleoDeMentira with _Importacao, _Captura implements Nucleo {
 
   @override
   Future<List<Espaco>> espacos() async => List.of(_dados.espacos);
+
+  /// Lancado (uma vez) pela proxima entrada nos dados de exemplo.
+  Object? excecaoNoExemplo;
+
+  /// Quantas gravacoes ainda dao certo antes de o disco falhar (`null`: nenhuma falha marcada).
+  int? gravacoesAntesDeFalhar;
+
+  @override
+  Future<List<Espaco>> garantirComeco(
+    String nome,
+    DadosDaConta conta,
+    List<CategoriaDeComeco> categorias,
+  ) async {
+    final d = _dados;
+    // numa transacao so', como o nucleo: a falha nao deixa nada pela metade
+    final falta = d.contas.isEmpty || d.categorias.isEmpty;
+    if (d.espacos.isNotEmpty && !falta) return List.of(d.espacos);
+    _gravar();
+    if (d.espacos.isEmpty) {
+      d.espacos.add(
+        Espaco(id: _novoId(), nome: nome, tipo: TipoDeEspaco.pessoal),
+      );
+    }
+    final espaco = d.espacos.first.id;
+    if (d.contas.isEmpty) {
+      d.contas.add(Conta(id: _novoId(), espaco: espaco, dados: conta));
+    }
+    if (d.categorias.isEmpty) {
+      for (final c in categorias) {
+        final mae = Categoria(id: _novoId(), espaco: espaco, dados: c.dados);
+        d.categorias.add(mae);
+        for (final parte in c.partes) {
+          d.categorias.add(
+            Categoria(
+              id: _novoId(),
+              espaco: espaco,
+              dados: DadosDaCategoria(
+                nome: parte,
+                natureza: c.dados.natureza,
+                pai: mae.id,
+                arquivada: false,
+                cor: c.dados.cor,
+                icone: c.dados.icone,
+              ),
+            ),
+          );
+        }
+      }
+    }
+    return List.of(d.espacos);
+  }
 
   @override
   Future<Espaco> criarEspaco(String nome, TipoDeEspaco tipo) async {
@@ -1410,6 +1486,20 @@ class NucleoDeMentira with _Importacao, _Captura implements Nucleo {
   }
 
   @override
+  Future<bool> conferirRestauracao(
+    Uint8List bytes,
+    AberturaDoBackup abertura,
+    String texto,
+    String segredo,
+  ) async {
+    _soDeQuemUsa();
+    _conferir(segredo);
+    final copia = _lerBackup(bytes);
+    _abrirCopia(copia, abertura, texto);
+    return copia.chave != chaveDoBanco;
+  }
+
+  @override
   Future<void> restaurarPorCima(
     Uint8List bytes,
     AberturaDoBackup abertura,
@@ -1560,8 +1650,11 @@ extension BackupDeMentira on NucleoDeMentira {
 
   void _trocarPelo(_Copia copia) {
     _meus = _copiar(copia.dados);
-    frase = copia.frase;
-    senhaDoBackup = copia.senha;
+    // como o nucleo: no backup do mesmo banco seguem a frase e a senha de agora
+    if (segredo == null || copia.chave != chaveDoBanco) {
+      frase = copia.frase;
+      senhaDoBackup = copia.senha;
+    }
     chaveDoBanco = copia.chave;
     _marca++;
   }

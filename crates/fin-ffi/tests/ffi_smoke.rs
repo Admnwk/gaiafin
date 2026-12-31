@@ -10,12 +10,12 @@ use fin_ffi::api::{
     abrir_com_chave, abrir_com_segredo, abrir_demonstracao, autoteste, cartao, categorias,
     chave_para_o_aparelho, comecar_vazio, completar_palavra, confirmar, contas, contas_fixas,
     criar_espaco, criar_guarda, definir_teto, espacos, estado_da_sessao, excluir, excluir_compra,
-    fechar, habitos, interpretar, lancamentos_da_fatura, metas, movimentos, nova_frase, parcelar,
-    plano, posicao, previstas, projecao, pular, recuperar_com_frase, restaurar, restaurar_compra,
+    fechar, habitos, interpretar, lancamentos_da_fatura, metas, movimentos, parcelar, plano,
+    posicao, previstas, projecao, pular, recuperar_com_frase, restaurar, restaurar_compra,
     salvar_categoria, salvar_conta, salvar_conta_fixa, salvar_lancamento, salvar_meta,
-    salvar_transferencia, segredo_aceito, situacao_da_guarda, sugestoes_de_fixas, tetos, totais,
-    trocar_segredo, AjusteDaPrevista, DadosDaCategoria, DadosDaConta, DadosDaContaFixa,
-    DadosDaMeta, DadosDaTransferencia, DadosDoLancamento, EstadoDaSessao, Falha,
+    salvar_transferencia, segredo_aceito, situacao_da_guarda, sortear_frase, sugestoes_de_fixas,
+    tetos, totais, trocar_frase, trocar_segredo, AjusteDaPrevista, DadosDaCategoria, DadosDaConta,
+    DadosDaContaFixa, DadosDaMeta, DadosDaTransferencia, DadosDoLancamento, EstadoDaSessao, Falha,
     FiltroDeMovimentos, Frequencia, NaturezaDaCategoria, Origem, SentidoDoMovimento,
     SituacaoDaCategoria, SituacaoDaFatura, SituacaoDaGuarda, SituacaoDaMeta, TipoDeConta,
     TipoDeEspaco, TipoDeRegistro, TipoDeSegredo,
@@ -272,7 +272,7 @@ fn depois_do_quinto_erro_a_falha_traz_a_espera() {
         "guarda.aguarde"
     );
     assert_eq!(
-        codigo(nova_frase(b.pasta(), PIN.to_string())),
+        codigo(sortear_frase(b.pasta(), PIN.to_string())),
         "guarda.aguarde"
     );
     assert_eq!(estado_da_sessao(), EstadoDaSessao::Fechada);
@@ -366,10 +366,11 @@ fn a_frase_abre_e_troca_o_segredo_e_a_frase_nova_aposenta_a_antiga() {
 
     // a frase nova pede o segredo e aposenta a anterior
     assert_eq!(
-        codigo(nova_frase(b.pasta(), PIN.to_string())),
+        codigo(sortear_frase(b.pasta(), PIN.to_string())),
         "guarda.segredo_errado"
     );
-    let segunda = nova_frase(b.pasta(), "73401582".to_string()).expect("nova frase");
+    let segunda = sortear_frase(b.pasta(), "73401582".to_string()).expect("sortear");
+    trocar_frase(b.pasta(), "73401582".to_string(), segunda.clone()).expect("trocar");
     assert_ne!(segunda, frase);
     assert_eq!(segunda.split(' ').count(), 24);
     assert_eq!(estado_da_sessao(), EstadoDaSessao::Fechada);

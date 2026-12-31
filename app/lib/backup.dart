@@ -3,30 +3,79 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import 'dart:io';
+import 'dart:math';
 
 import 'package:file_selector/file_selector.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/services.dart';
 
 import 'ponte/api.dart' show Falha;
 
-/// Quantos backups ficam na pasta do automatico: os mais novos; os mais velhos que estes saem.
+/// Quantos backups automaticos de cada aparelho ficam na pasta: os mais novos; os mais velhos que estes saem.
 const int backupsGuardados = 7;
 
-/// O prefixo e a extensao dos backups que o aplicativo grava (e os unicos que ele apaga na pasta).
-const String prefixoDoBackup = 'gaiafin-';
+/// O comeco e a extensao dos backups que o aplicativo grava. O traco baixo separa estes dos de antes, que comecam por
+/// [_prefixoSemAparelho]: a versao que gravava aqueles apaga os de qualquer aparelho, e nao enxerga estes.
+const String prefixoDoBackup = 'gaiafin_';
 const String extensaoDoBackup = '.gfbak';
 
-/// O nome do backup feito no instante: `gaiafin-AAAA-MM-DD-HHMM.gfbak`, na hora do aparelho.
-String nomeDoBackup(DateTime instante) {
+/// Os backups das versoes que nao diziam de que aparelho eram (`gaiafin-AAAA-MM-DD-HHMM.gfbak`). Na pasta que dois
+/// aparelhos dividem nao da' para saber de quem sao: ficam todos, quem usa apaga quando quiser.
+const String _prefixoSemAparelho = 'gaiafin-';
+
+/// Um nome sorteado para este aparelho, que vai no nome dos backups automaticos dele (8 digitos hexadecimais).
+String sortearAparelho() {
+  final sorteio = Random.secure();
+  return [
+    for (var i = 0; i < 4; i++)
+      sorteio.nextInt(256).toRadixString(16).padLeft(2, '0'),
+  ].join();
+}
+
+/// `gaiafin_<de quem>_AAAA-MM-DD-HHMM.gfbak`, na hora do aparelho.
+String _nome(String deQuem, DateTime instante) {
   String dois(int n) => n.toString().padLeft(2, '0');
-  return '$prefixoDoBackup${instante.year.toString().padLeft(4, '0')}-'
+  return '$prefixoDoBackup${deQuem}_${instante.year.toString().padLeft(4, '0')}-'
       '${dois(instante.month)}-${dois(instante.day)}-'
       '${dois(instante.hour)}${dois(instante.minute)}$extensaoDoBackup';
 }
 
+/// O nome do backup automatico do [aparelho] feito no instante.
+String nomeDoBackup(String aparelho, DateTime instante) =>
+    _nome(aparelho, instante);
+
+/// O nome do backup que quem usa salva em outro lugar.
+String nomeDoBackupAvulso(DateTime instante) => _nome('avulso', instante);
+
+const String _antesDeRestaurar = 'antes-de-restaurar';
+
+/// O nome do backup dos dados que uma restauracao vai trocar. Nao entra na conta dos [backupsGuardados]: o aplicativo
+/// nunca apaga este.
+String nomeDoBackupDeAntes(DateTime instante) =>
+    _nome(_antesDeRestaurar, instante);
+
 /// O nome e' de um backup gravado pelo aplicativo (o seletor pode ter acrescentado " (1)" antes da extensao).
 bool nomeDeBackup(String nome) =>
-    nome.startsWith(prefixoDoBackup) && nome.endsWith(extensaoDoBackup);
+    (nome.startsWith(prefixoDoBackup) ||
+        nome.startsWith(_prefixoSemAparelho)) &&
+    nome.endsWith(extensaoDoBackup);
+
+/// O nome e' de um backup automatico deste aparelho: os unicos que ele apaga quando passam dos [backupsGuardados].
+bool nomeDoAparelho(String nome, String aparelho) =>
+    nome.startsWith('$prefixoDoBackup${aparelho}_') &&
+    nome.endsWith(extensaoDoBackup);
+
+/// O nome e' de um backup feito antes de uma restauracao.
+bool nomeDeAntesDeRestaurar(String nome) =>
+    nome.startsWith('$prefixoDoBackup${_antesDeRestaurar}_') &&
+    nome.endsWith(extensaoDoBackup);
+
+/// O [nome] achado na pasta e' o [pedido] ao destino, com ou sem o " (1)" que o sistema acrescenta.
+bool ehOPedido(String nome, String pedido) =>
+    nome.startsWith(
+      pedido.substring(0, pedido.length - extensaoDoBackup.length),
+    ) &&
+    nome.endsWith(extensaoDoBackup);
 
 /// Como todo backup comeca (o mesmo prefixo de `fin-core/src/copia.rs`).
 final Uint8List _inicioDoBackup = Uint8List.fromList(
@@ -70,13 +119,14 @@ abstract class DestinoDoBackup {
   /// Le de volta um arquivo da pasta.
   Future<Uint8List> ler(String pasta, String nome);
 
-  /// Os backups do aplicativo que estao na pasta (so' os de nome `gaiafin-*.gfbak`).
+  /// Os backups do aplicativo que estao na pasta ([nomeDeBackup]), deste aparelho ou de outro.
   Future<List<BackupNaPasta>> listar(String pasta);
 
   /// Apaga um arquivo da pasta. Apagar o que ja' nao existe nao falha.
   Future<void> apagar(String pasta, String nome);
 
-  /// Salva o arquivo onde quem usa escolher; `false` se desistiu.
+  /// Salva o arquivo onde quem usa escolher, rele e compara; `false` se desistiu. So' volta sem falha com o arquivo
+  /// inteiro no lugar.
   Future<bool> exportar(String nomeSugerido, Uint8List bytes);
 
   /// Escolhe o arquivo de backup a restaurar e devolve o conteudo; `null` se desistiu.
@@ -256,9 +306,27 @@ class DestinoEmDisco implements DestinoDoBackup {
       confirmButtonText: 'Salvar',
     );
     if (local == null) return false;
-    await _noDisco(() => File(local.path).writeAsBytes(bytes, flush: true));
+    await gravarConferido(local.path, bytes);
     return true;
   }
+
+  /// Grava ao lado, rele, compara e so' entao troca de nome: o arquivo que ja' existia com este nome so' sai quando o
+  /// novo esta' inteiro.
+  Future<void> gravarConferido(String caminho, Uint8List bytes) =>
+      _noDisco(() async {
+        final temporario = File('$caminho.parcial');
+        try {
+          await temporario.writeAsBytes(bytes, flush: true);
+          if (!listEquals(await temporario.readAsBytes(), bytes)) {
+            throw const Falha(codigo: 'arquivo.falha', esperaS: 0);
+          }
+          await temporario.rename(caminho);
+        } on Object {
+          // CALADO-OK: a falha da gravacao sobe logo abaixo; aqui so' sai o pedaco que ficou
+          await temporario.delete().then((_) {}, onError: (Object _) {});
+          rethrow;
+        }
+      });
 
   @override
   Future<Uint8List?> escolherBackup() async {

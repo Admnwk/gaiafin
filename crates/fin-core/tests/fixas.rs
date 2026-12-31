@@ -985,3 +985,55 @@ fn lote_cheio_que_acaba_no_ultimo_dia_aceito_nao_falha() {
     assert_eq!(p.len(), fin_core::tipos::Regra::OCORRENCIAS_MAXIMAS);
     assert_eq!(p.last().map(|(d, _, _)| d.as_str()), Some("2999-12-31"));
 }
+
+/// O aparelho que esteve com a data adiantada: o relogio das operacoes fica no futuro para sempre, e a conta fixa
+/// cadastrada depois, com a data certa, sumia da agenda.
+#[test]
+fn o_relogio_que_esteve_adiantado_nao_some_com_a_conta_fixa_nova() {
+    // 2026-12-10 15:00 UTC
+    const CERTO: i64 = 1_796_914_800_000;
+    fn certo() -> i64 {
+        CERTO
+    }
+    fn quatro_anos_adiante() -> i64 {
+        CERTO + 4 * 365 * 86_400_000
+    }
+    let mut b = bancada();
+    b.banco = b.banco.com_relogio(certo);
+    let casa = espaco(&mut b.banco, "Casa").id;
+    let corrente = conta(&mut b.banco, casa, "Corrente");
+    let aluguel = |banco: &mut Banco| {
+        fixa(
+            banco,
+            casa,
+            corrente.id,
+            "Aluguel",
+            -150_000,
+            (Frequencia::Mensal, Some(9), "2020-01-09"),
+        )
+    };
+    let datas = |banco: &Banco| -> Vec<String> {
+        previstas(banco, casa, "1900-01-01", "2027-01-31", "2026-12-14")
+            .into_iter()
+            .map(|(d, _, _)| d)
+            .collect()
+    };
+
+    // cadastrada com a data errada: nao se sabe quando foi, e ela vale desde o inicio
+    b.banco = b.banco.com_relogio(quatro_anos_adiante);
+    let errada = aluguel(&mut b.banco);
+    assert_eq!(
+        datas(&b.banco).first().map(String::as_str),
+        Some("2020-01-09")
+    );
+    b.banco.excluir::<Recorrencia>(errada.id).expect("excluir");
+
+    // com a data de volta, a nova conta do dia em que foi mesmo cadastrada
+    b.banco = b.banco.com_relogio(certo);
+    let nova = aluguel(&mut b.banco);
+    assert!(
+        nova.criado_em.ms() > CERTO,
+        "o relogio das operacoes nao volta"
+    );
+    assert_eq!(datas(&b.banco), ["2026-12-09", "2027-01-09"]);
+}

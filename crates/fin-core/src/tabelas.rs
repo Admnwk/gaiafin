@@ -744,7 +744,7 @@ impl Tabela for Transferencia {
 impl Tabela for Recorrencia {
     const SELECAO: &'static str =
         "SELECT id, espaco_id, conta_id, categoria_id, valor, descricao, frequencia, intervalo, dia, \
-         inicio, fim, criado_em, alterado_em, excluido FROM recorrencia";
+         inicio, fim, criado_em, alterado_em, excluido, cadastro FROM recorrencia";
 
     fn da_linha(l: &Row<'_>) -> rusqlite::Result<Self> {
         Ok(Self {
@@ -762,6 +762,7 @@ impl Tabela for Recorrencia {
             criado_em: instante(l, 11)?,
             alterado_em: instante(l, 12)?,
             excluido: l.get(13)?,
+            cadastro: l.get::<_, Option<i64>>(14)?.map(Instante::de_ms),
         })
     }
 
@@ -769,8 +770,8 @@ impl Tabela for Recorrencia {
         con.execute(
             "INSERT INTO recorrencia
                 (id, espaco_id, conta_id, categoria_id, valor, descricao, frequencia, intervalo, dia,
-                 inicio, fim, criado_em, alterado_em, excluido)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+                 inicio, fim, criado_em, alterado_em, excluido, cadastro)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
              ON CONFLICT (id) DO UPDATE SET
                 conta_id = excluded.conta_id, categoria_id = excluded.categoria_id,
                 valor = excluded.valor, descricao = excluded.descricao,
@@ -792,6 +793,7 @@ impl Tabela for Recorrencia {
                 self.criado_em.ms(),
                 self.alterado_em.ms(),
                 self.excluido,
+                self.cadastro.map(Instante::ms),
             ),
         )
     }

@@ -138,13 +138,14 @@ class _EstadoDaTelaDoBackup extends State<TelaDoBackup> with UmaDeCadaVez {
     final textoDaPasta = switch ((pasta, _pastaValida)) {
       (null, _) =>
         'Nenhuma. Escolha uma pasta (pode ser uma pasta que a sua nuvem sincroniza): o backup é gravado nela uma '
-            'vez por dia, e ficam os $backupsGuardados últimos.',
+            'vez por dia, e ficam os $backupsGuardados últimos deste aparelho.',
       (_, false) =>
         'A pasta sumiu ou não aceita mais gravar. Toque para escolher de novo.',
       // no Android a pasta e' um endereco do seletor do sistema, que nao diz nada a quem usa
       (final p?, _) when !Platform.isAndroid =>
-        '$p\nUma vez por dia; ficam os $backupsGuardados últimos.',
-      _ => 'Escolhida. Uma vez por dia; ficam os $backupsGuardados últimos.',
+        '$p\nUma vez por dia; ficam os $backupsGuardados últimos deste aparelho.',
+      _ =>
+        'Escolhida. Uma vez por dia; ficam os $backupsGuardados últimos deste aparelho.',
     };
     return Coluna(
       largura: 720,
@@ -426,7 +427,8 @@ class TelaRestaurar extends StatefulWidget {
   State<TelaRestaurar> createState() => _EstadoDeRestaurar();
 }
 
-class _EstadoDeRestaurar extends State<TelaRestaurar> with UmaDeCadaVez {
+class _EstadoDeRestaurar extends State<TelaRestaurar>
+    with UmaDeCadaVez, SemVoltar {
   _PassoDaRestauracao _passo = .arquivo;
   Uint8List? _bytes;
   ResumoDoBackup? _resumo;
@@ -479,13 +481,15 @@ class _EstadoDeRestaurar extends State<TelaRestaurar> with UmaDeCadaVez {
 
   Future<void> _naPrimeiraVez(String segredo, TipoDeSegredo tipo) async {
     try {
-      // uma vez: EscolherSegredo._entregar
-      await _sessao.restaurarNaPrimeiraVez(
-        _bytes!,
-        _abertura,
-        _texto,
-        segredo,
-        tipo,
+      await semVoltar(
+        // uma vez: EscolherSegredo._entregar
+        () => _sessao.restaurarNaPrimeiraVez(
+          _bytes!,
+          _abertura,
+          _texto,
+          segredo,
+          tipo,
+        ),
       );
     } on Falha catch (falha) {
       if (!_volta(falha)) rethrow;
@@ -499,9 +503,19 @@ class _EstadoDeRestaurar extends State<TelaRestaurar> with UmaDeCadaVez {
     // a fase mudou: o aplicativo abre nos dados restaurados e esta rota sai
   }
 
-  Future<void> _porCima() => umaVez(() async {
+  Future<void> _porCima() async {
+    // o Enter no campo vazio nao e' uma tentativa: contaria um erro
+    if (_atual.text.isEmpty) return;
+    await umaVez(_restaurarPorCima);
+  }
+
+  Future<void> _restaurarPorCima() async {
+    final bool fraseDoBackup;
     try {
-      await _sessao.restaurarPorCima(_bytes!, _abertura, _texto, _atual.text);
+      fraseDoBackup = await semVoltar(
+        // uma vez: _porCima
+        () => _sessao.restaurarPorCima(_bytes!, _abertura, _texto, _atual.text),
+      );
     } on Falha catch (falha) {
       if (!mounted) return;
       if (_volta(falha)) {
@@ -523,15 +537,26 @@ class _EstadoDeRestaurar extends State<TelaRestaurar> with UmaDeCadaVez {
     Navigator.of(context).popUntil((rota) => rota.isFirst);
     avisos
       ..hideCurrentSnackBar()
-      ..showSnackBar(const SnackBar(content: Text('Backup restaurado.')));
-  });
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            fraseDoBackup
+                ? 'Backup restaurado. A frase de recuperação e a senha do backup agora são as dele.'
+                : 'Backup restaurado.',
+          ),
+        ),
+      );
+  }
 
-  void _voltar() => setState(() {
-    _passo = switch (_passo) {
-      .segredo => .abertura,
-      _ => .arquivo,
-    };
-  });
+  void _voltar() {
+    if (preso) return;
+    setState(() {
+      _passo = switch (_passo) {
+        .segredo => .abertura,
+        _ => .arquivo,
+      };
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -548,7 +573,7 @@ class _EstadoDeRestaurar extends State<TelaRestaurar> with UmaDeCadaVez {
               : IconButton(
                   tooltip: 'Voltar',
                   icon: const Icon(Icons.arrow_back),
-                  onPressed: _voltar,
+                  onPressed: preso ? null : _voltar,
                 ),
           title: const Text('Restaurar um backup'),
         ),
@@ -704,8 +729,9 @@ class _EstadoDeRestaurar extends State<TelaRestaurar> with UmaDeCadaVez {
             child: Padding(
               padding: const .all(16),
               child: Text(
-                'Todos os dados deste aparelho serão trocados pelos do backup. Antes, $destino. O seu '
-                '${pin ? 'PIN' : 'senha'} continua o mesmo.',
+                'Todos os dados deste aparelho serão trocados pelos do backup. Antes, $destino. '
+                '${pin ? 'O seu PIN continua o mesmo' : 'A sua senha continua a mesma'}. Se o backup é de outro '
+                'aparelho, a frase de recuperação e a senha do backup passam a ser as dele.',
                 key: const Key('aviso_substitui_tudo'),
                 style: TextStyle(color: tema.colorScheme.onErrorContainer),
               ),

@@ -13,6 +13,11 @@ import 'package:material_ui/material_ui.dart';
 
 import 'banca.dart';
 
+/// A palavra da frase mostrada na posicao.
+String _palavra(WidgetTester tester, int n) => tester
+    .widget<Text>(find.byKey(Key('palavra_$n'), skipOffstage: false))
+    .data!;
+
 void main() {
   testWidgets('primeira abertura: PIN, frase anotada e conferida, e abre', (
     tester,
@@ -716,8 +721,9 @@ void main() {
       await tester.enterText(find.byKey(const Key('segredo_atual')), pin);
       await tocar(tester, find.byKey(const Key('confirmar_segredo')));
       // a frase que estava valendo nunca foi vista: o aplicativo gera outra
-      expect(banca.nucleo.frase, isNot(fraseDeMentira));
-      final nova = banca.nucleo.frase.split(' ');
+      expect(banca.nucleo.frase, fraseDeMentira, reason: 'ate conferir');
+      final nova = [for (var n = 1; n <= 24; n++) _palavra(tester, n)];
+      expect(nova.join(' '), isNot(fraseDeMentira));
       await tocar(tester, find.text('Anotei as 24 palavras'));
       for (var n = 1; n <= nova.length; n++) {
         if (find.text('Palavra $n').evaluate().isEmpty) continue;
@@ -725,6 +731,7 @@ void main() {
       }
       await tocar(tester, find.text('Conferir'));
 
+      expect(banca.nucleo.frase, nova.join(' '));
       expect(banca.preferencias.fraseConferida, isTrue);
       expect(banca.armazem.valores, containsPair('frase_conferida', true));
       expect(find.byKey(const Key('faixa_da_frase')), findsNothing);
@@ -743,12 +750,9 @@ void main() {
 
     await tester.enterText(find.byKey(const Key('segredo_atual')), pin);
     await tocar(tester, find.byKey(const Key('confirmar_segredo')));
-    expect(banca.nucleo.frase, isNot(fraseDeMentira));
     expect(find.text('Anote a frase de recuperação'), findsOneWidget);
-    expect(
-      tester.widget<Text>(find.byKey(const Key('palavra_1'))).data,
-      banca.nucleo.frase.split(' ').first,
-    );
+    expect(_palavra(tester, 1), isNot(fraseDeMentira.split(' ').first));
+    expect(banca.nucleo.frase, fraseDeMentira, reason: 'ate conferir');
   });
 
   testWidgets('um minuto fora da tela fecha o banco; menos que isso, nao', (

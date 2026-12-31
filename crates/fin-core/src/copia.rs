@@ -14,13 +14,16 @@
 //! senha propria do backup, se quem usa definiu uma. O PIN ou a senha do dia a dia nao abrem: o arquivo sai do
 //! aparelho, e quem o levou tenta sem a espera da tela.
 //!
+//! Voltar a um backup do mesmo banco (a mesma chave) nao traz de volta a frase nem a senha do backup daquela epoca:
+//! seguem as de agora. A do backup so' passa a valer quando ele e' de outro banco.
+//!
 //! Restaurar troca o banco inteiro (juntar dois bancos e' da sincronizacao). O banco restaurado ganha outro
 //! identificador de aparelho: duas copias com o mesmo identificador fariam a sincronizacao pular operacoes de uma
 //! delas. A troca acontece em passos que uma queda no meio nao estraga: o banco e a guarda novos sao gravados e
 //! conferidos ao lado (`.restaurando`), e so' entao trocam de nome; [`terminar_restauracao`] termina ou desfaz a
 //! troca que ficou no meio.
 
-use crate::banco::{agora_ms, novo_id, preparar_a_cifra, Banco, Chave};
+use crate::banco::{agora_ms, novo_id, preparar_a_cifra, Banco, Chave, ESQUEMA};
 use crate::guarda::{
     de_hex, desembrulhar, em_hex, semente_da_frase, trocar_nome, Embrulho, Guarda, Lugar, Tipo,
 };
@@ -116,6 +119,13 @@ impl Aberto {
     #[must_use]
     pub fn resumo(&self) -> Resumo {
         resumo_do(&self.cabecalho)
+    }
+
+    /// O backup e' do banco que abre com esta chave: restaurado por cima dele, a frase e a senha do backup continuam
+    /// as de agora. De outro banco, passam a ser as do backup.
+    #[must_use]
+    pub fn e_do_banco(&self, chave: &Chave) -> bool {
+        self.chave.expor() == chave.expor()
     }
 }
 
@@ -229,7 +239,7 @@ pub fn resumo(bytes: &[u8]) -> Result<Resumo, Erro> {
 /// # Errors
 /// Os de [`resumo`]; [`Erro::FraseErrada`] se a frase nao for valida ou nao abrir; [`Erro::CopiaSemSenha`] se o
 /// backup nao tiver senha; [`Erro::CopiaSenhaErrada`] se a senha nao abrir; [`Erro::CopiaIlegivel`] se o conteudo
-/// nao conferir.
+/// nao conferir; [`Erro::VersaoMaisNova`] se o banco de dentro for de um programa mais novo.
 pub fn abrir(bytes: &[u8], abertura: Abertura<'_>) -> Result<Aberto, Erro> {
     let partes = partes(bytes)?;
     let chave = match abertura {
@@ -246,7 +256,12 @@ pub fn abrir(bytes: &[u8], abertura: Abertura<'_>) -> Result<Aberto, Erro> {
                 .ok_or(Erro::CopiaSenhaErrada)?
         }
     };
-    abrir_com_chave(partes, chave)
+    let aberto = abrir_com_chave(partes, chave)?;
+    // recusado aqui, antes de qualquer copia ou troca: a restauracao que nao vai dar certo nao comeca
+    if aberto.cabecalho.esquema > ESQUEMA {
+        return Err(Erro::VersaoMaisNova);
+    }
+    Ok(aberto)
 }
 
 /// Confere um backup gravado com a chave do banco que o fez: o conteudo abre, e o banco de dentro abre com a chave
@@ -271,7 +286,8 @@ pub fn conferir(bytes: &[u8], chave: &Chave, rascunho: &Path) -> Result<Resumo, 
 
 /// Restaura o backup aberto no lugar do banco da guarda e devolve a chave do banco restaurado.
 ///
-/// Com [`Quem::Atual`], quem chama fecha antes o banco aberto deste lugar: o arquivo dele e' trocado.
+/// Com [`Quem::Atual`], quem chama fecha antes o banco aberto deste lugar: o arquivo dele e' trocado. Se o backup e'
+/// deste mesmo banco ([`Aberto::e_do_banco`]), a frase de recuperacao e a senha do backup de agora continuam valendo.
 ///
 /// # Errors
 /// Com [`Quem::Novo`]: [`Erro::GuardaJaExiste`] se ja' houver banco ou guarda; [`Erro::SegredoFraco`]. Com
@@ -280,24 +296,37 @@ pub fn conferir(bytes: &[u8], chave: &Chave, rascunho: &Path) -> Result<Resumo, 
 /// erro o banco e a guarda que havia ficam como estavam.
 pub fn restaurar(aberto: Aberto, guarda: &Guarda, quem: Quem<'_>) -> Result<Chave, Erro> {
     // a trava fica presa do segredo conferido ate' a troca: nenhuma troca de segredo entra no meio
-    let (_trava, segredo, tipo) = match quem {
+    let do_backup = || {
+        (
+            aberto.cabecalho.frase.clone(),
+            aberto.cabecalho.senha.clone(),
+        )
+    };
+    let (_trava, segredo, tipo, (frase, senha)) = match quem {
         Quem::Novo { segredo, tipo } => {
             let trava = guarda.travar()?;
             if guarda.existe() || guarda.banco().exists() {
                 return Err(Erro::GuardaJaExiste);
             }
-            (trava, segredo, tipo)
+            (trava, segredo, tipo, do_backup())
         }
         Quem::Atual { segredo, agora_ms } => {
             let trava = guarda.travar_a_criada()?;
-            let tipo = guarda.conferir_com_a_trava_presa(segredo, agora_ms)?;
-            (trava, segredo, tipo)
+            let conferida = guarda.conferir_com_a_trava_presa(segredo, agora_ms)?;
+            let embrulhos = if aberto.e_do_banco(&conferida.chave) {
+                (conferida.frase, conferida.senha_backup)
+            } else {
+                do_backup()
+            };
+            (trava, segredo, conferida.tipo, embrulhos)
         }
     };
     let banco_novo = com_sufixo(guarda.banco(), ".restaurando");
     let guarda_nova = com_sufixo(guarda.arquivo(), ".restaurando");
     desfazer(guarda.banco(), &banco_novo, &guarda_nova)?;
-    let preparado = preparar(&aberto, guarda, &banco_novo, &guarda_nova, segredo, tipo);
+    let preparado = preparar(&aberto, &banco_novo).and_then(|()| {
+        guarda.gravar_restaurada(&guarda_nova, &aberto.chave, frase, senha, segredo, tipo)
+    });
     if let Err(e) = preparado {
         desfazer(guarda.banco(), &banco_novo, &guarda_nova)?;
         return Err(e);
@@ -352,16 +381,8 @@ pub fn terminar_restauracao(guarda: &Guarda) -> Result<(), Erro> {
     apagar_arquivo(&de_lado)
 }
 
-/// Grava o banco restaurado ao lado, confere, atualiza o desenho das tabelas, sorteia o aparelho novo e grava a
-/// guarda nova ao lado.
-fn preparar(
-    aberto: &Aberto,
-    guarda: &Guarda,
-    banco_novo: &Path,
-    guarda_nova: &Path,
-    segredo: &str,
-    tipo: Tipo,
-) -> Result<(), Erro> {
+/// Grava o banco restaurado ao lado, confere, atualiza o desenho das tabelas e sorteia o aparelho novo.
+fn preparar(aberto: &Aberto, banco_novo: &Path) -> Result<(), Erro> {
     gravar_e_sincronizar(banco_novo, &aberto.conteudo)?;
     conferir_arquivo(banco_novo, &aberto.chave)?;
     {
@@ -388,14 +409,7 @@ fn preparar(
         .write(true)
         .open(banco_novo)?
         .sync_all()?;
-    guarda.gravar_restaurada(
-        guarda_nova,
-        &aberto.chave,
-        aberto.cabecalho.frase.clone(),
-        aberto.cabecalho.senha.clone(),
-        segredo,
-        tipo,
-    )
+    Ok(())
 }
 
 /// Apaga o banco e a guarda que estavam sendo preparados ao lado. A guarda sai antes: uma queda no meio deixa so'

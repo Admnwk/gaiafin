@@ -79,12 +79,13 @@ Em **Ajustes > Backup dos dados**:
 
 * **Pasta do backup automático**: escolha uma pasta (no Android, pelo seletor do sistema; vale um cartão de
   memória ou uma pasta sincronizada com a nuvem). O aplicativo grava ali um backup por dia, quando houve mudança,
-  e guarda os 7 mais novos.
+  e guarda os 7 mais novos deste aparelho. Dois aparelhos podem usar a mesma pasta: cada um só apaga os seus.
 * **Fazer um backup agora** e **Salvar um backup em outro lugar**, para um backup avulso.
 * **Senha do backup** (opcional, 12 caracteres ou mais): uma segunda forma de abrir os backups, além da frase de
   recuperação. O PIN nunca abre um backup.
 * **Restaurar um backup** troca todos os dados pelos do backup. Antes disso, o aplicativo salva um backup do que
-  havia.
+  havia, que ele nunca apaga. Se o backup é de outro aparelho, a frase de recuperação e a senha do backup passam a ser
+  as dele.
 
 O backup sai cifrado. Quem pegar o arquivo sem a frase ou a senha do backup não lê nada.
 

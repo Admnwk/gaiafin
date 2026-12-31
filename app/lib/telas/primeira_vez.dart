@@ -4,6 +4,7 @@
 
 import 'dart:math';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../nucleo.dart';
@@ -30,7 +31,8 @@ class PrimeiraVez extends StatefulWidget {
   State<PrimeiraVez> createState() => _EstadoDaPrimeiraVez();
 }
 
-class _EstadoDaPrimeiraVez extends State<PrimeiraVez> with UmaDeCadaVez {
+class _EstadoDaPrimeiraVez extends State<PrimeiraVez>
+    with UmaDeCadaVez, SemVoltar {
   _Passo _passo = .boasVindas;
   String _frase = '';
 
@@ -38,7 +40,7 @@ class _EstadoDaPrimeiraVez extends State<PrimeiraVez> with UmaDeCadaVez {
 
   Future<void> _criar(String segredo, TipoDeSegredo tipo) async {
     // uma vez: EscolherSegredo._entregar
-    final frase = await _sessao.criar(segredo, tipo);
+    final frase = await semVoltar(() => _sessao.criar(segredo, tipo));
     if (!mounted) return;
     setState(() {
       _frase = frase;
@@ -67,11 +69,23 @@ class _EstadoDaPrimeiraVez extends State<PrimeiraVez> with UmaDeCadaVez {
     await _sessao.concluirPrimeiraVez();
   });
 
+  /// Na tela da frase o Voltar fecharia o aplicativo, e a frase, que so' aparece aqui, se perderia sem aviso.
+  Future<void> _sairDaFrase() async {
+    final sair = await querSairSemAnotar(
+      context,
+      'Só esta frase abre os seus dados se você esquecer o PIN ou a senha, e ela não aparece de novo. Se sair agora, '
+      'anote uma frase nova quando voltar: o aplicativo vai lembrar.',
+    );
+    if (sair) await SystemNavigator.pop();
+  }
+
   Future<void> _verExemplo() => umaVez(_sessao.entrarNaDemonstracao);
 
   @override
   Widget build(BuildContext context) {
     final voltar = switch (_passo) {
+      _ when preso || ocupado => () {},
+      _Passo.frase => _sairDaFrase,
       _Passo.segredo => () => setState(() => _passo = .boasVindas),
       _Passo.conferir => () => setState(() => _passo = .frase),
       _ => null,
@@ -86,7 +100,7 @@ class _EstadoDaPrimeiraVez extends State<PrimeiraVez> with UmaDeCadaVez {
             ? null
             : AppBar(
                 automaticallyImplyLeading: false,
-                leading: voltar == null
+                leading: voltar == null || _passo == .frase
                     ? null
                     : IconButton(
                         tooltip: 'Voltar',

@@ -20,6 +20,9 @@ const Duration tempoParaBloquear = Duration(seconds: 60);
 /// Quanto tempo aberto na tela sem um toque nem uma tecla faz o aplicativo fechar o banco sozinho.
 const Duration tempoOcioso = Duration(minutes: 5);
 
+/// Com uma frase de recuperacao na tela para anotar: 24 palavras no papel levam mais que o [tempoOcioso], sem um toque.
+const Duration tempoOciosoAnotando = Duration(minutes: 15);
+
 /// De quanto em quanto tempo a ociosidade e' contada: o bloqueio vem entre [tempoOcioso] e ele mais este passo.
 const Duration passoOcioso = Duration(seconds: 15);
 
@@ -108,7 +111,9 @@ class _EstadoDoAplicativo extends State<Aplicativo>
 
   void _contarOcioso() {
     _parado += passoOcioso;
-    if (_parado < tempoOcioso) return;
+    if (_parado < (_sessao.anotandoFrase ? tempoOciosoAnotando : tempoOcioso)) {
+      return;
+    }
     _parado = Duration.zero;
     unawaited(_sessao.bloquear());
   }

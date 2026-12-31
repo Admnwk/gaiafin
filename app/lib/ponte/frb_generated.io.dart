@@ -125,6 +125,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Categoria dco_decode_categoria(dynamic raw);
 
   @protected
+  CategoriaDeComeco dco_decode_categoria_de_comeco(dynamic raw);
+
+  @protected
   CategoriaNoPlano dco_decode_categoria_no_plano(dynamic raw);
 
   @protected
@@ -207,6 +210,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<Categoria> dco_decode_list_categoria(dynamic raw);
+
+  @protected
+  List<CategoriaDeComeco> dco_decode_list_categoria_de_comeco(dynamic raw);
 
   @protected
   List<CategoriaNoPlano> dco_decode_list_categoria_no_plano(dynamic raw);
@@ -573,6 +579,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Categoria sse_decode_categoria(SseDeserializer deserializer);
 
   @protected
+  CategoriaDeComeco sse_decode_categoria_de_comeco(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   CategoriaNoPlano sse_decode_categoria_no_plano(SseDeserializer deserializer);
 
   @protected
@@ -665,6 +676,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<Categoria> sse_decode_list_categoria(SseDeserializer deserializer);
+
+  @protected
+  List<CategoriaDeComeco> sse_decode_list_categoria_de_comeco(
+    SseDeserializer deserializer,
+  );
 
   @protected
   List<CategoriaNoPlano> sse_decode_list_categoria_no_plano(
@@ -1092,6 +1108,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_categoria(Categoria self, SseSerializer serializer);
 
   @protected
+  void sse_encode_categoria_de_comeco(
+    CategoriaDeComeco self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_categoria_no_plano(
     CategoriaNoPlano self,
     SseSerializer serializer,
@@ -1214,6 +1236,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_categoria(
     List<Categoria> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_categoria_de_comeco(
+    List<CategoriaDeComeco> self,
     SseSerializer serializer,
   );
 

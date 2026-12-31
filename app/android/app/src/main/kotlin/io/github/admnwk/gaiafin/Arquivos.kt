@@ -191,6 +191,10 @@ class Arquivos(private val tela: ComponentActivity) {
 
     private fun ler(pasta: Uri, nome: String): ByteArray {
         val documento = achar(pasta, nome) ?: throw FileNotFoundException()
+        return lerTudo(documento)
+    }
+
+    private fun lerTudo(documento: Uri): ByteArray {
         val entrada = tela.contentResolver.openInputStream(documento) ?: throw IOException()
         return entrada.use { it.readBytes() }
     }
@@ -221,6 +225,8 @@ class Arquivos(private val tela: ComponentActivity) {
         }
         try {
             escrever(destino, bytes)
+            // relido e comparado: o destino pode ser de um servico que aceita a escrita e guarda so' um pedaco
+            if (!lerTudo(destino).contentEquals(bytes)) throw IOException()
             resposta.success(true)
         } catch (e: IOException) {
             apagarSemFalhar(destino)

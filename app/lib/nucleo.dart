@@ -21,6 +21,7 @@ export 'ponte/api.dart'
         Autoteste,
         Cartao,
         Categoria,
+        CategoriaDeComeco,
         CategoriaNoPlano,
         Conta,
         ContaFixa,
@@ -101,7 +102,12 @@ abstract class Nucleo {
     TipoDeSegredo tipo,
   );
   Future<void> trocarSegredo(String atual, String novo, TipoDeSegredo tipo);
-  Future<String> novaFrase(String segredo);
+
+  /// Sorteia uma frase de recuperacao para anotar; a de antes vale ate' [trocarFrase].
+  Future<String> sortearFrase(String segredo);
+
+  /// A frase anotada passa a valer, e a de antes deixa de abrir.
+  Future<void> trocarFrase(String segredo, String frase);
   List<String> completarPalavra(String inicio, int limite);
   Future<Uint8List> chaveParaOAparelho();
   Future<void> abrirComChave(List<int> chave);
@@ -110,6 +116,13 @@ abstract class Nucleo {
 
   Future<List<Espaco>> espacos();
   Future<Espaco> criarEspaco(String nome, TipoDeEspaco tipo);
+
+  /// Os espacos; o banco sem nenhum ganha o primeiro, com a conta e as categorias, numa gravacao so'.
+  Future<List<Espaco>> garantirComeco(
+    String nome,
+    DadosDaConta conta,
+    List<CategoriaDeComeco> categorias,
+  );
   Future<List<Conta>> contas(String espaco);
   Future<Conta> salvarConta(String espaco, String? id, DadosDaConta dados);
   Future<List<Categoria>> categorias(String espaco);
@@ -288,6 +301,15 @@ abstract class Nucleo {
     TipoDeSegredo tipo,
   );
 
+  /// Confere, sem mudar nada, se a restauracao por cima pode comecar. Devolve se a frase e a senha do backup passam a ser
+  /// as do backup (ele e' de outro banco).
+  Future<bool> conferirRestauracao(
+    Uint8List bytes,
+    AberturaDoBackup abertura,
+    String texto,
+    String segredo,
+  );
+
   /// Restaura o backup no lugar do banco aberto; o PIN ou a senha atuais confirmam e continuam abrindo.
   Future<void> restaurarPorCima(
     Uint8List bytes,
@@ -349,8 +371,12 @@ class NucleoDaPonte implements Nucleo {
       ponte.trocarSegredo(pasta: pasta, atual: atual, novo: novo, tipo: tipo);
 
   @override
-  Future<String> novaFrase(String segredo) =>
-      ponte.novaFrase(pasta: pasta, segredo: segredo);
+  Future<String> sortearFrase(String segredo) =>
+      ponte.sortearFrase(pasta: pasta, segredo: segredo);
+
+  @override
+  Future<void> trocarFrase(String segredo, String frase) =>
+      ponte.trocarFrase(pasta: pasta, segredo: segredo, frase: frase);
 
   @override
   List<String> completarPalavra(String inicio, int limite) =>
@@ -375,6 +401,13 @@ class NucleoDaPonte implements Nucleo {
   @override
   Future<Espaco> criarEspaco(String nome, TipoDeEspaco tipo) =>
       ponte.criarEspaco(nome: nome, tipo: tipo);
+
+  @override
+  Future<List<Espaco>> garantirComeco(
+    String nome,
+    DadosDaConta conta,
+    List<CategoriaDeComeco> categorias,
+  ) => ponte.garantirComeco(nome: nome, conta: conta, categorias: categorias);
 
   @override
   Future<List<Conta>> contas(String espaco) => ponte.contas(espaco: espaco);
@@ -694,6 +727,20 @@ class NucleoDaPonte implements Nucleo {
     texto: texto,
     segredo: segredo,
     tipo: tipo,
+  );
+
+  @override
+  Future<bool> conferirRestauracao(
+    Uint8List bytes,
+    AberturaDoBackup abertura,
+    String texto,
+    String segredo,
+  ) => copia.conferirRestauracao(
+    pasta: pasta,
+    bytes: bytes,
+    abertura: abertura,
+    texto: texto,
+    segredo: segredo,
   );
 
   @override

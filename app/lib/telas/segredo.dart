@@ -125,6 +125,11 @@ class _EstadoDeEscolherSegredo extends State<EscolherSegredo>
 
   @override
   Widget build(BuildContext context) {
+    // o Voltar no meio da troca tirava daqui a resposta: trocou sem dizer nada, ou falhou sem dizer
+    return PopScope(canPop: !ocupado, child: _conteudo(context));
+  }
+
+  Widget _conteudo(BuildContext context) {
     final tema = Theme.of(context);
     final pin = _tipo == .pin;
     return Coluna(
@@ -299,6 +304,10 @@ class _EstadoDePedirSegredo extends State<PedirSegredo> with UmaDeCadaVez {
 
   @override
   Widget build(BuildContext context) {
+    return PopScope(canPop: !ocupado, child: _conteudo(context));
+  }
+
+  Widget _conteudo(BuildContext context) {
     final tema = Theme.of(context);
     final pin = widget.tipo == .pin;
     return Coluna(

@@ -127,6 +127,13 @@ pub trait Campos: Sized + Clone + Default {
         quando: Instante,
     ) -> Result<Self::Registro, Invalido>;
 
+    /// Os campos de um registro que nasce agora, com a hora do aparelho. O relogio das operacoes nunca volta (depois
+    /// de um dia com a data errada ele segue no futuro): o registro que precisa do dia de verdade guarda este.
+    #[must_use]
+    fn ao_nascer(self, _agora: Instante) -> Self {
+        self
+    }
+
     /// A marca de exclusao que a mudanca traz, se trouxer.
     fn marca(&self) -> Option<bool>;
 
@@ -1004,6 +1011,9 @@ pub struct Recorrencia {
     pub inicio: Data,
     /// Ate' quando; `None` e' sem fim.
     pub fim: Option<Data>,
+    /// Quando foi cadastrada, pela hora do aparelho; `None` na de antes deste campo (vale o `criado_em`, que e' do
+    /// relogio das operacoes).
+    pub cadastro: Option<Instante>,
     /// Quando foi criada.
     pub criado_em: Instante,
     /// Quando mudou pela ultima vez.
@@ -1058,6 +1068,9 @@ pub struct CamposRecorrencia {
     /// Ate' quando: `Some(None)` tira o fim.
     #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "presente")]
     pub fim: Option<Option<Data>>,
+    /// Quando foi cadastrada, em milissegundos desde 1970 pela hora do aparelho: so' na criacao.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cadastro: Option<i64>,
     /// A marca de exclusao.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub excluido: Option<bool>,
@@ -1090,6 +1103,11 @@ impl Registro for Recorrencia {
 impl Campos for CamposRecorrencia {
     type Registro = Recorrencia;
 
+    fn ao_nascer(mut self, agora: Instante) -> Self {
+        self.cadastro = Some(agora.ms());
+        self
+    }
+
     fn normalizar(mut self) -> Result<Self, Invalido> {
         self.descricao = descricao_opcional(self.descricao)?;
         Ok(self)
@@ -1118,6 +1136,10 @@ impl Campos for CamposRecorrencia {
             dia: manter_opcional(&self.dia, atual.map(|a| &a.dia)),
             inicio: manter(self.inicio, atual.map(|a| a.inicio))?,
             fim: manter_opcional(&self.fim, atual.map(|a| &a.fim)),
+            cadastro: match atual {
+                Some(a) => a.cadastro,
+                None => self.cadastro.map(Instante::de_ms),
+            },
             criado_em: atual.map_or(quando, |a| a.criado_em),
             alterado_em: quando,
             excluido: self.excluido.or(atual.map(|a| a.excluido)).unwrap_or(false), // CALADO-OK: registro sem a marca nasce nao excluido

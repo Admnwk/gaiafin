@@ -130,13 +130,13 @@ void main() {
     await tocar(tester, find.byKey(const Key('continuar_anotando')));
     expect(find.text('Anote a frase de recuperação'), findsOneWidget);
 
-    // "sair" sai, e a frase fica por conferir
+    // "sair" sai, e a frase de antes continua a que abre
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     await tocar(tester, find.byKey(const Key('sair_sem_anotar')));
     expect(find.text('Anote a frase de recuperação'), findsNothing);
     expect(find.byKey(const Key('nova_frase')), findsOneWidget);
-    expect(banca.preferencias.fraseConferida, isFalse);
+    expect(banca.nucleo.frase, fraseDeMentira);
   });
 
   testWidgets('a frase da recuperacao pode ficar escondida', (tester) async {

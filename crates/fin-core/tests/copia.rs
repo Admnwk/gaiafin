@@ -841,3 +841,73 @@ fn sobra_do_registro_auxiliar_nao_volta_na_restauracao_seguinte() {
         destino.arquivos()
     );
 }
+
+/// Voltar a um backup do proprio aparelho nao traz de volta a frase que quem usa ja' trocou (talvez porque alguem a viu),
+/// nem a senha do backup daquela epoca: o papel e a senha de agora continuam valendo.
+#[test]
+fn restaurar_o_backup_do_mesmo_banco_mantem_a_frase_e_a_senha_de_agora() {
+    let (lugar, chave, antiga, _) = com_dados();
+    let guarda = lugar.guarda();
+    guarda
+        .definir_senha_do_backup(PIN, Some(SENHA_DO_BACKUP), AGORA)
+        .expect("definir");
+    let bytes = backup(&lugar, &chave);
+    let nova = guarda.sortear_frase(PIN, AGORA).expect("sortear");
+    guarda
+        .trocar_frase(PIN, nova.texto(), AGORA)
+        .expect("trocar");
+    guarda
+        .definir_senha_do_backup(PIN, None, AGORA)
+        .expect("tirar a senha");
+
+    let aberto = abrir(&bytes, Abertura::Frase(antiga.texto())).expect("a frase do backup abre");
+    assert!(aberto.e_do_banco(&chave));
+    restaurar(
+        aberto,
+        &guarda,
+        Quem::Atual {
+            segredo: PIN,
+            agora_ms: AGORA,
+        },
+    )
+    .expect("restaurar");
+    assert!(!guarda.tem_senha_do_backup().expect("ler"));
+    assert_eq!(
+        guarda.recuperar(antiga.texto(), PIN, Tipo::Pin).map(|_| ()),
+        Err(Erro::FraseErrada)
+    );
+    assert_eq!(
+        guarda
+            .recuperar(nova.texto(), PIN, Tipo::Pin)
+            .expect("a frase de agora segue")
+            .expor(),
+        chave.expor()
+    );
+}
+
+/// De outro banco, quem abre e' a frase do backup: a de agora embrulha outra chave.
+#[test]
+fn restaurar_o_backup_de_outro_banco_traz_a_frase_dele() {
+    let (origem, chave, frase, _) = com_dados();
+    let bytes = backup(&origem, &chave);
+    let (destino, daqui, frase_daqui, _) = com_dados();
+    let aberto = abrir(&bytes, Abertura::Frase(frase.texto())).expect("abrir");
+    assert!(!aberto.e_do_banco(&daqui));
+    let guarda = destino.guarda();
+    restaurar(
+        aberto,
+        &guarda,
+        Quem::Atual {
+            segredo: PIN,
+            agora_ms: AGORA,
+        },
+    )
+    .expect("restaurar");
+    assert_eq!(
+        guarda
+            .recuperar(frase_daqui.texto(), PIN, Tipo::Pin)
+            .map(|_| ()),
+        Err(Erro::FraseErrada)
+    );
+    assert!(guarda.recuperar(frase.texto(), PIN, Tipo::Pin).is_ok());
+}

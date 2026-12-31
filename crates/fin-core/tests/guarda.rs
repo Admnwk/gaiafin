@@ -532,7 +532,7 @@ fn trocar_o_segredo_tambem_espera() {
         Err(Erro::Aguarde(30))
     );
     assert_eq!(
-        b.guarda().nova_frase(PIN, AGORA).map(|_| ()),
+        frase_nova(&b.guarda(), PIN).map(|_| ()),
         Err(Erro::Aguarde(30))
     );
     assert_eq!(situacao(&b, AGORA).tipo, Tipo::Pin);
@@ -652,15 +652,64 @@ fn frase_que_nao_e_a_frase_e_recusada() {
     );
 }
 
+/// O caminho inteiro da frase nova: sorteada, anotada e posta a valer.
+fn frase_nova(guarda: &Guarda, segredo: &str) -> Result<Frase, Erro> {
+    let frase = guarda.sortear_frase(segredo, AGORA)?;
+    guarda.trocar_frase(segredo, frase.texto(), AGORA)?;
+    Ok(frase)
+}
+
+/// Quem parou no meio da anotacao (bloqueou, voltou, o programa caiu) nao pode ficar sem frase nenhuma.
+#[test]
+fn a_frase_sorteada_so_vale_depois_de_trocada() {
+    let (b, chave, antiga) = criada();
+    let sorteada = b.guarda().sortear_frase(PIN, AGORA).expect("sortear");
+    assert_eq!(
+        b.guarda()
+            .recuperar(sorteada.texto(), PIN, Tipo::Pin)
+            .map(|c| *c.expor()),
+        Err(Erro::FraseErrada)
+    );
+    assert_eq!(
+        b.guarda()
+            .recuperar(antiga.texto(), PIN, Tipo::Pin)
+            .map(|c| *c.expor()),
+        Ok(*chave.expor())
+    );
+    // a troca pede o segredo e uma frase de verdade; recusada, a antiga segue
+    assert_eq!(
+        b.guarda().trocar_frase(OUTRO_PIN, sorteada.texto(), AGORA),
+        Err(Erro::SegredoErrado)
+    );
+    assert_eq!(
+        b.guarda().trocar_frase(PIN, "abacate abaixo", AGORA),
+        Err(Erro::FraseErrada)
+    );
+    assert!(b.guarda().recuperar(antiga.texto(), PIN, Tipo::Pin).is_ok());
+    b.guarda()
+        .trocar_frase(PIN, sorteada.texto(), AGORA)
+        .expect("trocar");
+    assert!(b
+        .guarda()
+        .recuperar(sorteada.texto(), PIN, Tipo::Pin)
+        .is_ok());
+    assert_eq!(
+        b.guarda()
+            .recuperar(antiga.texto(), PIN, Tipo::Pin)
+            .map(|c| *c.expor()),
+        Err(Erro::FraseErrada)
+    );
+}
+
 #[test]
 fn a_frase_nova_aposenta_a_anterior() {
     let (b, chave, primeira) = criada();
     assert_eq!(
-        b.guarda().nova_frase(OUTRO_PIN, AGORA).map(|_| ()),
+        frase_nova(&b.guarda(), OUTRO_PIN).map(|_| ()),
         Err(Erro::SegredoErrado)
     );
     assert_eq!(situacao(&b, AGORA).erros, 1);
-    let segunda = b.guarda().nova_frase(PIN, AGORA).expect("nova frase");
+    let segunda = frase_nova(&b.guarda(), PIN).expect("nova frase");
     assert_eq!(situacao(&b, AGORA).erros, 0);
     assert_ne!(primeira.texto(), segunda.texto());
     assert_eq!(segunda.texto().split(' ').count(), 24);
@@ -697,7 +746,7 @@ fn a_frase_nova_e_entregue_mesmo_com_a_pasta_sem_sincronizar() {
     permitir(0o300);
     // o administrador le a pasta de qualquer jeito: ali a falha nao acontece e nao ha' o que provar
     let recusa = std::fs::File::open(b.pasta.path()).is_err();
-    let nova = b.guarda().nova_frase(PIN, AGORA);
+    let nova = frase_nova(&b.guarda(), PIN);
     permitir(0o700);
     if !recusa {
         eprintln!("a pasta foi lida sem permissao: o teste nao provou nada");
@@ -744,7 +793,7 @@ fn palavra_evitada_nao_e_sugerida_nem_sorteada() {
     let (b, _, primeira) = criada();
     let mut frases = vec![primeira];
     for _ in 0..7 {
-        frases.push(b.guarda().nova_frase(PIN, AGORA).expect("frase nova"));
+        frases.push(frase_nova(&b.guarda(), PIN).expect("frase nova"));
     }
     for frase in &frases {
         for palavra in frase.texto().split(' ') {
@@ -1077,8 +1126,7 @@ fn a_frase_nova_vale_mesmo_com_tentativas_ao_mesmo_tempo() {
         let g = b.guarda();
         let feitas = juntas(4, move |i| {
             if i == 0 {
-                g.nova_frase(PIN, AGORA)
-                    .map(|f| Some(f.texto().to_string()))
+                frase_nova(&g, PIN).map(|f| Some(f.texto().to_string()))
             } else {
                 g.abrir(PIN, AGORA).map(|_| None)
             }

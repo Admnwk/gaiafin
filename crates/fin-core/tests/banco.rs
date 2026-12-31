@@ -235,7 +235,7 @@ fn banco_da_versao_anterior_e_atualizado_sem_perder_nada() {
     }
     let chave = Chave::de_bytes([9u8; 32]);
     let mut banco = Banco::abrir(&caminho, &chave).expect("atualizar");
-    assert_eq!(ESQUEMA, 9);
+    assert_eq!(ESQUEMA, 10);
     assert_eq!(banco.esquema(), Ok(ESQUEMA));
     assert_eq!(banco.ler_meta("saudacao"), Ok(Some("bom dia".to_string())));
     let aparelho = banco.aparelho().expect("aparelho");
@@ -520,6 +520,10 @@ fn as_tabelas_tambem_recusam_valor_e_data_que_o_programa_recusa() {
 
 /// Leva um banco do desenho atual ao da versao 3: tira o que as versoes 5 e 4 puseram.
 /// Leva um banco da versao 8 de volta a' 7: sem os avisos do banco (os itens que vieram de aviso saem da caixa).
+/// Volta o arquivo da versao 10 para a 9: a conta fixa sem o dia do cadastro.
+const DESFAZ_A_VERSAO_10: &str =
+    "ALTER TABLE recorrencia DROP COLUMN cadastro; PRAGMA user_version = 9;";
+
 /// Volta o arquivo da versao 9 para a 8 (a migracao refaz).
 const DESFAZ_A_VERSAO_9: &str = "DROP TABLE nota_lida; PRAGMA user_version = 8;";
 
@@ -610,6 +614,8 @@ fn banco_da_versao_7_ganha_os_avisos_sem_perder_a_caixa() {
     };
     {
         let con = abrir_cru(&caminho, chave);
+        con.execute_batch(DESFAZ_A_VERSAO_10)
+            .expect("desfazer a versao 10");
         con.execute_batch(DESFAZ_A_VERSAO_9)
             .expect("desfazer a versao 9");
         con.execute_batch(DESFAZ_A_VERSAO_8)
@@ -781,6 +787,8 @@ fn banco_da_versao_6_ganha_a_transferencia_do_extrato_sem_perder_a_caixa() {
     };
     {
         let con = abrir_cru(&caminho, chave);
+        con.execute_batch(DESFAZ_A_VERSAO_10)
+            .expect("desfazer a versao 10");
         con.execute_batch(DESFAZ_A_VERSAO_9)
             .expect("desfazer a versao 9");
         con.execute_batch(DESFAZ_A_VERSAO_8)
@@ -853,6 +861,8 @@ fn banco_da_versao_5_ganha_a_importacao_sem_perder_o_que_tinha() {
     };
     {
         let con = abrir_cru(&caminho, chave);
+        con.execute_batch(DESFAZ_A_VERSAO_10)
+            .expect("desfazer a versao 10");
         con.execute_batch(DESFAZ_A_VERSAO_9)
             .expect("desfazer a versao 9");
         con.execute_batch(DESFAZ_A_VERSAO_8)
@@ -890,6 +900,8 @@ fn banco_da_versao_4_ganha_teto_e_meta_sem_perder_o_que_tinha() {
     };
     {
         let con = abrir_cru(&caminho, chave);
+        con.execute_batch(DESFAZ_A_VERSAO_10)
+            .expect("desfazer a versao 10");
         con.execute_batch(DESFAZ_A_VERSAO_9)
             .expect("desfazer a versao 9");
         con.execute_batch(DESFAZ_A_VERSAO_8)
@@ -951,6 +963,8 @@ fn banco_da_versao_3_ganha_cartao_e_fixas_sem_perder_o_que_tinha() {
     };
     {
         let con = abrir_cru(&caminho, chave);
+        con.execute_batch(DESFAZ_A_VERSAO_10)
+            .expect("desfazer a versao 10");
         con.execute_batch(DESFAZ_A_VERSAO_9)
             .expect("desfazer a versao 9");
         con.execute_batch(DESFAZ_A_VERSAO_8)
@@ -1032,6 +1046,8 @@ fn banco_da_versao_2_ganha_cor_e_icone_sem_perder_o_que_tinha() {
     };
     {
         let con = abrir_cru(&caminho, chave);
+        con.execute_batch(DESFAZ_A_VERSAO_10)
+            .expect("desfazer a versao 10");
         con.execute_batch(DESFAZ_A_VERSAO_9)
             .expect("desfazer a versao 9");
         con.execute_batch(DESFAZ_A_VERSAO_8)
@@ -1243,4 +1259,52 @@ fn a_troca_para_o_wal_desiste_se_a_trava_nao_sai() {
     }
     // a espera e' a dos outros comandos (~5 s), nao para sempre
     assert!(levou < std::time::Duration::from_secs(30), "{levou:?}");
+}
+
+/// O banco que ja' viu a data adiantada: a conta fixa de `criado_em` no futuro ganha o cadastro na atualizacao (senao
+/// continuaria fora da agenda), e a de data boa fica como estava.
+#[test]
+fn da_versao_9_a_conta_fixa_criada_no_futuro_ganha_o_cadastro() {
+    fn no_futuro() -> i64 {
+        fin_core::banco::agora_ms() + 4 * 365 * 86_400_000
+    }
+    let pasta = pasta();
+    let caminho = pasta.path().join("banco.db");
+    let chave = [5u8; 32];
+    let campos = |conta| fin_core::tipos::CamposRecorrencia {
+        conta: Some(conta),
+        valor: Some(fin_core::tipos::Dinheiro::de_centavos(-5000)),
+        frequencia: Some(fin_core::tipos::Frequencia::Mensal),
+        inicio: Some(fin_core::tipos::Data::de_iso("2026-12-05").expect("data")),
+        ..Default::default()
+    };
+    let (boa, adiantada) = {
+        let mut banco = Banco::abrir(&caminho, &Chave::de_bytes(chave)).expect("criar");
+        let casa = banco.criar_espaco(espaco_de_teste()).expect("espaco").id;
+        let conta: fin_core::tipos::Conta = banco
+            .criar(
+                casa,
+                fin_core::tipos::CamposConta {
+                    nome: Some("Carteira".to_string()),
+                    tipo: Some(fin_core::tipos::TipoConta::Dinheiro),
+                    ..Default::default()
+                },
+            )
+            .expect("conta");
+        let boa: fin_core::tipos::Recorrencia = banco.criar(casa, campos(conta.id)).expect("fixa");
+        let mut banco = banco.com_relogio(no_futuro);
+        let adiantada: fin_core::tipos::Recorrencia =
+            banco.criar(casa, campos(conta.id)).expect("fixa");
+        (boa, adiantada)
+    };
+    abrir_cru(&caminho, chave)
+        .execute_batch(DESFAZ_A_VERSAO_10)
+        .expect("desfazer a versao 10");
+
+    let antes = fin_core::banco::agora_ms();
+    let banco = Banco::abrir(&caminho, &Chave::de_bytes(chave)).expect("atualizar");
+    let ler = |id| -> fin_core::tipos::Recorrencia { banco.obter(id).expect("ler") };
+    assert_eq!(ler(boa.id).cadastro, None);
+    let cadastro = ler(adiantada.id).cadastro.expect("o cadastro").ms();
+    assert!((antes..=fin_core::banco::agora_ms()).contains(&cadastro));
 }
