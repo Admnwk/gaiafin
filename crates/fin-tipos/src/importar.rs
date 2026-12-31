@@ -176,7 +176,7 @@ fn ja_mandadas(linhas: &[LinhaDoExtrato], bases: &[String], vistas: &[JaVista]) 
 ///
 /// * FITID repetido no arquivo vira `FITID#2` (e assim por diante); a chave igual, idem: dois cafes iguais no mesmo
 ///   dia sao duas linhas.
-/// * Repetida: a conta ja' viu o FITID nesta mesma linha (ver [`ja_mandadas`]; o numero reaproveitado em outra compra
+/// * Repetida: a conta ja' viu o FITID nesta mesma linha (ver `ja_mandadas`; o numero reaproveitado em outra compra
 ///   nao conta); ou a chave ja' foi vista e a linha nao tem FITID, ou a vista nao tinha FITID (veio de planilha).
 ///   Instavel: a chave foi vista so' com FITIDs que nao estao no arquivo. Chave vista com um FITID que esta' no arquivo
 ///   e' de outra linha (o banco mudou a ordem): esta e' nova.

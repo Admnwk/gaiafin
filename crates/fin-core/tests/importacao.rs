@@ -1343,3 +1343,47 @@ fn a_linha_de_um_lancamento_que_veio_pronto_de_outro_aparelho_pergunta() {
         Some((comum::dia("2026-12-01"), c(-500)))
     );
 }
+
+#[test]
+fn a_linha_de_uma_transferencia_que_veio_pronta_de_outro_aparelho_pergunta_dos_dois_lados() {
+    let mut origem = bancada();
+    let casa = espaco(&mut origem.banco, "Casa").id;
+    let corrente = conta(&mut origem.banco, casa, "Corrente").id;
+    let carteira = conta(&mut origem.banco, casa, "Carteira").id;
+    let saida = |dia: &str| [linha(dia, -500, "PIX", Some("T2"))];
+    let entrada = |dia: &str| [linha(dia, 500, "PIX", Some("T1"))];
+    importar_ofx(&mut origem, casa, corrente, &saida("2026-12-01"));
+    importar_ofx(&mut origem, casa, carteira, &entrada("2026-12-01"));
+    let item = |b: &comum::Bancada, conta| {
+        let caixa = b.banco.caixa(casa).expect("caixa");
+        caixa.into_iter().find(|i| i.conta == conta).expect("item")
+    };
+    let da_saida = item(&origem, corrente).id;
+    origem
+        .banco
+        .transferir_item(da_saida, carteira, None, None)
+        .expect("transferir");
+    let feita = origem
+        .banco
+        .transferencias(casa, comum::dia("2026-12-01"), comum::dia("2026-12-01"))
+        .expect("lista")
+        .remove(0);
+    let da_entrada = item(&origem, carteira).id;
+    origem
+        .banco
+        .casar_transferencia(da_entrada, feita.id)
+        .expect("o outro lado");
+    let operacoes = origem.banco.operacoes().expect("operacoes");
+    let mut destino = bancada();
+    destino.banco.receber(&operacoes).expect("receber");
+    for (conta, linhas, valor) in [
+        (corrente, saida("2026-12-02"), -500),
+        (carteira, entrada("2026-12-02"), 500),
+    ] {
+        assert_eq!(importar_ofx(&mut destino, casa, conta, &linhas), (1, 0, 0));
+        assert_eq!(
+            item(&destino, conta).outro_valor,
+            Some((comum::dia("2026-12-01"), c(valor)))
+        );
+    }
+}
