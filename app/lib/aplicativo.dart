@@ -141,22 +141,24 @@ class _EstadoDoAplicativo extends State<Aplicativo>
     unawaited(_sessao.bloquear());
   }
 
-  /// Alguem usou o aplicativo. `false` se o prazo ja' tinha passado: ele tranca, e o toque nao pode valer.
-  bool _mexeu() {
-    if (_ocioso == null) return true;
+  void _mexeu() {
+    if (_ocioso == null) return;
     // quem acorda o computador toca antes da proxima batida: o toque nao pode valer como uso
-    if (_ociosoDemais) {
-      _trancar();
-      return false;
-    }
+    if (_ociosoDemais) return _trancar();
     _parado = Duration.zero;
     _ultimoToque = _sessao.agora();
-    return true;
   }
 
-  /// O toque que trancou nao chega ao botao: ate' o proximo quadro a tela de antes ainda esta' embaixo do dedo.
+  /// A fase que esta' desenhada.
+  Fase? _faseNaTela;
+
+  /// A sessao ja' mudou de fase, e ate' o proximo quadro a tela de antes ainda esta' embaixo do dedo e com o foco: nem o
+  /// toque que trancou nem o seguinte (o duplo) podem chegar a ela. Entre os dois o bloqueio pode ate' ter terminado.
+  bool get _telaDeAntes => _faseNaTela != _sessao.fase;
+
   void _aoTocar(PointerDownEvent toque) {
-    if (!_mexeu()) GestureBinding.instance.cancelPointer(toque.pointer);
+    _mexeu();
+    if (_telaDeAntes) GestureBinding.instance.cancelPointer(toque.pointer);
   }
 
   bool _aoTeclar(KeyEvent _) {
@@ -165,12 +167,9 @@ class _EstadoDoAplicativo extends State<Aplicativo>
     return false;
   }
 
-  /// Como em [_aoTocar]: a tecla que trancou (o Enter no botao com o foco) nao chega a' tela de antes. Vem depois de
-  /// [_aoTeclar].
+  /// O Enter no botao com o foco. Vem depois de [_aoTeclar].
   KeyEventResult _barrarATecla(KeyEvent _) =>
-      _sessao.fase == .carregando && _sessao.falhaAoIniciar == null
-      ? .handled
-      : .ignored;
+      _telaDeAntes ? .handled : .ignored;
 
   void _esperarAVirada() {
     final agora = _sessao.agora();
@@ -281,7 +280,7 @@ class _EstadoDoAplicativo extends State<Aplicativo>
           ),
           home: ListenableBuilder(
             listenable: _sessao,
-            builder: (context, _) => switch (_sessao.fase) {
+            builder: (context, _) => switch (_faseNaTela = _sessao.fase) {
               Fase.carregando => _Carregando(sessao: _sessao),
               Fase.primeiraVez => PrimeiraVez(sessao: _sessao),
               Fase.bloqueada => TelaBloqueio(sessao: _sessao),

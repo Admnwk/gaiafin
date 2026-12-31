@@ -809,6 +809,26 @@ void main() {
       });
     }
 
+    testWidgets('o toque duplo depois do prazo tranca e nao abre nada', (
+      tester,
+    ) async {
+      final banca = await _aberta(tester);
+      banca.agora = banca.agora.add(const Duration(minutes: 30));
+      final lancar = tester.getCenter(find.byKey(const Key('lancar')));
+      await tester.tapAt(lancar);
+      // o bloqueio termina antes do proximo quadro, com o Inicio ainda desenhado
+      for (var i = 0; i < 200 && banca.sessao.fase != .bloqueada; i++) {
+        await Future<void>.value();
+      }
+      expect(banca.sessao.fase, Fase.bloqueada);
+      await tester.tapAt(lancar);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(banca.sessao.fase, Fase.bloqueada);
+      await digitar(tester, pin);
+      expect(find.byKey(const Key('linha')), findsNothing);
+    });
+
     testWidgets('o Enter dentro do prazo grava', (tester) async {
       final banca = await _aberta(tester);
       await tocar(tester, find.text('Contas').last);
@@ -865,6 +885,34 @@ void main() {
     await tocar(tester, linha.last);
     await tocar(tester, find.byKey(const Key('excluir')));
     expect(linha, findsNothing);
+  });
+
+  testWidgets('duas transferencias iguais no mesmo dia aparecem as duas', (
+    tester,
+  ) async {
+    final banca = await _aberta(tester);
+    final reserva = await _conta(banca, 'Reserva');
+    final carteira = banca.sessao.contas.firstWhere((c) => c.id != reserva.id);
+    for (var i = 0; i < 2; i++) {
+      await banca.nucleo.salvarTransferencia(
+        banca.sessao.espaco,
+        null,
+        DadosDaTransferencia(
+          origem: carteira.id,
+          destino: reserva.id,
+          valor: 7000,
+          data: '2026-12-20',
+          descricao: '',
+        ),
+      );
+    }
+    await banca.sessao.depoisDeGravar();
+    await tester.pumpAndSettle();
+    final linhas = find.byKey(const Key('agenda_Transferência_2026-12-20'));
+    expect(linhas, findsNWidgets(2), reason: 'O que vem, no Inicio');
+    await tocar(tester, find.text('Agenda').last);
+    expect(linhas, findsWidgets);
+    expect(tester.takeException(), isNull);
   });
 
   group('a pasta do backup que nao responde', () {
@@ -925,6 +973,25 @@ void main() {
       expect(banca.preferencias.falhaDoBackup, isNull);
       expect(banca.preferencias.ultimoBackupMs, isNotNull);
       await tester.pump(prazoDaPasta);
+    });
+
+    testWidgets('calada so na limpeza dos velhos, o backup conta', (
+      tester,
+    ) async {
+      final banca = Banca();
+      final (sessao, destino) = await _comPastaSemResposta(banca);
+      destino
+        ..demora = const Duration(milliseconds: 1)
+        ..seguraListar = Completer<void>();
+      unawaited(sessao.bloquear());
+      await tester.pump(const Duration(seconds: 1));
+      expect(banca.preferencias.ultimoBackupMs, isNotNull);
+      await tester.pump(esperaDoBackupAoSair);
+      await tester.pump(const Duration(seconds: 1));
+      expect(sessao.fase, Fase.bloqueada);
+      expect(banca.preferencias.falhaDoBackup, isNull);
+      await tester.pump(prazoDaPasta);
+      expect(banca.preferencias.falhaDoBackup, isNull);
     });
 
     testWidgets('o nucleo que demora nao e culpa da pasta', (tester) async {

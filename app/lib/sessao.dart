@@ -568,13 +568,16 @@ class Sessao extends ChangeNotifier {
       await backup;
     } else if (!await _enquantoResponde(backup)) {
       _fechouSemResposta = true;
-      await _anotarSemResposta();
+      if (!_soFaltaLimpar) await _anotarSemResposta();
     }
     await _fecharOBanco(esperarOBackup: false);
   }
 
   /// O bloqueio desistiu de esperar a pasta: o backup que ficou no meio acha o banco fechado, e o motivo e' ela.
   bool _fechouSemResposta = false;
+
+  /// O backup ja' esta' gravado, conferido e anotado: a pasta que se cala agora so' deixa de tirar os velhos.
+  bool _soFaltaLimpar = false;
 
   Future<void> _anotarSemResposta() async {
     try {
@@ -1093,7 +1096,13 @@ class Sessao extends ChangeNotifier {
       }
       rethrow;
     }
-    if (!antesDeRestaurar) await _apagarOsVelhos(pasta, feito, semConta);
+    if (antesDeRestaurar) return;
+    _soFaltaLimpar = true;
+    try {
+      await _apagarOsVelhos(pasta, feito, semConta);
+    } finally {
+      _soFaltaLimpar = false;
+    }
   }
 
   /// O backup que o programa nao terminou de gravar (morreu no meio) fica na pasta com nome de backup e contaria entre os
@@ -1188,7 +1197,7 @@ class Sessao extends ChangeNotifier {
       }
     } on Object catch (erro, pilha) {
       // CALADO-OK: o backup novo ja' conferiu e conta; a pasta so' fica com mais de 7 ate' a proxima limpeza
-      _relatar(erro, pilha, 'ao apagar os backups antigos');
+      if (erro is! Falha) _relatar(erro, pilha, 'ao apagar os backups antigos');
     }
   }
 
