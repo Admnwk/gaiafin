@@ -27,6 +27,15 @@ cargo test -p fin-ffi --test ffi_smoke     # a ponte chamada como o aplicativo c
 cd app && flutter test test/base_test.dart test/jornada_test.dart test/tela_autoteste_test.dart
 ```
 
+Os testes das telas usam um núcleo de mentira (`app/test/nucleo_de_mentira*.dart`). Mudou uma regra do núcleo ou o de
+mentira? Rode o contrato, que faz as mesmas perguntas aos dois e compara as respostas. Sem a biblioteca compilada, os
+casos do núcleo de verdade ficam de fora:
+
+```
+cargo build --release -p fin-ffi
+cd app && flutter test test/contrato_test.dart
+```
+
 Antes de pedir a integração, o CI roda também:
 
 ```

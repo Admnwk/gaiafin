@@ -79,6 +79,14 @@ String dobrar(String texto) {
   return saida.toString();
 }
 
+/// O caractere sem desenho que o texto colado traz sem ninguem ver.
+final invisivel = RegExp(
+  '[\u00AD\u200B\u200E\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]',
+);
+
+/// Como `fin-tipos::texto::para_busca`: dobrado, sem os caracteres invisiveis.
+String paraBusca(String texto) => dobrar(texto.replaceAll(invisivel, ''));
+
 /// `AAAA-MM-DD|centavos|descricao dobrada`.
 String chave(String data, int valor, String descricao) =>
     '$data|$valor|${dobrar(descricao)}';

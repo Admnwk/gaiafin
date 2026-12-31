@@ -7,8 +7,7 @@ part of 'nucleo_de_mentira.dart';
 /// Os avisos do banco no nucleo de mentira: as mesmas contas que as telas enxergam no de verdade (`captura.rs`),
 /// com um leitor de aviso de brinquedo: o primeiro `R$ 1.234,56` do texto; "recebeu"/"recebido" entra, o resto sai;
 /// a loja depois de " em ".
-mixin _Captura {
-  _Dados get _dados;
+mixin _Captura on _Regras {
   String _novoId();
   void _gravar();
   _Importados get _imp;
@@ -54,8 +53,16 @@ mixin _Captura {
   String? falhaAoLembrarNota;
 
   /// As notas lembradas: chave -> (espaco, cnpj, lancamento, ordem).
-  final notasLidas = <String, (String, String, String, int)>{};
-  int _ordemDasNotas = 0;
+  Map<String, (String, String, String, int)> get notasLidas =>
+      _dados.notasLidas;
+
+  /// Chave de 44 e CNPJ de 14, so' digitos e letras maiusculas.
+  static void _confereNota(String chave, String cnpj) {
+    if (!RegExp(r'^[0-9A-Z]{44}$').hasMatch(chave) ||
+        !RegExp(r'^[0-9A-Z]{14}$').hasMatch(cnpj)) {
+      throw _recusa('texto.invalido');
+    }
+  }
 
   Movimento? _lancamentoVivo(String id) => _vivo(id)
       ? _dados.movimentos
@@ -73,9 +80,7 @@ mixin _Captura {
       falhaAoConferirNota = null;
       throw Falha(codigo: falha, esperaS: 0);
     }
-    if (chave.length != 44 || cnpj.length != 14) {
-      throw const Falha(codigo: 'texto.invalido', esperaS: 0);
-    }
+    _confereNota(chave, cnpj);
     final daNota = notasLidas[chave];
     final lancada = daNota != null && daNota.$1 == espaco
         ? _lancamentoVivo(daNota.$3)
@@ -108,13 +113,12 @@ mixin _Captura {
       falhaAoLembrarNota = null;
       throw Falha(codigo: falha, esperaS: 0);
     }
-    if (chave.length != 44 || cnpj.length != 14) {
-      throw const Falha(codigo: 'texto.invalido', esperaS: 0);
-    }
-    if (_lancamentoVivo(lancamento) == null) {
+    _confereNota(chave, cnpj);
+    final lancado = _lancamentoVivo(lancamento);
+    if (lancado == null || !_eDoEspaco(lancado, espaco)) {
       throw const Falha(codigo: 'registro.referencia', esperaS: 0);
     }
-    notasLidas[chave] = (espaco, cnpj, lancamento, ++_ordemDasNotas);
+    notasLidas[chave] = (espaco, cnpj, lancamento, ++_imp.relogio);
   }
 
   Future<QrLido> lerQr(String texto) async {
@@ -125,7 +129,10 @@ mixin _Captura {
 
   Future<List<FonteDeCaptura>> fontesDeCaptura() async {
     final fontes = _imp.fontes.values.toList()
-      ..sort((a, b) => a.rotulo.compareTo(b.rotulo));
+      ..sort((a, b) {
+        final c = a.rotulo.compareTo(b.rotulo);
+        return c != 0 ? c : a.pacote.compareTo(b.pacote);
+      });
     return fontes;
   }
 
@@ -136,17 +143,17 @@ mixin _Captura {
     required bool ligada,
   }) async {
     _gravar();
-    if (!RegExp(r'^[A-Za-z][\w]*(\.[A-Za-z][\w]*)+$').hasMatch(pacote) ||
-        rotulo.trim().isEmpty) {
+    if (!RegExp(r'^[A-Za-z0-9._]{1,255}$').hasMatch(pacote)) {
       throw const Falha(codigo: 'texto.invalido', esperaS: 0);
     }
-    if (!_dados.contas.any((c) => c.id == conta)) {
+    final nome = _Regras._nome(rotulo);
+    if (!_dados.contas.any((c) => c.id == conta && _vivo(c.id))) {
       throw const Falha(codigo: 'registro.referencia', esperaS: 0);
     }
     return _imp.fontes[pacote] = FonteDeCaptura(
       pacote: pacote,
       conta: conta,
-      rotulo: rotulo.trim(),
+      rotulo: nome,
       ligada: ligada,
     );
   }
@@ -162,7 +169,9 @@ mixin _Captura {
     var novos = 0, repetidos = 0, semFonte = 0, naoLidos = 0;
     final ilegiveis = <String>[];
     for (final a in avisos) {
-      if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(a.data)) {
+      try {
+        _Regras._dia(a.data);
+      } on Falha {
         ilegiveis.add(a.chave);
         continue;
       }
@@ -175,16 +184,25 @@ mixin _Captura {
         continue;
       }
       final identidade = '${a.pacote}|${a.chave}|${a.titulo}|${a.texto}';
-      if (!_imp.avisos.add(identidade)) {
+      // o mesmo aviso em ate' um minuto e' a fila reenviada ou a notificacao atualizada; depois disso, outra compra
+      if (_imp.avisos.any(
+        (v) => v.$1 == identidade && (v.$2 - a.quandoMs).abs() <= 60000,
+      )) {
         repetidos++;
         continue;
       }
-      final achado = RegExp(r'R\$\s?(\d{1,3}(?:\.\d{3})*),(\d{2})')
-          .firstMatch(a.texto);
+      final grande = [
+        a.titulo,
+        a.texto,
+      ].any((t) => utf8.encode(t).length > 4096);
+      final achado = grande
+          ? null
+          : RegExp(r'R\$\s?(\d{1,3}(?:\.\d{3})*),(\d{2})').firstMatch(a.texto);
       if (achado == null) {
         naoLidos++;
         continue;
       }
+      _imp.avisos.add((identidade, a.quandoMs));
       final centavos =
           int.parse(achado.group(1)!.replaceAll('.', '')) * 100 +
           int.parse(achado.group(2)!);
@@ -205,7 +223,7 @@ mixin _Captura {
           ),
           planejada: Planejada(
             fitid: null,
-            chave: 'aviso|$identidade',
+            chave: 'aviso|$identidade@${a.quandoMs}',
             destino: Destino.nova,
           ),
         ),
