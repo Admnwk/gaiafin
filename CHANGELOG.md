@@ -2,7 +2,10 @@
 
 O formato segue a ideia de um registro por versão, do mais novo para o mais antigo.
 
-## Ainda sem versão
+## 0.1.0-alpha.3
+
+Correções: backup e restauração sem perda, e o valor certo em cada lançamento, extrato e fatura. Atualize por cima da
+versão anterior; faça antes um backup.
 
 ### Mudou
 
@@ -18,6 +21,8 @@ O formato segue a ideia de um registro por versão, do mais novo para o mais ant
 - Cada conta fixa atrasada fica na agenda até ser lançada ou pulada: resolver a mais nova não tira as de antes.
 - Extrato em outra moeda só entra depois de quem usa dizer que os valores valem como reais; o aplicativo não converte.
 - A fatura separa o que foi pago do pagamento marcado para depois: a vencida só aparece como paga quando ele acontece.
+- Banco na versão 10 do desenho das tabelas (a atualização é automática ao abrir). A versão anterior do aplicativo não
+  abre o banco já atualizado.
 - A frase de recuperação nova só passa a valer depois de anotada e conferida; até lá, a antiga continua. Com a frase na
   tela, o bloqueio por falta de uso espera 15 minutos.
 
@@ -26,7 +31,7 @@ O formato segue a ideia de um registro por versão, do mais novo para o mais ant
 - Escolher Receita e depois escrever "freela 500" gravava uma despesa. O tipo e o valor escolhidos na tela agora ficam.
 - "0.500" não é mais lido como 500.
 - O número que o banco reaproveita em outra compra não faz mais essa compra sumir na importação. A linha que o banco
-  manda de novo com outro valor pede a decisão de quem usa.
+  manda de novo em outro dia ou com outro valor pede a decisão de quem usa.
 - "Já lançado?" é conferido na hora, também para o que foi digitado depois de o extrato chegar, e a confirmação de várias
   linhas de uma vez para se alguma passou a ter dúvida, em vez de duplicar o lançamento.
 - O aviso do banco que chega depois do extrato pergunta se é o mesmo gasto. Dois avisos do mesmo valor não casam mais com

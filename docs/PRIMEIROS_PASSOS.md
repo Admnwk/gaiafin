@@ -24,8 +24,9 @@ Em **Contas**, cadastre onde o dinheiro está: carteira, conta corrente, poupan�
 começa com o saldo que tem hoje; dívida (conta no vermelho, fatura em aberto) entra marcada como tal.
 
 O botão **Lançar** registra despesa, receita ou transferência. Dá para escrever tudo numa linha só, como
-`mercado 84,90 carteira`: o aplicativo separa o valor, a conta e a categoria. Logo depois de salvar aparece
-**Desfazer**.
+`mercado 84,90 carteira`: o aplicativo separa o valor, a conta e a categoria. Um número que pode ser do nome, como em
+`loja 24 horas`, não entra calado: aparece **Usar R$ 24,00 como valor**, para tocar só se for mesmo. Logo depois de
+salvar aparece **Desfazer**.
 
 O **Início** mostra o saldo de todas as contas, as entradas e saídas do mês e os lançamentos por dia, com busca e
 filtro. O botão de olho troca os valores por bolinhas, para mostrar a tela a alguém.
