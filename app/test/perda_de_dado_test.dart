@@ -117,6 +117,23 @@ class _MorreGravando extends DestinoDeMentira {
   }
 }
 
+/// A pasta na nuvem que demora: a proxima listagem ainda nao traz o arquivo.
+class _DemoraAListar extends DestinoDeMentira {
+  _DemoraAListar(super.agora);
+
+  String? escondido;
+
+  @override
+  Future<List<BackupNaPasta>> listar(String pasta) async {
+    final nome = escondido;
+    escondido = null;
+    return [
+      for (final b in await super.listar(pasta))
+        if (b.nome != nome) b,
+    ];
+  }
+}
+
 /// A gravacao na pasta so' responde quando completar.
 class _SeguraGravando extends DestinoDeMentira {
   _SeguraGravando(super.agora);
@@ -562,6 +579,43 @@ void main() {
       banca.preferencias.inacabados.keys.last,
       'gaiafin_${inacabadosGuardados + 4}.gfbak',
     );
+  });
+
+  test('o inacabado que aparece entre as duas listagens nao conta', () async {
+    final banca = await _aberta();
+    final destino = _DemoraAListar(() => banca.agora);
+    final sessao = Sessao(
+      nucleo: banca.nucleo,
+      cofre: banca.cofre,
+      preferencias: banca.preferencias,
+      destino: destino,
+      avisos: banca.avisos,
+      agora: () => banca.agora,
+    );
+    await sessao.iniciar();
+    await sessao.abrir(pin);
+    destino.proximaPasta = _pasta;
+    await sessao.escolherPastaDoBackup();
+    for (var i = 1; i < backupsGuardados; i++) {
+      banca.agora = banca.agora.add(const Duration(days: 1));
+      await sessao.fazerBackup();
+    }
+    final pasta = destino.pastas[_pasta]!;
+    final bons = pasta.keys.toList()..sort();
+    banca.agora = banca.agora.add(const Duration(hours: 1));
+    final pedaco = await banca.preferencias.comecarBackup(
+      _pasta,
+      (aparelho) => nomeDoBackup(aparelho, banca.agora),
+    );
+    pasta[pedaco] = (
+      Uint8List.sublistView(pasta.values.first.$1, 0, 20),
+      banca.agora.millisecondsSinceEpoch,
+    );
+    destino.escondido = pedaco;
+    banca.agora = banca.agora.add(const Duration(hours: 1));
+    await sessao.fazerBackup();
+    // so' o mais velho deu lugar ao novo
+    expect(pasta.keys, containsAll(bons.skip(1)));
   });
 
   test('a falha do automatico nao sai com o salvo em outro lugar', () async {

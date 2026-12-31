@@ -15,7 +15,7 @@ import 'ponte/api.dart' show Falha;
 const int backupsGuardados = 7;
 
 /// Quantos backups inacabados ficam anotados para conferir depois (`Preferencias.inacabados`).
-const int inacabadosGuardados = 30;
+const int inacabadosGuardados = 200;
 
 /// O comeco e a extensao dos backups que o aplicativo grava. O traco baixo separa estes dos de antes, que comecam por
 /// [_prefixoSemAparelho]: a versao que gravava aqueles apaga os de qualquer aparelho, e nao enxerga estes.

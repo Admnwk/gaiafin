@@ -1011,38 +1011,39 @@ class Sessao extends ChangeNotifier {
   }
 
   /// O backup que o programa nao terminou de gravar (morreu no meio) fica na pasta com nome de backup e contaria entre os
-  /// [backupsGuardados], no lugar de um bom: sai o que nao confere. Nao lanca. Devolve os pedidos sem resposta: o arquivo
-  /// deles nao entra na conta.
+  /// [backupsGuardados], no lugar de um bom: sai o que nao confere. Nao lanca. Devolve os pedidos que nao se resolveram
+  /// nesta pasta: o arquivo deles nao entra na conta, mesmo que so' apareca depois.
   Future<Set<String>> _tirarInacabados(String pasta) async {
     final inacabados = preferencias.inacabados;
     // os de um banco que ja' saiu (sem pasta) nao se conferem mais
-    final semResposta = {
+    final pedidos = {
       for (final MapEntry(key: pedido, value: onde) in inacabados.entries)
-        if (onde.isEmpty) pedido,
+        if (onde.isNotEmpty) pedido,
     };
-    final pedidos = inacabados.keys.toSet().difference(semResposta);
-    if (pedidos.isEmpty) return semResposta;
-    // so' se esquece o que foi achado na pasta em que ficou: o que nao aparece ainda pode chegar (a pasta na nuvem que
-    // demora), e o achado em outra nao diz nada do original
+    if (pedidos.isEmpty) return inacabados.keys.toSet();
     final resolvidos = <String>{};
+    final semResposta = <String>{};
     try {
       for (final backup in await destino.listar(pasta)) {
         // o de outra pasta tambem se procura: a pasta que mudou de lugar tem outro endereco e os mesmos arquivos
         final deste = pedidos.where((p) => ehOPedido(backup.nome, p)).toSet();
         if (deste.isEmpty) continue;
-        if (await _tirarSeNaoConfere(pasta, backup.nome)) {
-          resolvidos.addAll(deste.where((p) => inacabados[p] == pasta));
-        } else {
-          semResposta.addAll(deste);
-        }
+        final resolveu = await _tirarSeNaoConfere(pasta, backup.nome);
+        (resolveu ? resolvidos : semResposta).addAll(deste);
       }
     } on Object catch (erro, pilha) {
       // CALADO-OK: os pedidos seguem anotados e o proximo backup tenta de novo; o de agora se faz do mesmo jeito
       if (erro is! Falha) _relatar(erro, pilha, 'ao tirar o backup inacabado');
-      return {...semResposta, ...pedidos};
+      return inacabados.keys.toSet();
     }
-    await preferencias.esquecerInacabados(resolvidos.difference(semResposta));
-    return semResposta;
+    resolvidos.removeAll(semResposta);
+    // so' se esquece o que foi achado na pasta em que ficou: o que nao aparece ainda pode chegar (a pasta na nuvem que
+    // demora), e o achado em outra nao diz nada do original
+    await preferencias.esquecerInacabados({
+      for (final pedido in resolvidos)
+        if (inacabados[pedido] == pasta) pedido,
+    });
+    return inacabados.keys.toSet().difference(resolvidos);
   }
 
   /// O arquivo confere e fica, ou nao e' um backup inteiro e sai. `false` se nao deu para saber ou para tirar.
