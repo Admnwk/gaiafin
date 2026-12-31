@@ -532,6 +532,29 @@ void main() {
     expect(arquivos, hasLength(backupsGuardados));
   });
 
+  testWidgets('Voltar durante a troca da senha do backup espera', (
+    tester,
+  ) async {
+    final banca = await _naTela(tester);
+    await tocar(tester, find.text('Ajustes'));
+    await tocar(tester, find.byKey(const Key('abrir_backup')));
+    await tocar(tester, find.byKey(const Key('senha_do_backup')));
+    await tester.enterText(find.byKey(const Key('segredo_atual')), pin);
+    await tocar(tester, find.byKey(const Key('confirmar_segredo')));
+    for (final campo in ['senha_nova_do_backup', 'senha_repetida_do_backup']) {
+      await tester.enterText(find.byKey(Key(campo)), 'uma senha bem longa');
+    }
+    await tester.pump();
+    final segura = banca.nucleo.seguraSenhaDoBackup = Completer<void>();
+    await tester.tap(find.byKey(const Key('definir_senha_do_backup')));
+    await tester.pump();
+    await tester.binding.handlePopRoute();
+    await tester.pump(const Duration(seconds: 1));
+    segura.complete();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Senha do backup definida'), findsOneWidget);
+  });
+
   testWidgets('salvar em outro lugar: Voltar espera, e a falha aparece', (
     tester,
   ) async {
@@ -556,10 +579,12 @@ void main() {
     await tester.tap(find.byKey(const Key('exportar_backup')));
     await tester.pump();
     await banca.sessao.bloquear();
+    await tester.pumpAndSettle();
+    await digitar(tester, pin);
+    // ja' abriu de novo quando o destino responde
     seletor.completeError(_falha);
     await tester.pumpAndSettle();
     expect(banca.preferencias.falhaDoBackup, 'arquivo.falha');
-    await digitar(tester, pin);
     expect(find.byKey(const Key('cartao_do_backup')), findsOneWidget);
     // o que da' certo depois tira o aviso
     banca.destino.seguraExportar = null;

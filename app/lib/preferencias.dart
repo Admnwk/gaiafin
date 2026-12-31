@@ -84,6 +84,9 @@ class Preferencias extends ChangeNotifier {
   String? _nomeDoUltimoBackup;
   String? _falhaDoBackup;
   int? _falhaDoBackupMs;
+
+  /// A falha guardada e' de um backup salvo em outro lugar, nao do da pasta.
+  bool _falhaDoAvulso = false;
   int? _semBackupDesdeMs;
   int? _backupAvulsoMs;
   String? _aparelho;
@@ -157,6 +160,7 @@ class Preferencias extends ChangeNotifier {
     final falha = v['falha_do_backup'];
     _falhaDoBackup = falha is String && falha.isNotEmpty ? falha : null;
     _falhaDoBackupMs = _inteiro(v['falha_do_backup_ms']);
+    _falhaDoAvulso = v['falha_do_avulso'] == true;
     _semBackupDesdeMs = _inteiro(v['sem_backup_desde_ms']);
     _backupAvulsoMs = _inteiro(v['backup_avulso_ms']);
     final aparelho = v['aparelho'];
@@ -233,6 +237,7 @@ class Preferencias extends ChangeNotifier {
       'nome_do_ultimo_backup': _nomeDoUltimoBackup,
       'falha_do_backup': _falhaDoBackup,
       'falha_do_backup_ms': _falhaDoBackupMs,
+      'falha_do_avulso': _falhaDoAvulso,
       'sem_backup_desde_ms': _semBackupDesdeMs,
       'backup_avulso_ms': _backupAvulsoMs,
       'aparelho': _aparelho,
@@ -458,6 +463,7 @@ class Preferencias extends ChangeNotifier {
       _mudar(() {
         _falhaDoBackup = codigo;
         _falhaDoBackupMs = ms;
+        _falhaDoAvulso = false;
       });
 
   /// O banco foi trocado por um restaurado: o "ultimo backup" era do banco que saiu. Com [manterAMarca] (nao se
@@ -475,8 +481,9 @@ class Preferencias extends ChangeNotifier {
   /// abertura so' volta a lembrar do backup antes da hora.
   Future<void> backupAvulso(int ms) => _mudarGosto(() {
     _backupAvulsoMs = ms;
-    if (_pastaDoBackup != null) return;
-    // sem o automatico, a falha guardada era de outro destes ([backupAvulsoFalhou])
+    // a do automatico so' sai quando ele der certo
+    if (!_falhaDoAvulso) return;
+    _falhaDoAvulso = false;
     _falhaDoBackup = null;
     _falhaDoBackupMs = null;
   }, 'do backup salvo em outro lugar');
@@ -486,6 +493,7 @@ class Preferencias extends ChangeNotifier {
       _mudarGosto(() {
         _falhaDoBackup = codigo;
         _falhaDoBackupMs = ms;
+        _falhaDoAvulso = true;
       }, 'do backup em outro lugar que falhou');
 
   /// O ultimo backup da pasta e' igual ao banco de agora: a data que foi esquecida, ou que esta' no futuro, vira a de

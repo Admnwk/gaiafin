@@ -128,6 +128,9 @@ class Sessao extends ChangeNotifier {
   /// Conta as leituras de [recarregar]: so' a ultima entra, e o [bloquear] invalida a que estiver no meio.
   int _leitura = 0;
 
+  /// Quantas vezes a tela saiu (bloqueou ou trocou de banco): quem comecou antes nao tem mais onde mostrar a falha.
+  int _saidas = 0;
+
   /// Ligar e desligar a biometria, um passo de cada vez e na ordem em que foram pedidos.
   Future<void> _filaDaBiometria = Future<void>.value();
 
@@ -510,6 +513,7 @@ class Sessao extends ChangeNotifier {
 
   /// A tela sai ANTES de fechar ou trocar o banco: nada fica tocavel enquanto isso, e a leitura no meio nao volta.
   void _sairDaTela() {
+    _saidas++;
     _leitura++;
     _deQuemUsa = false;
     _espaco = null;
@@ -955,7 +959,7 @@ class Sessao extends ChangeNotifier {
     if (pasta == null) {
       throw const Falha(codigo: 'backup.sem_pasta', esperaS: 0);
     }
-    await _tirarInacabados(pasta);
+    final semConta = await _tirarInacabados(pasta);
     final String feito;
     try {
       // a marca antes dos bytes: uma escrita no meio deixa a marca velha, e o proximo automatico grava de novo
@@ -1003,51 +1007,57 @@ class Sessao extends ChangeNotifier {
       }
       rethrow;
     }
-    if (!antesDeRestaurar) await _apagarOsVelhos(pasta, feito);
+    if (!antesDeRestaurar) await _apagarOsVelhos(pasta, feito, semConta);
   }
 
   /// O backup que o programa nao terminou de gravar (morreu no meio) fica na pasta com nome de backup e contaria entre os
-  /// [backupsGuardados], no lugar de um bom: sai o que nao confere. Nao lanca.
-  Future<void> _tirarInacabados(String pasta) async {
-    // o de outra pasta tambem se procura: a pasta que mudou de lugar tem outro endereco e os mesmos arquivos
-    final pedidos = {
-      for (final MapEntry(key: pedido, value: onde)
-          in preferencias.inacabados.entries)
-        if (onde.isNotEmpty) pedido: onde,
+  /// [backupsGuardados], no lugar de um bom: sai o que nao confere. Nao lanca. Devolve os pedidos sem resposta: o arquivo
+  /// deles nao entra na conta.
+  Future<Set<String>> _tirarInacabados(String pasta) async {
+    final inacabados = preferencias.inacabados;
+    // os de um banco que ja' saiu (sem pasta) nao se conferem mais
+    final semResposta = {
+      for (final MapEntry(key: pedido, value: onde) in inacabados.entries)
+        if (onde.isEmpty) pedido,
     };
-    if (pedidos.isEmpty) return;
-    // o que nao esta' na pasta em que ficou nao existe mais; o de outra pasta que nao esta' nesta continua anotado
+    final pedidos = inacabados.keys.toSet().difference(semResposta);
+    if (pedidos.isEmpty) return semResposta;
+    // o que nao esta' na pasta em que ficou nao existe mais
     final resolvidos = {
-      for (final MapEntry(key: pedido, value: onde) in pedidos.entries)
-        if (onde == pasta) pedido,
+      for (final pedido in pedidos)
+        if (inacabados[pedido] == pasta) pedido,
     };
-    final semResposta = <String>{};
     try {
       for (final backup in await destino.listar(pasta)) {
-        final deste = pedidos.keys
-            .where((p) => ehOPedido(backup.nome, p))
-            .toSet();
+        // o de outra pasta tambem se procura: a pasta que mudou de lugar tem outro endereco e os mesmos arquivos
+        final deste = pedidos.where((p) => ehOPedido(backup.nome, p)).toSet();
         if (deste.isEmpty) continue;
-        if (await _tirarSeNaoConfere(pasta, backup.nome)) {
-          resolvidos.addAll(deste);
-        } else {
-          semResposta.addAll(deste);
+        switch (await _tirarSeNaoConfere(pasta, backup.nome)) {
+          // o que confere aqui nao diz nada do que ficou na outra pasta: esse segue anotado
+          case true:
+            break;
+          case false:
+            resolvidos.addAll(deste);
+          case null:
+            semResposta.addAll(deste);
         }
       }
     } on Object catch (erro, pilha) {
       // CALADO-OK: os pedidos seguem anotados e o proximo backup tenta de novo; o de agora se faz do mesmo jeito
       if (erro is! Falha) _relatar(erro, pilha, 'ao tirar o backup inacabado');
-      return;
+      return {...semResposta, ...pedidos};
     }
     await preferencias.esquecerInacabados(resolvidos.difference(semResposta));
+    return semResposta;
   }
 
-  /// O arquivo confere e fica, ou nao e' um backup inteiro e sai. `false` se nao deu para saber ou para tirar.
-  Future<bool> _tirarSeNaoConfere(String pasta, String nome) async {
+  /// `true`: o arquivo confere e fica. `false`: nao e' um backup inteiro, e saiu. `null`: nao deu para saber ou para tirar.
+  Future<bool?> _tirarSeNaoConfere(String pasta, String nome) async {
     try {
       final bytes = await destino.ler(pasta, nome);
       try {
         await nucleo.conferirBackup(bytes);
+        return true;
       } on Falha catch (falha) {
         // so' sai o que foi lido e nao e' um backup inteiro; outra falha (o banco) nao diz isso
         if (falha.codigo != 'backup.ilegivel' &&
@@ -1055,31 +1065,34 @@ class Sessao extends ChangeNotifier {
           rethrow;
         }
         await destino.apagar(pasta, nome);
+        return false;
       }
-      return true;
     } on Object catch (erro, pilha) {
       // CALADO-OK: segue anotado, fora da conta dos guardados, e o proximo backup tenta de novo
       if (erro is! Falha) _relatar(erro, pilha, 'ao tirar o backup inacabado');
-      return false;
+      return null;
     }
   }
 
   /// Mantem na pasta os [backupsGuardados] automaticos mais novos DESTE aparelho, contando o [feito] agora, que nunca sai:
   /// outro aparelho pode gravar na mesma pasta, e os dele sao ele quem tira. O de data futura nao conta nem sai: ou o
   /// relogio ja' esteve adiantado, ou esta' atrasado agora e ele e' o mais recente, e daqui nao da' para saber qual. So'
-  /// apaga o que tem nome de backup deste aparelho E comeca como um backup. O inacabado que nao deu para conferir nao toma
-  /// o lugar de um bom.
-  Future<void> _apagarOsVelhos(String pasta, String feito) async {
+  /// apaga o que tem nome de backup deste aparelho E comeca como um backup. O inacabado que nao deu para conferir
+  /// ([semConta]) nao toma o lugar de um bom.
+  Future<void> _apagarOsVelhos(
+    String pasta,
+    String feito,
+    Set<String> semConta,
+  ) async {
     final aparelho = preferencias.aparelho;
     if (aparelho == null) return;
-    final inacabados = preferencias.inacabados.keys;
     try {
       final agoraMs = agora().millisecondsSinceEpoch;
       final achados = [
         for (final backup in await destino.listar(pasta))
           if (backup.nome != feito &&
               nomeDoAparelho(backup.nome, aparelho) &&
-              !inacabados.any((p) => ehOPedido(backup.nome, p)) &&
+              !semConta.any((p) => ehOPedido(backup.nome, p)) &&
               backup.modificadoMs <= agoraMs)
             backup,
       ];
@@ -1161,6 +1174,7 @@ class Sessao extends ChangeNotifier {
     // a hora dos dados, nao a de quando quem usa terminou de escolher o lugar
     final quando = agora().millisecondsSinceEpoch;
     final banco = _bancoDeAgora;
+    final saidas = _saidas;
     final bytes = await nucleo.fazerBackup();
     await nucleo.conferirBackup(bytes);
     try {
@@ -1168,8 +1182,8 @@ class Sessao extends ChangeNotifier {
         return false;
       }
     } on Object catch (erro) {
-      // a tela que pediu ja' saiu (bloqueou no meio): quem conta e' o aviso do Inicio
-      if (_fase != Fase.aberta) {
+      // a tela que pediu ja' saiu (bloqueou no meio, mesmo que ja' tenha aberto de novo): quem conta e' o aviso do Inicio
+      if (saidas != _saidas && identical(banco, _bancoDeAgora)) {
         await preferencias.backupAvulsoFalhou(
           codigo: erro is Falha ? erro.codigo : 'arquivo.falha',
           ms: quando,

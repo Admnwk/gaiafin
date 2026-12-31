@@ -331,6 +331,9 @@ class NucleoDeMentira with _Importacao, _Captura implements Nucleo {
   /// O sorteio da frase so' responde quando completar.
   Completer<void>? seguraSorteio;
 
+  /// A troca da senha do backup so' responde quando completar.
+  Completer<void>? seguraSenhaDoBackup;
+
   /// Lancado (uma vez) pela proxima troca de frase, com a de antes ainda valendo.
   Object? excecaoAoTrocarFrase;
 
@@ -1557,6 +1560,7 @@ class NucleoDeMentira with _Importacao, _Captura implements Nucleo {
   @override
   Future<void> definirSenhaDoBackup(String segredo, String? senha) async {
     _conferir(segredo);
+    await seguraSenhaDoBackup?.future;
     if (senha != null && !senhaDoBackupAceita(senha)) {
       throw const Falha(codigo: 'guarda.segredo_fraco', esperaS: 0);
     }

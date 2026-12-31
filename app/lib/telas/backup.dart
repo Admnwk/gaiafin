@@ -273,7 +273,7 @@ class TelaSenhaDoBackup extends StatefulWidget {
 }
 
 class _EstadoDaSenhaDoBackup extends State<TelaSenhaDoBackup>
-    with UmaDeCadaVez {
+    with UmaDeCadaVez, SemVoltar {
   String? _atual;
   final _senha = TextEditingController();
   final _repetida = TextEditingController();
@@ -292,7 +292,11 @@ class _EstadoDaSenhaDoBackup extends State<TelaSenhaDoBackup>
 
   Future<void> _definir(String? senha) => umaVez(() async {
     try {
-      await _sessao.definirSenhaDoBackup(_atual!, senha);
+      // espera na fila o backup que estiver no meio: quem saisse nao saberia se a senha valeu
+      await semVoltar(
+        // uma vez: aqui
+        () => _sessao.definirSenhaDoBackup(_atual!, senha),
+      );
     } on Falha catch (falha) {
       if (falha.codigo == 'guarda.segredo_errado' ||
           falha.codigo == 'guarda.aguarde') {
@@ -336,6 +340,10 @@ class _EstadoDaSenhaDoBackup extends State<TelaSenhaDoBackup>
 
   @override
   Widget build(BuildContext context) {
+    return PopScope(canPop: !preso, child: _tela(context));
+  }
+
+  Widget _tela(BuildContext context) {
     final tipo = _sessao.guarda?.tipo ?? TipoDeSegredo.pin;
     return Scaffold(
       appBar: AppBar(title: const Text('Senha do backup')),

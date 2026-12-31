@@ -44,7 +44,9 @@ class Arquivos(private val tela: ComponentActivity) {
         when (chamada.method) {
             "escolherPasta" -> escolherPasta(resposta)
             "pastaValida" -> foraDaTela(resposta) { pastaValida(pasta(chamada)) }
-            "gravar" -> foraDaTela(resposta) { gravar(pasta(chamada), nome(chamada), bytes(chamada)) }
+            "gravar" -> foraDaTela(resposta, { apagar(pasta(chamada), it) }) {
+                gravar(pasta(chamada), nome(chamada), bytes(chamada))
+            }
             "ler" -> foraDaTela(resposta) { ler(pasta(chamada), nome(chamada)) }
             "listar" -> foraDaTela(resposta) { listar(pasta(chamada)) }
             "apagar" -> foraDaTela(resposta) {
@@ -62,22 +64,24 @@ class Arquivos(private val tela: ComponentActivity) {
 
     /**
      * Faz [trabalho] fora da linha da tela e responde nela: a pasta pode ser de um servico na nuvem que demora. O que nao
-     * responde em [PRAZO_MS] vira falha, para o aplicativo nao esperar para sempre; a resposta que chegar depois nao conta.
+     * responde em [PRAZO_MS] vira falha, para o aplicativo nao esperar para sempre. O que terminar depois disso ja' foi dito
+     * como falha: [desfazer] tira o que ele deixou.
      */
-    private fun foraDaTela(resposta: MethodChannel.Result, trabalho: () -> Any?) {
+    private fun <T> foraDaTela(resposta: MethodChannel.Result, desfazer: (T) -> Unit = {}, trabalho: () -> T) {
         val linhaDaTela = Handler(Looper.getMainLooper())
         // so' a linha da tela mexe nisto
         var respondido = false
-        fun responder(entregar: () -> Unit) {
-            if (respondido) return
+        fun responder(entregar: () -> Unit): Boolean {
+            if (respondido) return false
             respondido = true
             entregar()
+            return true
         }
         linhaDaTela.postDelayed({ responder { resposta.error(FALHA, null, null) } }, PRAZO_MS)
         thread(name = "arquivos") {
-            var valor: Any? = null
+            var valor: Result<T>? = null
             val codigo = try {
-                valor = trabalho()
+                valor = Result.success(trabalho())
                 null
             } catch (e: IOException) {
                 // FileNotFoundException: a pasta ou o arquivo sumiu
@@ -91,8 +95,12 @@ class Arquivos(private val tela: ComponentActivity) {
                 // o servico caiu no meio: sem isto a falha derrubaria o aplicativo
                 FALHA
             }
+            val feito = valor
             linhaDaTela.post {
-                responder { if (codigo == null) resposta.success(valor) else resposta.error(codigo, null, null) }
+                val aTempo = responder {
+                    if (feito != null) resposta.success(feito.getOrNull()) else resposta.error(codigo ?: FALHA, null, null)
+                }
+                if (!aTempo && feito != null) thread(name = "desfazer") { feito.onSuccess { semFalhar { desfazer(it) } } }
             }
         }
     }
@@ -203,9 +211,12 @@ class Arquivos(private val tela: ComponentActivity) {
         saida.use { it.write(bytes) }
     }
 
-    private fun apagarSemFalhar(documento: Uri) {
+    private fun apagarSemFalhar(documento: Uri) =
+        semFalhar { DocumentsContract.deleteDocument(tela.contentResolver, documento) }
+
+    private fun semFalhar(apagar: () -> Unit) {
         try {
-            DocumentsContract.deleteDocument(tela.contentResolver, documento)
+            apagar()
         } catch (e: Exception) {
             // CALADO-OK: o aplicativo ve a falha da gravacao; o arquivo incompleto nao e' lido (o conteudo nao confere)
         }
@@ -256,7 +267,7 @@ class Arquivos(private val tela: ComponentActivity) {
             resposta.success(false)
             return
         }
-        foraDaTela(resposta) {
+        foraDaTela(resposta, { apagarSemFalhar(destino) }) {
             salvar(destino, bytes)
             true
         }
