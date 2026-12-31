@@ -149,6 +149,15 @@ class _SemResposta extends DestinoDeMentira {
   final pedido = Completer<String>();
   Completer<void>? seguraListar;
 
+  /// Responde, mas demora isto em cada pedido.
+  Duration? demora;
+
+  @override
+  Future<Uint8List> ler(String pasta, String nome) async {
+    if (demora case final demora?) await Future<void>.delayed(demora);
+    return super.ler(pasta, nome);
+  }
+
   @override
   Future<List<BackupNaPasta>> listar(String pasta) async {
     await seguraListar?.future;
@@ -156,8 +165,12 @@ class _SemResposta extends DestinoDeMentira {
   }
 
   @override
-  Future<String> gravar(String pasta, String nome, Uint8List bytes) =>
-      pedido.future;
+  Future<String> gravar(String pasta, String nome, Uint8List bytes) async {
+    final demora = this.demora;
+    if (demora == null) return pedido.future;
+    await Future<void>.delayed(demora);
+    return super.gravar(pasta, nome, bytes);
+  }
 }
 
 Future<(Sessao, _SemResposta)> _comPastaSemResposta(Banca b) async {
@@ -814,6 +827,23 @@ void main() {
       await tester.pump(prazoDaPasta);
     });
 
+    testWidgets('lenta, mas respondendo, o backup termina e conta', (
+      tester,
+    ) async {
+      final banca = Banca();
+      final (sessao, destino) = await _comPastaSemResposta(banca);
+      destino.demora = esperaDoBackupAoSair * 0.7;
+      unawaited(sessao.bloquear());
+      await tester.pump(destino.demora!);
+      await tester.pump(destino.demora!);
+      await tester.pump(destino.demora!);
+      await tester.pump(destino.demora!);
+      expect(sessao.fase, Fase.bloqueada);
+      expect(banca.preferencias.falhaDoBackup, isNull);
+      expect(banca.preferencias.ultimoBackupMs, isNotNull);
+      await tester.pump(prazoDaPasta);
+    });
+
     testWidgets('vira falha dita a quem pediu o backup', (tester) async {
       final banca = Banca();
       final (sessao, _) = await _comPastaSemResposta(banca);
@@ -876,6 +906,31 @@ void main() {
       expect(resposta, AppExitResponse.exit);
       expect(banca.cofre.chave!.first, 9, reason: 'a do banco restaurado');
       expect(banca.sessao.fase, Fase.bloqueada);
+    });
+
+    testWidgets('no meio da gravacao, espera por ela e nao pergunta', (
+      tester,
+    ) async {
+      final banca = await _aberta(tester);
+      await tocar(tester, find.text('Contas').last);
+      await tocar(tester, find.byKey(const Key('nova_conta')));
+      await tester.enterText(find.byKey(const Key('nome')), 'Viagem');
+      final gravar = banca.nucleo.seguraConta = Completer<void>();
+      await tester.tap(find.byKey(const Key('salvar')));
+      await tester.pump();
+      AppExitResponse? resposta;
+      unawaited(
+        tester.binding.handleRequestAppExit().then((r) => resposta = r),
+      );
+      await tester.pump(const Duration(seconds: 1));
+      expect(resposta, isNull);
+      expect(_pergunta, findsNothing);
+      gravar.complete();
+      await tester.pumpAndSettle();
+      expect(_pergunta, findsNothing);
+      expect(resposta, AppExitResponse.exit);
+      await digitar(tester, pin);
+      expect(banca.sessao.contas.map((c) => c.dados.nome), contains('Viagem'));
     });
 
     testWidgets('com a frase digitada no bloqueio, pergunta', (tester) async {

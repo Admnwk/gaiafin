@@ -582,12 +582,16 @@ class NucleoDeMentira
     return lidas;
   }
 
+  /// A gravacao da conta espera ate' completar.
+  Completer<void>? seguraConta;
+
   @override
   Future<Conta> salvarConta(
     String espaco,
     Conta? antes,
     DadosDaConta dados,
   ) async {
+    await seguraConta?.future;
     _gravar();
     if (antes == null) return _criarConta(espaco, dados);
     final atual = _atual(_dados.contas, antes.id, (c) => c.id);

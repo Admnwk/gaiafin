@@ -47,6 +47,9 @@ class Trava {
 mixin UmaDeCadaVez<T extends StatefulWidget> on State<T> {
   bool _ocupado = false;
   bool _saindo = false;
+
+  /// Completa quando a acao em curso termina, bem ou mal.
+  Completer<void>? _emCurso;
   final _porItem = Trava();
 
   /// Alguma acao desta tela esta' rodando (ou a tela esta' saindo depois de uma que deu certo).
@@ -65,6 +68,7 @@ mixin UmaDeCadaVez<T extends StatefulWidget> on State<T> {
   }) async {
     if (_ocupado || _saindo) return false;
     setState(() => _ocupado = true);
+    final fim = _emCurso = Completer<void>();
     var feito = false;
     try {
       await acao();
@@ -75,6 +79,7 @@ mixin UmaDeCadaVez<T extends StatefulWidget> on State<T> {
       if (mounted) (aoFalhar ?? _avisar)(erro);
     } finally {
       if (mounted && !_saindo) setState(() => _ocupado = false);
+      fim.complete();
     }
     return feito;
   }
@@ -147,6 +152,18 @@ mixin NaoPerdeODigitado<T extends StatefulWidget> on UmaDeCadaVez<T> {
   /// Algum formulario aberto tem o que perder (para o fechar da janela).
   static bool get haDigitado => _abertos.values.any((mudou) => mudou());
 
+  /// Espera as gravacoes que estao em curso nos formularios abertos: so' depois se sabe se o digitado ficou salvo.
+  static Future<void> terminarGravacoes() async {
+    while (true) {
+      final emCurso = [
+        for (final f in _abertos.keys.whereType<NaoPerdeODigitado>())
+          if (f._ocupado && !f._saindo && f.mudou) f._emCurso!.future,
+      ];
+      if (emCurso.isEmpty) return;
+      await Future.wait(emCurso);
+    }
+  }
+
   /// A [tela] que tem o proprio Voltar (sem este mixin) tambem conta para o fechar da janela, ate' [largar].
   static void vigiar(State tela, bool Function() mudou) =>
       _abertos[tela] = mudou;
@@ -171,7 +188,8 @@ mixin NaoPerdeODigitado<T extends StatefulWidget> on UmaDeCadaVez<T> {
     if (_abriu) return;
     _abriu = true;
     _aoAbrir = digitado;
-    vigiar(this, () => mudou);
+    // a que gravou e esta' saindo ja' nao tem o que perder
+    vigiar(this, () => mudou && !_saindo);
   }
 
   @override

@@ -52,7 +52,7 @@ class EntregaDosAvisos {
   final bool recomecada;
 }
 
-/// Quanto o bloqueio e o fechar da janela esperam pelo backup que esta' gravando. A pasta pode ser de um servico na nuvem
+/// Quanto o bloqueio e o fechar da janela esperam por uma resposta da pasta com o backup no meio. A pasta pode ser de um servico na nuvem
 /// que nao responde: passado isso a tela tranca, e o que ficou no meio se resolve no proximo backup.
 const Duration esperaDoBackupAoSair = Duration(seconds: 10);
 
@@ -100,7 +100,7 @@ class Sessao extends ChangeNotifier {
       launchUrl(endereco, mode: LaunchMode.externalApplication);
 
   /// Onde os backups sao gravados e de onde vem o backup a restaurar.
-  final DestinoDoBackup destino;
+  final DestinoComPrazo destino;
 
   /// A fila dos avisos do banco que o aparelho guardou com o aplicativo trancado.
   final AvisosDoAparelho avisos;
@@ -530,9 +530,18 @@ class Sessao extends ChangeNotifier {
     }
   }
 
-  /// Espera [feito] ate' o [limite]; `false` se ele ainda nao terminou (e segue por conta propria).
-  static Future<bool> _ate(Duration limite, Future<void> feito) =>
-      feito.then((_) => true).timeout(limite, onTimeout: () => false);
+  /// Espera o [backup] enquanto a pasta responde. `false` se ela passou [esperaDoBackupAoSair] calada (e ele segue por
+  /// conta propria).
+  Future<bool> _enquantoResponde(Future<void> backup) async {
+    final feito = backup.then((_) => true);
+    while (true) {
+      final antes = destino.respostas;
+      if (await feito.timeout(esperaDoBackupAoSair, onTimeout: () => false)) {
+        return true;
+      }
+      if (destino.respostas == antes) return false;
+    }
+  }
 
   /// Fecha o banco. Dos dados de exemplo, volta para onde o aparelho estava (primeira abertura ou bloqueio). O backup que
   /// a pasta nao responde nao segura a tela: passada a [esperaDoBackupAoSair], ela tranca e o aviso do backup conta.
@@ -553,7 +562,7 @@ class Sessao extends ChangeNotifier {
     // vale. Essas terminam (cada pedido a' pasta ja' tem prazo)
     if (_trocas.isNotEmpty) {
       await backup;
-    } else if (!await _ate(esperaDoBackupAoSair, backup)) {
+    } else if (!await _enquantoResponde(backup)) {
       _fechouSemResposta = true;
       await _anotarSemResposta();
     }

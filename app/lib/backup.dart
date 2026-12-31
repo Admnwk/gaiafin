@@ -144,15 +144,20 @@ const Duration prazoDaPasta = Duration(seconds: 150);
 /// O [destino] com hora para responder: a pasta que nao responde vira a falha `backup.sem_resposta`, em vez de prender
 /// quem espera. O que quem usa escolhe num seletor nao tem prazo.
 class DestinoComPrazo implements DestinoDoBackup {
-  const DestinoComPrazo(this.destino);
+  DestinoComPrazo(this.destino);
 
   final DestinoDoBackup destino;
 
-  static Future<T> _comPrazo<T>(Future<T> pedido) => pedido.timeout(
-    prazoDaPasta,
-    onTimeout: () =>
-        throw const Falha(codigo: 'backup.sem_resposta', esperaS: 0),
-  );
+  /// Quantas vezes a pasta ja' respondeu, bem ou mal: quem espera distingue a pasta lenta da que parou.
+  int respostas = 0;
+
+  Future<T> _comPrazo<T>(Future<T> pedido) => pedido
+      .whenComplete(() => respostas++)
+      .timeout(
+        prazoDaPasta,
+        onTimeout: () =>
+            throw const Falha(codigo: 'backup.sem_resposta', esperaS: 0),
+      );
 
   @override
   Future<String?> escolherPasta() => destino.escolherPasta();

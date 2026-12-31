@@ -140,6 +140,7 @@ const leiturasDaSessao = {
   'categoria',
   'backupAutomatico',
   'pastaDoBackupValida',
+  'terminarTrocas',
   'escolherBackup',
   'resumoDoBackup',
   'temSenhaDoBackup',
