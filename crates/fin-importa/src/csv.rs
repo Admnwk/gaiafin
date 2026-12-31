@@ -228,16 +228,19 @@ fn moeda_do_valor(cabecalho: &[String], valor: ColunaDeValor) -> NoCabecalho {
 
 /// A coluna que diz a moeda de cada linha.
 fn coluna_de_moeda(cabecalho: &[String]) -> Option<usize> {
-    cabecalho
-        .iter()
-        .position(|nome| ["moeda", "currency"].contains(&dobrar(nome.trim()).as_str()))
+    cabecalho.iter().position(|nome| {
+        let nome = dobrar(nome.trim());
+        ["moeda", "currency"].iter().any(|m| nome.starts_with(m))
+    })
 }
 
 /// A moeda escrita numa celula da coluna `Moeda`; `None` se for o real (`986` e' o numero dele) ou se estiver vazia.
 fn moeda_da_celula(celula: &str) -> Option<String> {
     let texto = celula.trim();
     let dobrado = dobrar(texto);
-    if texto.is_empty() || dobrado == "986" || fala_em_real(&dobrado) {
+    // `10,00` e' um valor, e nao o nome de uma moeda
+    let e_valor = texto.contains(|c: char| c.is_ascii_digit()) && texto.contains([',', '.']);
+    if texto.is_empty() || e_valor || dobrado == "986" || fala_em_real(&dobrado) {
         return None;
     }
     Some(match moeda_da_coluna(&dobrado) {

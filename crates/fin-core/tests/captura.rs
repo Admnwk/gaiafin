@@ -635,3 +635,24 @@ fn a_linha_que_ja_substituiu_um_aviso_nao_e_oferecida_ao_da_compra_seguinte() {
     let segundo = itens_do_aviso(&b, casa).remove(0);
     assert!(!segundo.tem_duvida(), "{segundo:?}");
 }
+
+#[test]
+fn a_linha_mandada_de_novo_em_outro_dia_nao_toma_o_lugar_do_aviso_de_outra_compra() {
+    let mut b = bancada();
+    let casa = espaco(&mut b.banco, "Casa").id;
+    let corrente = conta(&mut b.banco, casa, "Corrente").id;
+    b.banco
+        .guardar_fonte(PACOTE, corrente, "Banco Exemplo", true)
+        .expect("ligar");
+    let padaria = |dia: &str| [linha(dia, -1000, "PADARIA", "X")];
+    importar(&mut b.banco, casa, corrente, b"a", &padaria("2026-12-01"));
+    let primeira = b.banco.caixa(casa).expect("caixa")[0].id;
+    b.banco.confirmar_itens(&[primeira]).expect("confirmar");
+    b.banco
+        .receber_avisos(&[aviso("k1", "2026-12-02", "Compra de R$ 10,00 em BANCA")])
+        .expect("aviso");
+    let de_novo = importar(&mut b.banco, casa, corrente, b"b", &padaria("2026-12-02"));
+    assert_eq!((de_novo.novas, de_novo.substituidas), (1, 0));
+    // a linha pergunta, e a segunda compra continua esperando a decisao
+    assert_eq!(itens_do_aviso(&b, casa).len(), 1);
+}

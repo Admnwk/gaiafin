@@ -403,16 +403,23 @@ fn e_taxa(nome: &str) -> bool {
     contem(nome, &["cotacao", "cambio"])
 }
 
-/// `total`, `total (r$)`, `reais`: o valor inteiro em real, e nao uma parte dele (o IOF, uma tarifa).
+/// `total`, `total (r$)`, `reais`: o valor inteiro em real. Outra coluna que so' fala em real pode ser uma parte dele (o
+/// spread, o seguro), e entao fica o valor em outra moeda, que a leitura avisa.
 fn diz_o_total_em_real(nome: &str) -> bool {
-    (nome == "total" || fala_em_real(nome))
-        && !tem_a_palavra(
-            nome,
-            &[
-                "iof", "imposto", "impostos", "taxa", "taxas", "tarifa", "tarifas", "juros",
-                "multa", "encargo", "encargos", "desconto", "limite",
-            ],
-        )
+    !e_encargo(nome)
+        && (tem_a_palavra(nome, &["total", "convertido", "convertida"])
+            || ["real", "reais", "em real", "em reais"].contains(&nome))
+}
+
+/// Uma parte cobrada junto da compra: nunca e' o valor dela.
+fn e_encargo(nome: &str) -> bool {
+    tem_a_palavra(
+        nome,
+        &[
+            "iof", "imposto", "impostos", "taxa", "taxas", "tarifa", "tarifas", "juros", "multa",
+            "encargo", "encargos", "spread",
+        ],
+    )
 }
 
 fn e_numero(nome: &str) -> bool {
@@ -440,7 +447,13 @@ fn valor_pelo_nome(nomes: &[String], livres: &[usize]) -> Option<ColunaDeValor> 
             credito: numero(credito)?,
         });
     }
-    achar(&["valor", "quantia", "montante", "importancia"])
+    livres
+        .iter()
+        .copied()
+        .find(|&c| {
+            contem(&nomes[c], &["valor", "quantia", "montante", "importancia"])
+                && !e_encargo(&nomes[c])
+        })
         .or_else(|| {
             livres.iter().copied().find(|&c| {
                 ["r$", "brl"].contains(&nomes[c].trim_matches(|l: char| "() ".contains(l)))
@@ -869,8 +882,20 @@ mod testes {
                 "{nome}"
             );
         }
-        let texto = "Data;Loja;Valor (US$);IOF (R$)\n01/12/2026;A;10,00;0,38\n";
-        assert_eq!(valores(texto), (ColunaDeValor::Uma(2), vec![1000]));
+        for parte in [
+            "IOF (R$)",
+            "Valor IOF (R$)",
+            "Spread (R$)",
+            "Seguro (R$)",
+            "Anuidade (R$)",
+        ] {
+            let texto = format!("Data;Loja;Valor (US$);{parte}\n01/12/2026;A;10,00;0,38\n");
+            assert_eq!(
+                valores(&texto),
+                (ColunaDeValor::Uma(2), vec![1000]),
+                "{parte}"
+            );
+        }
         // a cotacao fala em real e nao e' valor nenhum
         let texto = "Data;Loja;US$;Cotação (R$);Total\n01/12/2026;A;10,00;5,50;55,00\n";
         assert_eq!(valores(texto), (ColunaDeValor::Uma(4), vec![5500]));
@@ -901,6 +926,8 @@ mod testes {
             // a moeda de cada linha: basta uma que nao seja o real
             ("Data;Loja;Moeda;Valor\n01/12/2026;A;BRL;1,00\n02/12/2026;B;usd;1,00\n", Some("USD")),
             ("Data;Loja;Moeda;Valor\n01/12/2026;A;COP;1,00\n", Some("COP")),
+            ("Data;Loja;Moeda da compra;Valor\n01/12/2026;A;USD;1,00\n", Some("USD")),
+            ("Data;Loja;Moeda estrangeira;Valor\n01/12/2026;A;10,00;55,00\n", None),
             ("Data;Loja;Moeda;Valor\n01/12/2026;A;R$;1,00\n02/12/2026;B;;1,00\n03/12/2026;C;986;1,00\n", None),
             ("Data;Loja;Moeda;Valor (R$)\n01/12/2026;A;USD;5,50\n", None),
             ("Moeda: USD\nData;Loja;Valor\n01/12/2026;A;1,00\n", Some("USD")),

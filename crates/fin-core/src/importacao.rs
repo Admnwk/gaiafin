@@ -592,6 +592,24 @@ fn ofertas(
     Ok(por_item)
 }
 
+/// O dia e o valor das linhas que a importacao pos na caixa, menos as que podem ser a que o banco ja' tinha mandado: essas
+/// perguntam, e o aviso pendente do mesmo valor pode ser de outra compra.
+fn novas_de_verdade(con: &Connection, importacao: Id) -> Result<Vec<(Data, Dinheiro)>, Erro> {
+    let mut consulta = con.prepare(&format!(
+        "{SELECAO_DA_CAIXA} WHERE importacao_id = ?1 AND situacao = 'pendente' ORDER BY id"
+    ))?;
+    let chegaram = consulta
+        .query_map([importacao.to_string()], pendente_da_linha)?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut novas = Vec::with_capacity(chegaram.len());
+    for item in chegaram {
+        if outro_valor(con, &item)?.is_none() {
+            novas.push((item.data, item.valor));
+        }
+    }
+    Ok(novas)
+}
+
 /// O dia e o valor dos avisos do aplicativo na conta que uma linha do extrato substituiu, entre os dois dias.
 fn substituidos(
     con: &Connection,
@@ -843,12 +861,7 @@ impl Banco {
                 ),
             )?;
         }
-        let novas: Vec<(Data, Dinheiro)> = do_extrato
-            .iter()
-            .zip(&plano)
-            .filter(|(_, p)| p.destino == Destino::Nova)
-            .map(|(l, _)| (l.data, l.valor))
-            .collect();
+        let novas = novas_de_verdade(&tx, importacao.id)?;
         let substituidas = substituir_avisos(&tx, conta.id, &novas, agora)?;
         tx.execute(
             "UPDATE importacao SET substituidas = ?2 WHERE id = ?1",
