@@ -11,7 +11,7 @@ use crate::banco::{novo_id, Banco};
 use crate::operacoes::{proximo_relogio, registrar};
 use crate::tabelas::{ler, Guardado, Tabela};
 use crate::Erro;
-use fin_tipos::{Campos, CamposEspaco, Espaco, Id, Registro};
+use fin_tipos::{Campos, CamposEspaco, Espaco, Id, Instante, Registro};
 use rusqlite::{Connection, TransactionBehavior};
 
 impl Banco {
@@ -105,7 +105,10 @@ pub(crate) fn mudar_na<T: Tabela>(
     espaco: Option<Id>,
     campos: T::Campos,
 ) -> Result<T, Erro> {
-    let campos = campos.normalizar()?;
+    let mut campos = campos.normalizar()?;
+    if alvo.is_none() {
+        campos = campos.ao_nascer(Instante::de_ms(agora));
+    }
     let relogio = proximo_relogio(con, agora)?;
     let (alvo, antes) = match alvo {
         Some(id) => (id, Some(ler::<T>(con, id)?.ok_or(Erro::NaoEncontrado)?)),

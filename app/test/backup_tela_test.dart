@@ -74,7 +74,7 @@ void main() {
         findsOneWidget,
       );
       expect(banca.destino.pastas[_pasta]!.keys, [
-        'gaiafin-2026-12-14-1001.gfbak',
+        'gaiafin_${banca.preferencias.aparelho}_2026-12-14-1001.gfbak',
       ]);
       expect(
         textoDe(tester, 'situacao_do_backup'),
@@ -290,7 +290,8 @@ void main() {
       await tester.enterText(find.byKey(const Key('segredo_atual')), pin);
       await tester.pumpAndSettle();
       await tocar(tester, find.byKey(const Key('confirmar_restaurar')));
-      expect(find.text('Backup restaurado.'), findsOneWidget);
+      // o backup era de outro aparelho: a frase do papel deixou de valer, e quem usa precisa saber
+      expect(find.textContaining('agora são as dele'), findsOneWidget);
       expect(banca.nucleo.lancados, isEmpty);
       expect(banca.nucleo.chaveDoBanco, 9);
       expect(

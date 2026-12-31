@@ -166,7 +166,9 @@ class TelaAjustes extends StatelessWidget {
               contentPadding: const .symmetric(horizontal: 20),
               leading: const Icon(Icons.key_outlined),
               title: const Text('Gerar uma frase de recuperação nova'),
-              subtitle: const Text('A frase antiga deixa de valer.'),
+              subtitle: const Text(
+                'Depois de anotada e conferida, a antiga deixa de valer.',
+              ),
               onTap: () => _abrir(context, TelaNovaFrase(sessao: sessao)),
             ),
             ListTile(
@@ -307,76 +309,86 @@ class TelaNovaFrase extends StatefulWidget {
 }
 
 class _EstadoDeNovaFrase extends State<TelaNovaFrase> {
+  /// O segredo que abriu esta tela: a troca, depois da anotacao conferida, pede ele de novo ao nucleo.
+  String _segredo = '';
   String? _frase;
   bool _conferindo = false;
 
+  Sessao get _sessao => widget.sessao;
+
+  @override
+  void dispose() {
+    _sessao.anotandoFrase = false;
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
-    final sessao = widget.sessao;
     final frase = _frase;
-    // a antiga ja' deixou de valer: sair sem anotar a nova perde as duas, e so' com o aviso aceito
     return PopScope(
       canPop: frase == null,
       onPopInvokedWithResult: (saiu, _) async {
-        if (saiu) return;
-        if (await _sairSemAnotar(context) && context.mounted) {
-          Navigator.pop(context);
-        }
+        // com o sorteio ou a troca em curso quem segura o Voltar e' o `PedirSegredo` ou a `ConferirFrase`
+        if (saiu || _trocando || _frase == null) return;
+        final sair = await querSairSemAnotar(
+          context,
+          'A frase antiga continua valendo. Esta, que ainda não foi conferida, se perde.',
+        );
+        if (sair && context.mounted) Navigator.pop(context);
       },
-      child: _tela(context, sessao, frase),
+      child: _tela(context, frase),
     );
   }
 
-  Future<bool> _sairSemAnotar(BuildContext context) async {
-    final sair = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Sair sem anotar?'),
-        content: const Text(
-          'A frase antiga já não vale. Saindo agora, esta também se perde, e só uma frase nova volta a proteger os seus dados.',
+  bool _trocando = false;
+
+  Future<void> _trocar(String frase) async {
+    _trocando = true;
+    try {
+      // uma vez: ConferirFrase._conferir
+      await _sessao.trocarFrase(_segredo, frase);
+    } finally {
+      _trocando = false;
+    }
+    if (!mounted) return;
+    final avisos = ScaffoldMessenger.of(context);
+    Navigator.pop(context);
+    avisos
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        const SnackBar(
+          content: Text('Frase nova valendo. A antiga não abre mais.'),
         ),
-        actions: [
-          TextButton(
-            key: const Key('sair_sem_anotar'),
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Sair'),
-          ),
-          FilledButton(
-            key: const Key('continuar_anotando'),
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Continuar anotando'),
-          ),
-        ],
-      ),
-    );
-    // CALADO-OK: dialogo fechado sem escolha (toque fora, voltar) = fica na frase, que continua na tela
-    return sair ?? false;
+      );
   }
 
-  Widget _tela(BuildContext context, Sessao sessao, String? frase) {
+  Widget _tela(BuildContext context, String? frase) {
     return Scaffold(
       appBar: AppBar(title: const Text('Frase de recuperação nova')),
       body: SafeArea(
         child: frase == null
             ? PedirSegredo(
-                tipo: sessao.guarda?.tipo ?? .pin,
+                tipo: _sessao.guarda?.tipo ?? .pin,
                 explicacao:
-                    'A frase nova substitui a antiga na hora: tenha papel e caneta por perto. Os backups já '
-                    'feitos continuam abrindo só com a frase antiga (ou com a senha do backup); com a pasta do '
-                    'backup escolhida, um backup novo, que abre com a frase nova, é gravado na hora.',
+                    'Tenha papel e caneta por perto. A frase nova só passa a valer depois de anotada e conferida; '
+                    'até lá, a antiga continua. Os backups já feitos abrem só com a frase da época deles (ou com a '
+                    'senha do backup); com a pasta do backup escolhida, um backup que abre com a frase nova é gravado '
+                    'na hora.',
                 aoConfirmar: (segredo) async {
                   // uma vez: PedirSegredo._confirmar
-                  final nova = await sessao.novaFrase(segredo);
-                  if (mounted) setState(() => _frase = nova);
+                  final nova = await _sessao.sortearFrase(segredo);
+                  if (!mounted) return;
+                  _sessao.anotandoFrase = true;
+                  setState(() {
+                    _segredo = segredo;
+                    _frase = nova;
+                  });
                 },
               )
             : _conferindo
             ? ConferirFrase(
                 frase: frase,
-                aoConferir: () async {
-                  await sessao.preferencias.marcarFrase(conferida: true);
-                  if (context.mounted) Navigator.pop(context);
-                },
+                aoConferir: () => _trocar(frase),
                 aoVerDeNovo: () => setState(() => _conferindo = false),
               )
             : MostrarFrase(

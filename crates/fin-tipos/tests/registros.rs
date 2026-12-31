@@ -1510,6 +1510,7 @@ fn recorrencia_cria_com_intervalo_1_e_altera_so_o_que_veio() {
             dia: None,
             inicio: dia("2026-12-05"),
             fim: None,
+            cadastro: None,
             criado_em: ANTES,
             alterado_em: ANTES,
             excluido: false,
@@ -2382,4 +2383,19 @@ fn transferencia_guarda_a_identidade_de_cada_lado_e_recusa_banco_sem_chave() {
     ] {
         assert!(vazia.normalizar().is_err());
     }
+}
+
+/// O cadastro e' o dia de verdade em que a conta fixa nasceu: entra na criacao, vai na mudanca e nao muda depois.
+#[test]
+fn o_cadastro_da_recorrencia_e_o_de_quando_ela_nasceu() {
+    let nasceu = campos_da_recorrencia().ao_nascer(ANTES);
+    let criada = nasceu.sobre(None, id(6), id(1), DEPOIS).expect("criar");
+    assert_eq!((criada.cadastro, criada.criado_em), (Some(ANTES), DEPOIS));
+    let json = serde_json::to_value(nasceu.mudanca()).expect("json");
+    assert_eq!(json["campos"]["cadastro"], ANTES.ms());
+    let mudada = campos_da_recorrencia()
+        .ao_nascer(DEPOIS)
+        .sobre(Some(&criada), id(6), id(1), DEPOIS)
+        .expect("alterar");
+    assert_eq!(mudada.cadastro, Some(ANTES));
 }

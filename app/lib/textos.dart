@@ -108,6 +108,7 @@ const Map<String, String> _erros = {
   'backup.sem_pasta': 'Escolha antes a pasta do backup.',
   'backup.sem_copia_do_atual':
       'Nada mudou: sem guardar antes os dados atuais, o backup não entra.',
+  'backup.mudou_no_meio': 'Nada foi restaurado: os dados mudaram enquanto o backup deles era salvo. Tente de novo.',
 };
 
 String textoDoErro(String codigo) =>

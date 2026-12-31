@@ -48,8 +48,13 @@ Future<void> _comPasta(Banca banca) async {
   expect(await banca.sessao.escolherPastaDoBackup(), isTrue);
 }
 
-List<String> _nomes(Banca banca) =>
-    banca.destino.pastas[_pasta]!.keys.toList()..sort();
+/// Os nomes da pasta, com o nome sorteado deste aparelho trocado por `meu`.
+List<String> _nomes(Banca banca) => [
+  for (final nome in banca.destino.pastas[_pasta]!.keys)
+    nome.replaceFirst('_${banca.preferencias.aparelho}_', '_meu_'),
+]..sort();
+
+String _doDia(DateTime instante) => nomeDoBackup('meu', instante);
 
 Future<String> _codigo(Future<Object?> Function() fazer) async {
   try {
@@ -63,11 +68,20 @@ Future<String> _codigo(Future<Object?> Function() fazer) async {
 void main() {
   test('o nome do backup leva a data e a hora do aparelho', () {
     expect(
-      nomeDoBackup(DateTime(2026, 3, 4, 5, 6)),
-      'gaiafin-2026-03-04-0506.gfbak',
+      nomeDoBackup('0a1b2c3d', DateTime(2026, 3, 4, 5, 6)),
+      'gaiafin_0a1b2c3d_2026-03-04-0506.gfbak',
     );
-    expect(nomeDeBackup('gaiafin-2026-03-04-0506 (1).gfbak'), isTrue);
-    expect(nomeDeBackup('gaiafin-2026-03-04-0506.gfbak.parcial'), isFalse);
+    expect(
+      nomeDoBackupDeAntes('0a1b2c3d', DateTime(2026, 3, 4, 5, 6)),
+      'gaiafin_0a1b2c3d-antes-de-restaurar_2026-03-04-0506.gfbak',
+    );
+    expect(nomeDeBackup('gaiafin_0a1b2c3d_2026-03-04-0506 (1).gfbak'), isTrue);
+    expect(nomeDeBackup('gaiafin-2026-03-04-0506.gfbak'), isTrue);
+    expect(
+      nomeDeBackup('gaiafin_0a1b2c3d_2026-03-04-0506.gfbak.parcial'),
+      isFalse,
+    );
+    expect(sortearAparelho(), matches(RegExp(r'^[0-9a-f]{8}$')));
     expect(nomeDeBackup('outro-2026.gfbak'), isFalse);
     expect(
       comecaComoBackup(Uint8List.fromList(utf8.encode('GAIAFIN-BACKUP\nx'))),
@@ -92,7 +106,7 @@ void main() {
 
       await _comPasta(banca);
       expect(banca.preferencias.pastaDoBackup, _pasta);
-      expect(_nomes(banca), ['gaiafin-2026-12-14-1000.gfbak']);
+      expect(_nomes(banca), ['gaiafin_meu_2026-12-14-1000.gfbak']);
       expect(
         banca.preferencias.ultimoBackupMs,
         banca.agora.millisecondsSinceEpoch,
@@ -112,7 +126,7 @@ void main() {
       banca.destino.lidoNoLugar = banca.nucleo.backupDeOutroAparelho();
 
       expect(await _codigo(banca.sessao.fazerBackup), 'backup.ilegivel');
-      expect(_nomes(banca), ['gaiafin-2026-12-14-1000.gfbak']);
+      expect(_nomes(banca), ['gaiafin_meu_2026-12-14-1000.gfbak']);
       expect(banca.preferencias.ultimoBackupMs, ultimo);
       expect(banca.preferencias.falhaDoBackup, 'backup.ilegivel');
       expect(banca.sessao.backupPedeAtencao, isTrue);
@@ -130,23 +144,23 @@ void main() {
       final banca = await _aberta();
       await _comPasta(banca);
       final pasta = banca.destino.pastas[_pasta]!;
-      // nome de backup, conteudo de outro programa, mais velho que todos: fica
-      pasta['gaiafin-2000-01-01-0000.gfbak'] = (
-        Uint8List.fromList(utf8.encode('nao sou backup')),
-        0,
-      );
+      // nome de backup deste aparelho, conteudo de outro programa, mais velho que todos: fica
+      final alheio = nomeDoBackup(banca.preferencias.aparelho!, DateTime(2000));
+      pasta[alheio] = (Uint8List.fromList(utf8.encode('nao sou backup')), 0);
       pasta['notas.txt'] = (Uint8List(3), 0);
       for (var i = 0; i < 9; i++) {
         banca.agora = banca.agora.add(const Duration(days: 1));
         await banca.sessao.fazerBackup();
       }
       final nomes = _nomes(banca);
-      expect(nomes, contains('gaiafin-2000-01-01-0000.gfbak'));
+      expect(nomes, contains('gaiafin_meu_2000-01-01-0000.gfbak'));
       expect(nomes, contains('notas.txt'));
-      final nossos = nomes.where((n) => n.startsWith('gaiafin-2026')).toList();
+      final nossos = nomes
+          .where((n) => n.startsWith('gaiafin_meu_2026'))
+          .toList();
       expect(nossos, hasLength(backupsGuardados));
-      expect(nossos.first, 'gaiafin-2026-12-17-1000.gfbak');
-      expect(nossos.last, 'gaiafin-2026-12-23-1000.gfbak');
+      expect(nossos.first, 'gaiafin_meu_2026-12-17-1000.gfbak');
+      expect(nossos.last, 'gaiafin_meu_2026-12-23-1000.gfbak');
     },
   );
 
@@ -162,10 +176,10 @@ void main() {
     for (var i = 1; i <= backupsGuardados + 2; i++) {
       banca.agora = hoje.add(Duration(days: i));
       await banca.sessao.fazerBackup();
-      expect(_nomes(banca), contains(nomeDoBackup(banca.agora)));
+      expect(_nomes(banca), contains(_doDia(banca.agora)));
     }
     expect(
-      _nomes(banca).where((n) => !n.startsWith('gaiafin-2028')),
+      _nomes(banca).where((n) => !n.startsWith('gaiafin_meu_2028')),
       hasLength(backupsGuardados),
     );
   });
@@ -181,12 +195,12 @@ void main() {
       for (var i = 1; i < backupsGuardados; i++) {
         banca.agora = hoje.add(Duration(days: i));
         await banca.sessao.fazerBackup();
-        recentes.add(nomeDoBackup(banca.agora));
+        recentes.add(_doDia(banca.agora));
       }
       for (var i = 30; i > 20; i--) {
         banca.agora = hoje.subtract(Duration(days: i));
         await banca.sessao.fazerBackup();
-        expect(_nomes(banca), contains(nomeDoBackup(banca.agora)));
+        expect(_nomes(banca), contains(_doDia(banca.agora)));
       }
       expect(_nomes(banca), containsAll(recentes));
     },
@@ -261,12 +275,12 @@ void main() {
       final hoje = banca.agora;
       banca.agora = hoje.add(const Duration(days: 30, hours: 12));
       await banca.sessao.fazerBackup();
-      final adiantado = nomeDoBackup(banca.agora);
+      final adiantado = _doDia(banca.agora);
       final certos = <String>[];
       for (var i = 24; i <= 30; i++) {
         banca.agora = hoje.add(Duration(days: i));
         await banca.sessao.fazerBackup();
-        certos.add(nomeDoBackup(banca.agora));
+        certos.add(_doDia(banca.agora));
       }
       expect(certos, hasLength(backupsGuardados));
       expect(_nomes(banca), unorderedEquals([...certos, adiantado]));
@@ -278,8 +292,8 @@ void main() {
     await _comPasta(banca);
     await banca.sessao.fazerBackup();
     expect(_nomes(banca), [
-      'gaiafin-2026-12-14-1000 (1).gfbak',
-      'gaiafin-2026-12-14-1000.gfbak',
+      'gaiafin_meu_2026-12-14-1000 (1).gfbak',
+      'gaiafin_meu_2026-12-14-1000.gfbak',
     ]);
   });
 
@@ -383,7 +397,10 @@ void main() {
   test('exportar confere e entrega ao seletor; desistir nao falha', () async {
     final banca = await _aberta();
     expect(await banca.sessao.exportarBackup(), isTrue);
-    expect(banca.destino.exportados.single.$1, 'gaiafin-2026-12-14-1000.gfbak');
+    expect(
+      banca.destino.exportados.single.$1,
+      'gaiafin_avulso_2026-12-14-1000.gfbak',
+    );
     banca.destino.desistirDeExportar = true;
     expect(await banca.sessao.exportarBackup(), isFalse);
   });
@@ -800,7 +817,7 @@ void main() {
         final banca = await _aberta();
         await _lancar(banca);
         await _comPasta(banca);
-        final antigo = _nomes(banca).single;
+        final antigo = banca.destino.pastas[_pasta]!.keys.single;
         await _lancar(banca, valor: -2500);
         final certo = banca.agora;
         banca.agora = certo.add(const Duration(days: 365));
@@ -923,7 +940,9 @@ void main() {
     final banca = await _aberta();
     await _comPasta(banca);
     banca.agora = banca.agora.add(const Duration(minutes: 1));
-    await banca.sessao.novaFrase(pin);
+    final frase = await banca.sessao.sortearFrase(pin);
+    expect(banca.nucleo.backupsFeitos, 1, reason: 'nada mudou ainda');
+    await banca.sessao.trocarFrase(pin, frase);
     expect(banca.nucleo.backupsFeitos, 2);
   });
 
@@ -1107,29 +1126,29 @@ void main() {
 
   group('achados da revisao 6884678', () {
     test(
-      'frase nova com o disco recusando: nada troca, a velha segue conferida',
+      'frase nova que o nucleo recusa: a velha vale e segue conferida',
       () async {
         final banca = await _aberta();
         await banca.preferencias.marcarFrase(conferida: true);
         final antes = banca.nucleo.frase;
-        banca.armazem.excecaoAoGravar = const FileSystemException('disco');
-        await expectLater(
-          banca.sessao.novaFrase(pin),
-          throwsA(isA<FileSystemException>()),
+        expect(
+          await _codigo(() => banca.sessao.sortearFrase('99999999')),
+          'guarda.segredo_errado',
+        );
+        final nova = await banca.sessao.sortearFrase(pin);
+        banca.nucleo.excecaoAoTrocarFrase = const Falha(
+          codigo: 'arquivo.falha',
+          esperaS: 0,
+        );
+        expect(
+          await _codigo(() => banca.sessao.trocarFrase(pin, nova)),
+          'arquivo.falha',
         );
         expect(banca.nucleo.frase, antes);
         expect(banca.preferencias.fraseConferida, isTrue);
         expect(banca.armazem.valores['frase_conferida'], isTrue);
       },
     );
-
-    test('frase nova com o PIN errado: a velha segue conferida', () async {
-      final banca = await _aberta();
-      await banca.preferencias.marcarFrase(conferida: true);
-      await expectLater(banca.sessao.novaFrase('999999'), throwsA(anything));
-      expect(banca.preferencias.fraseConferida, isTrue);
-      expect(banca.armazem.valores['frase_conferida'], isTrue);
-    });
 
     test(
       'restaurar na primeira vez com o disco recusando: abre o banco do backup',
@@ -1356,30 +1375,33 @@ void main() {
       expect(banca.sessao.falhaQueFechou, isNotNull);
     });
 
-    test('bloqueou com o seletor aberto e a preferencia nao gravou: o bloqueio diz', () async {
-      final banca = await _aberta();
-      final seletor = banca.destino.seguraExportar = Completer<void>();
-      final restaurando = expectLater(
-        banca.sessao.restaurarPorCima(
-          banca.nucleo.backupDeOutroAparelho(
-            senha: 'uma senha longa do backup',
+    test(
+      'bloqueou com o seletor aberto: nada muda, e o bloqueio diz',
+      () async {
+        final banca = await _aberta();
+        await banca.preferencias.marcarFrase(conferida: true);
+        final seletor = banca.destino.seguraExportar = Completer<void>();
+        final restaurando = expectLater(
+          banca.sessao.restaurarPorCima(
+            banca.nucleo.backupDeOutroAparelho(
+              senha: 'uma senha longa do backup',
+            ),
+            AberturaDoBackup.senha,
+            'uma senha longa do backup',
+            pin,
           ),
-          AberturaDoBackup.senha,
-          'uma senha longa do backup',
-          pin,
-        ),
-        throwsA(isA<FileSystemException>()),
-      );
-      await pumpEventQueue();
-      await banca.sessao.bloquear();
-      banca.armazem
-        ..aceitasAntesDeRecusar = 1
-        ..excecaoAoGravar = const FileSystemException('disco');
-      seletor.complete();
-      await restaurando;
-      expect(banca.sessao.fase, Fase.bloqueada);
-      expect(banca.sessao.falhaQueFechou, isA<FileSystemException>());
-    });
+          throwsA(isA<Falha>()),
+        );
+        await pumpEventQueue();
+        await banca.sessao.bloquear();
+        seletor.complete();
+        await restaurando;
+        expect(banca.sessao.fase, Fase.bloqueada);
+        expect(banca.sessao.falhaQueFechou, isA<Falha>());
+        expect(banca.preferencias.fraseConferida, isTrue);
+        expect(banca.nucleo.chaveDoBanco, 7);
+      },
+    );
 
     test('bloqueou enquanto o banco respondia: o bloqueio diz', () async {
       final banca = await _aberta();

@@ -12,7 +12,7 @@ use fin_tipos::Relogio;
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 
 /// A versao do desenho das tabelas que este programa conhece.
-pub const ESQUEMA: u32 = 9;
+pub const ESQUEMA: u32 = 10;
 
 type Passo = fn(&Transaction<'_>) -> Result<(), Erro>;
 
@@ -27,6 +27,7 @@ const PASSOS: [Passo; ESQUEMA as usize] = [
     transferencia_do_extrato,
     captura,
     nota_lida,
+    cadastro_da_fixa,
 ];
 
 /// Leva o arquivo ate' o desenho de tabelas deste programa.
@@ -519,6 +520,22 @@ fn nota_lida(tx: &Transaction<'_>) -> Result<(), Erro> {
             lida_em INTEGER NOT NULL
         ) STRICT, WITHOUT ROWID;
         CREATE INDEX nota_lida_loja ON nota_lida (espaco_id, cnpj, lida_em);",
+    )?;
+    Ok(())
+}
+
+/// Versao 10: a conta fixa guarda quando foi cadastrada, pela hora do aparelho. O `criado_em` vem do relogio das
+/// operacoes, que nao volta: num banco que ja' viu a data adiantada ele fica no futuro, e a conta fixa sumia da agenda.
+/// A que esta' assim passa a contar de agora; nas outras o `criado_em` continua valendo.
+fn cadastro_da_fixa(tx: &Transaction<'_>) -> Result<(), Erro> {
+    tx.execute_batch("ALTER TABLE recorrencia ADD COLUMN cadastro INTEGER;")?;
+    let agora = banco::agora_ms();
+    tx.execute(
+        "UPDATE recorrencia SET cadastro = ?1 WHERE criado_em > ?2",
+        (
+            agora,
+            agora.saturating_add(crate::operacoes::TOLERANCIA_DO_RELOGIO_MS),
+        ),
     )?;
     Ok(())
 }

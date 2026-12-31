@@ -6,6 +6,8 @@ package io.github.admnwk.gaiafin
 
 import android.content.Intent
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import androidx.activity.ComponentActivity
@@ -15,6 +17,7 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.FileNotFoundException
 import java.io.IOException
+import kotlin.concurrent.thread
 
 /**
  * A pasta dos backups e o arquivo exportado, pelo seletor do sistema: sem pedir acesso aos arquivos do aparelho.
@@ -38,29 +41,71 @@ class Arquivos(private val tela: ComponentActivity) {
         )
 
     fun atender(chamada: MethodCall, resposta: MethodChannel.Result) {
-        try {
-            when (chamada.method) {
-                "escolherPasta" -> escolherPasta(resposta)
-                "pastaValida" -> resposta.success(pastaValida(pasta(chamada)))
-                "gravar" -> resposta.success(gravar(pasta(chamada), nome(chamada), bytes(chamada)))
-                "ler" -> resposta.success(ler(pasta(chamada), nome(chamada)))
-                "listar" -> resposta.success(listar(pasta(chamada)))
-                "apagar" -> {
-                    apagar(pasta(chamada), nome(chamada))
-                    resposta.success(null)
+        when (chamada.method) {
+            "escolherPasta" -> escolherPasta(resposta)
+            "pastaValida" -> foraDaTela(resposta) { pastaValida(pasta(chamada)) }
+            "gravar" -> {
+                var novo: Uri? = null
+                // pelo endereco do que se criou, nao pelo nome: outro backup pode ter o mesmo
+                foraDaTela(resposta, { novo?.let { apagarSemFalhar(it) } }) {
+                    gravar(pasta(chamada), nome(chamada), bytes(chamada)) { novo = it }
                 }
-                "exportar" -> exportar(nome(chamada), bytes(chamada), resposta)
-                else -> resposta.notImplemented()
             }
-        } catch (e: SecurityException) {
-            resposta.error(PASTA_PERDIDA, null, null)
-        } catch (e: FileNotFoundException) {
-            resposta.error(PASTA_PERDIDA, null, null)
-        } catch (e: IllegalArgumentException) {
-            // pasta que o provedor nao reconhece mais (apagada, cartao removido)
-            resposta.error(PASTA_PERDIDA, null, null)
-        } catch (e: IOException) {
-            resposta.error(FALHA, null, null)
+            "ler" -> foraDaTela(resposta) { ler(pasta(chamada), nome(chamada)) }
+            "listar" -> foraDaTela(resposta) { listar(pasta(chamada)) }
+            "apagar" -> foraDaTela(resposta) {
+                apagar(pasta(chamada), nome(chamada))
+                null
+            }
+            "exportar" -> try {
+                exportar(nome(chamada), bytes(chamada), resposta)
+            } catch (e: IOException) {
+                resposta.error(FALHA, null, null)
+            }
+            else -> resposta.notImplemented()
+        }
+    }
+
+    /**
+     * Faz [trabalho] fora da linha da tela e responde nela: a pasta pode ser de um servico na nuvem que demora. O que nao
+     * responde em [PRAZO_MS] vira falha, para o aplicativo nao esperar para sempre. O que terminar depois disso ja' foi dito
+     * como falha: [desfazer] tira o que ele deixou.
+     */
+    private fun <T> foraDaTela(resposta: MethodChannel.Result, desfazer: (T) -> Unit = {}, trabalho: () -> T) {
+        val linhaDaTela = Handler(Looper.getMainLooper())
+        // so' a linha da tela mexe nisto
+        var respondido = false
+        fun responder(entregar: () -> Unit): Boolean {
+            if (respondido) return false
+            respondido = true
+            entregar()
+            return true
+        }
+        linhaDaTela.postDelayed({ responder { resposta.error(FALHA, null, null) } }, PRAZO_MS)
+        thread(name = "arquivos") {
+            var valor: Result<T>? = null
+            val codigo = try {
+                valor = Result.success(trabalho())
+                null
+            } catch (e: IOException) {
+                // FileNotFoundException: a pasta ou o arquivo sumiu
+                if (e is FileNotFoundException) PASTA_PERDIDA else FALHA
+            } catch (e: SecurityException) {
+                PASTA_PERDIDA
+            } catch (e: IllegalArgumentException) {
+                // pasta que o provedor nao reconhece mais (apagada, cartao removido)
+                PASTA_PERDIDA
+            } catch (e: RuntimeException) {
+                // o servico caiu no meio: sem isto a falha derrubaria o aplicativo
+                FALHA
+            }
+            val feito = valor
+            linhaDaTela.post {
+                val aTempo = responder {
+                    if (feito != null) resposta.success(feito.getOrNull()) else resposta.error(codigo ?: FALHA, null, null)
+                }
+                if (!aTempo && feito != null) thread(name = "desfazer") { feito.onSuccess { semFalhar { desfazer(it) } } }
+            }
         }
     }
 
@@ -152,15 +197,17 @@ class Arquivos(private val tela: ComponentActivity) {
     }
 
     /** Cria o arquivo (o sistema acrescenta " (1)" se o nome ja' existir) e devolve o nome com que ficou. */
-    private fun gravar(pasta: Uri, nome: String, bytes: ByteArray): String {
+    private fun gravar(pasta: Uri, nome: String, bytes: ByteArray, criado: (Uri) -> Unit): String {
         val novo = DocumentsContract.createDocument(tela.contentResolver, documentoDaPasta(pasta), TIPO, nome)
             ?: throw IOException()
+        criado(novo)
+        var inteiro = false
         try {
             escrever(novo, bytes)
-        } catch (e: IOException) {
-            // o pedaco gravado sai; a falha volta para o aplicativo
-            apagarSemFalhar(novo)
-            throw e
+            inteiro = true
+        } finally {
+            // o pedaco gravado sai, qualquer que seja a falha do servico; ela volta para o aplicativo
+            if (!inteiro) apagarSemFalhar(novo)
         }
         return nomeDe(novo) ?: nome
     }
@@ -170,9 +217,12 @@ class Arquivos(private val tela: ComponentActivity) {
         saida.use { it.write(bytes) }
     }
 
-    private fun apagarSemFalhar(documento: Uri) {
+    private fun apagarSemFalhar(documento: Uri) =
+        semFalhar { DocumentsContract.deleteDocument(tela.contentResolver, documento) }
+
+    private fun semFalhar(apagar: () -> Unit) {
         try {
-            DocumentsContract.deleteDocument(tela.contentResolver, documento)
+            apagar()
         } catch (e: Exception) {
             // CALADO-OK: o aplicativo ve a falha da gravacao; o arquivo incompleto nao e' lido (o conteudo nao confere)
         }
@@ -191,6 +241,10 @@ class Arquivos(private val tela: ComponentActivity) {
 
     private fun ler(pasta: Uri, nome: String): ByteArray {
         val documento = achar(pasta, nome) ?: throw FileNotFoundException()
+        return lerTudo(documento)
+    }
+
+    private fun lerTudo(documento: Uri): ByteArray {
         val entrada = tela.contentResolver.openInputStream(documento) ?: throw IOException()
         return entrada.use { it.readBytes() }
     }
@@ -219,14 +273,25 @@ class Arquivos(private val tela: ComponentActivity) {
             resposta.success(false)
             return
         }
+        foraDaTela(resposta, { apagarSemFalhar(destino) }) {
+            salvar(destino, bytes)
+            true
+        }
+    }
+
+    /** Escreve no destino escolhido, rele e compara; o que nao ficou inteiro sai. */
+    private fun salvar(destino: Uri, bytes: ByteArray) {
         try {
             escrever(destino, bytes)
-            resposta.success(true)
+            // o destino pode aceitar a escrita e guardar so' um pedaco
+            if (!lerTudo(destino).contentEquals(bytes)) throw IOException()
         } catch (e: IOException) {
             apagarSemFalhar(destino)
-            resposta.error(FALHA, null, null)
-        } catch (e: SecurityException) {
-            resposta.error(FALHA, null, null)
+            throw IOException(e.message)
+        } catch (e: RuntimeException) {
+            // o servico recusou ou caiu no meio. Nao ha' "pasta perdida" aqui: o lugar foi escolhido agora
+            apagarSemFalhar(destino)
+            throw IOException(e.message)
         }
     }
 
@@ -235,5 +300,8 @@ class Arquivos(private val tela: ComponentActivity) {
         private const val TIPO = "application/octet-stream"
         private const val PASTA_PERDIDA = "backup.pasta_perdida"
         private const val FALHA = "arquivo.falha"
+
+        /** Quanto se espera pela pasta ou pelo destino escolhido. */
+        private const val PRAZO_MS = 120_000L
     }
 }

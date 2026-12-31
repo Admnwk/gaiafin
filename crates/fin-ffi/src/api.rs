@@ -249,7 +249,8 @@ pub fn segredo_aceito(segredo: String, tipo: TipoDeSegredo) -> bool {
 }
 
 /// Primeira abertura: cria a guarda e o banco, deixa a sessao aberta e devolve a frase de recuperacao (as 24
-/// palavras separadas por um espaco). A frase so' existe nesta resposta.
+/// palavras separadas por um espaco). A frase so' existe nesta resposta: se o banco nao nasce, a guarda e' desfeita e a
+/// tentativa seguinte comeca do zero, com outra frase.
 ///
 /// # Errors
 /// A [`Falha`] com o codigo do erro do nucleo.
@@ -260,7 +261,12 @@ pub fn criar_guarda(pasta: String, segredo: String, tipo: TipoDeSegredo) -> Resu
         .and_then(|()| guarda.criar(&segredo, tipo.into()));
     segredo.zeroize();
     let (chave, frase) = criada?;
-    criar_sessao(&pasta, chave)?;
+    if let Err(falha) = criar_sessao(&pasta, chave) {
+        // a guarda que nao saiu abre pelo segredo, e o aplicativo pede uma frase nova enquanto nenhuma foi conferida
+        // CALADO-OK: a falha do banco, logo abaixo, e' a que aparece
+        let _ = guarda.desfazer_criacao();
+        return Err(falha);
+    }
     Ok(frase.texto().to_string())
 }
 
@@ -322,15 +328,28 @@ pub fn trocar_segredo(
     Ok(trocado?)
 }
 
-/// Sorteia outra frase de recuperacao e a devolve; a anterior deixa de abrir. Pede o PIN ou a senha.
+/// Sorteia uma frase de recuperacao para quem usa anotar. Pede o PIN ou a senha. A frase de antes continua abrindo ate'
+/// [`trocar_frase`].
 ///
 /// # Errors
 /// A [`Falha`] com o codigo do erro do nucleo.
-pub fn nova_frase(pasta: String, segredo: String) -> Result<String, Falha> {
+pub fn sortear_frase(pasta: String, segredo: String) -> Result<String, Falha> {
     let mut segredo = segredo;
-    let frase = guarda_da(&pasta).nova_frase(&segredo, agora_ms());
+    let frase = guarda_da(&pasta).sortear_frase(&segredo, agora_ms());
     segredo.zeroize();
     Ok(frase?.texto().to_string())
+}
+
+/// Passa a valer a frase anotada e conferida; a anterior deixa de abrir. Pede o PIN ou a senha.
+///
+/// # Errors
+/// A [`Falha`] com o codigo do erro do nucleo.
+pub fn trocar_frase(pasta: String, segredo: String, frase: String) -> Result<(), Falha> {
+    let (mut segredo, mut frase) = (segredo, frase);
+    let trocada = guarda_da(&pasta).trocar_frase(&segredo, &frase, agora_ms());
+    segredo.zeroize();
+    frase.zeroize();
+    Ok(trocada?)
 }
 
 /// As palavras da lista da frase que comecam pelo trecho digitado.
@@ -823,6 +842,77 @@ pub fn criar_espaco(nome: String, tipo: TipoDeEspaco) -> Result<Espaco, Falha> {
     })
 }
 
+/// Uma categoria do comeco do banco, com o nome das partes dela.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CategoriaDeComeco {
+    /// A categoria.
+    pub dados: DadosDaCategoria,
+    /// O nome de cada parte.
+    pub partes: Vec<String>,
+}
+
+/// Os espacos, do mais antigo para o mais novo. O banco sem nenhum ganha o primeiro, pessoal, com a conta e as
+/// categorias dadas, numa gravacao so'; o que ficou sem conta ou sem categoria nenhuma numa abertura cortada, tambem.
+///
+/// # Errors
+/// `sessao.fechada` sem sessao aberta; ou a [`Falha`] com o codigo do erro do nucleo.
+pub fn garantir_comeco(
+    nome: String,
+    conta: DadosDaConta,
+    categorias: Vec<CategoriaDeComeco>,
+) -> Result<Vec<Espaco>, Falha> {
+    com_banco(|banco| {
+        let espaco = tipos::CamposEspaco {
+            nome: Some(nome),
+            tipo: Some(TipoDeEspaco::Pessoal.into()),
+            excluido: None,
+        };
+        let conta = campos_da_conta(conta)?;
+        let categorias = categorias
+            .into_iter()
+            .map(|c| {
+                Ok(fin_core::CategoriaDeComeco {
+                    campos: campos_da_categoria(c.dados)?,
+                    partes: c.partes,
+                })
+            })
+            .collect::<Result<Vec<_>, Erro>>()?;
+        let espacos = banco.garantir_comeco(espaco, conta, &categorias)?;
+        Ok(espacos.into_iter().map(Espaco::from).collect())
+    })
+}
+
+/// Os campos de uma conta que nasce com o que quem usa preencheu.
+fn campos_da_conta(dados: DadosDaConta) -> Result<tipos::CamposConta, Erro> {
+    Ok(tipos::CamposConta {
+        nome: Some(dados.nome),
+        tipo: Some(dados.tipo.into()),
+        saldo_inicial: Some(Dinheiro::de_centavos(dados.saldo_inicial)),
+        arquivada: Some(dados.arquivada),
+        cor: Some(dados.cor),
+        icone: Some(dados.icone),
+        dia_fechamento: Some(dados.dia_fechamento),
+        dia_vencimento: Some(dados.dia_vencimento),
+        limite: Some(dados.limite.map(Dinheiro::de_centavos)),
+        conta_pagamento: Some(id_opcional(dados.conta_pagamento.as_ref())?),
+        ref_banco: None,
+        excluido: None,
+    })
+}
+
+/// Os campos de uma categoria que nasce com o que quem usa preencheu.
+fn campos_da_categoria(dados: DadosDaCategoria) -> Result<tipos::CamposCategoria, Erro> {
+    Ok(tipos::CamposCategoria {
+        nome: Some(dados.nome),
+        natureza: Some(dados.natureza.into()),
+        pai: Some(id_opcional(dados.pai.as_ref())?),
+        arquivada: Some(dados.arquivada),
+        cor: Some(dados.cor),
+        icone: Some(dados.icone),
+        excluido: None,
+    })
+}
+
 /// As contas do espaco (as arquivadas tambem), da mais antiga para a mais nova.
 ///
 /// # Errors
@@ -844,11 +934,11 @@ pub fn salvar_conta(
     dados: DadosDaConta,
 ) -> Result<Conta, Falha> {
     com_banco(|banco| {
-        let tipo: tipos::TipoConta = dados.tipo.into();
-        let saldo_inicial = Dinheiro::de_centavos(dados.saldo_inicial);
-        let limite = dados.limite.map(Dinheiro::de_centavos);
-        let conta_pagamento = id_opcional(dados.conta_pagamento.as_ref())?;
         let gravada: tipos::Conta = if let Some(id) = id {
+            let tipo: tipos::TipoConta = dados.tipo.into();
+            let saldo_inicial = Dinheiro::de_centavos(dados.saldo_inicial);
+            let limite = dados.limite.map(Dinheiro::de_centavos);
+            let conta_pagamento = id_opcional(dados.conta_pagamento.as_ref())?;
             let id = id_de(&id)?;
             let atual: tipos::Conta = banco.obter(id)?;
             let campos = tipos::CamposConta {
@@ -872,21 +962,7 @@ pub fn salvar_conta(
                 banco.alterar(id, campos)?
             }
         } else {
-            let campos = tipos::CamposConta {
-                nome: Some(dados.nome),
-                tipo: Some(tipo),
-                saldo_inicial: Some(saldo_inicial),
-                arquivada: Some(dados.arquivada),
-                cor: Some(dados.cor),
-                icone: Some(dados.icone),
-                dia_fechamento: Some(dados.dia_fechamento),
-                dia_vencimento: Some(dados.dia_vencimento),
-                limite: Some(limite),
-                conta_pagamento: Some(conta_pagamento),
-                ref_banco: None,
-                excluido: None,
-            };
-            banco.criar(id_de(&espaco)?, campos)?
+            banco.criar(id_de(&espaco)?, campos_da_conta(dados)?)?
         };
         Ok(gravada.into())
     })
@@ -913,9 +989,9 @@ pub fn salvar_categoria(
     dados: DadosDaCategoria,
 ) -> Result<Categoria, Falha> {
     com_banco(|banco| {
-        let natureza: tipos::Natureza = dados.natureza.into();
-        let pai = id_opcional(dados.pai.as_ref())?;
         let gravada: tipos::Categoria = if let Some(id) = id {
+            let natureza: tipos::Natureza = dados.natureza.into();
+            let pai = id_opcional(dados.pai.as_ref())?;
             let id = id_de(&id)?;
             let atual: tipos::Categoria = banco.obter(id)?;
             let campos = tipos::CamposCategoria {
@@ -933,16 +1009,7 @@ pub fn salvar_categoria(
                 banco.alterar(id, campos)?
             }
         } else {
-            let campos = tipos::CamposCategoria {
-                nome: Some(dados.nome),
-                natureza: Some(natureza),
-                pai: Some(pai),
-                arquivada: Some(dados.arquivada),
-                cor: Some(dados.cor),
-                icone: Some(dados.icone),
-                excluido: None,
-            };
-            banco.criar(id_de(&espaco)?, campos)?
+            banco.criar(id_de(&espaco)?, campos_da_categoria(dados)?)?
         };
         Ok(gravada.into())
     })
@@ -1344,6 +1411,8 @@ pub fn salvar_conta_fixa(
                 inicio: mudou(inicio, &atual.inicio),
                 fim: mudou(fim, &atual.fim),
                 excluido: None,
+                // quem diz quando ela nasceu e' o nucleo
+                cadastro: None,
             };
             if campos == tipos::CamposRecorrencia::default() {
                 atual
@@ -1362,6 +1431,8 @@ pub fn salvar_conta_fixa(
                 inicio: Some(inicio),
                 fim: Some(fim),
                 excluido: None,
+                // quem diz quando ela nasceu e' o nucleo
+                cadastro: None,
             };
             banco.criar(id_de(&espaco)?, campos)?
         };

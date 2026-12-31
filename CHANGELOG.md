@@ -10,9 +10,29 @@ O formato segue a ideia de um registro por versão, do mais novo para o mais ant
   errado.
 - OpenSSL 4.0.4 na cifra do banco, no lugar do 3.6.3, que saiu do suporte. O banco e o backup de antes abrem do mesmo
   jeito.
+- O nome do backup automático diz de que aparelho ele é, e cada aparelho guarda os 7 dele: dois na mesma pasta não
+  apagam mais os backups um do outro. Os backups gravados pelas versões anteriores continuam abrindo e ficam na pasta;
+  o aplicativo não os apaga mais.
+- A frase de recuperação nova só passa a valer depois de anotada e conferida; até lá, a antiga continua. Com a frase na
+  tela, o bloqueio por falta de uso espera 15 minutos.
 
 ### Corrigido
 
+- Restaurar com o PIN ou a frase errados não grava nem apaga mais nada na pasta do backup. O backup feito antes de uma
+  restauração tem nome próprio e nunca é apagado pelo aplicativo.
+- Restaurar um backup destes mesmos dados mantém a frase de recuperação e a senha do backup de agora; antes, voltavam as
+  da época do backup. No backup de outro aparelho passam a valer as dele, e a tela diz.
+- O backup que ficou pela metade porque o programa parou no meio da gravação sai da pasta no próximo backup, em vez de
+  contar como um dos 7.
+- O backup salvo em outro lugar é relido e comparado antes de aparecer como salvo. No Windows, o arquivo que já existia
+  com o mesmo nome só é trocado depois de o novo estar inteiro.
+- A primeira abertura interrompida não deixa mais o aplicativo sem conta ou sem categorias, nem a frase de recuperação
+  sem aparecer. Voltar com a frase na tela pergunta antes de fechar.
+- Voltar enquanto o PIN, a senha ou a frase estão sendo gravados espera a gravação, e a tela diz o que aconteceu.
+- Enter com o campo da senha vazio não conta mais como tentativa errada.
+- Os dados de exemplo que não abrem levam de volta à tela de bloqueio, com o motivo; antes, a tela continuava aberta sobre
+  o banco de exemplo.
+- Conta fixa criada com o relógio do aparelho adiantado não deixa mais de aparecer depois de o relógio ser acertado.
 - O arquivo dos dados que sumiu do lugar não vira mais um banco vazio calado: o aplicativo avisa, e só começa vazio se
   quem usa escolher. A pasta do backup automático é desligada nessa hora, para os backups bons não saírem dela.
 - Restauração de backup recusada na última etapa deixa o banco que havia inteiro, com a gravação mais recente.

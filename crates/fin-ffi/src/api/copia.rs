@@ -147,6 +147,31 @@ pub fn restaurar_backup_na_primeira_vez(
     abrir_sessao(&pasta, restaurado?)
 }
 
+/// Confere, sem mudar nada, se a restauracao por cima pode comecar: o PIN ou a senha atuais e a abertura do backup. O
+/// aplicativo so' guarda o backup dos dados de agora depois disto: a tentativa recusada nao mexe na pasta. Devolve se a
+/// frase de recuperacao e a senha do backup passam a ser as do backup (ele e' de outro banco); no do mesmo banco
+/// continuam as de agora.
+///
+/// # Errors
+/// Os de [`restaurar_backup_por_cima`].
+pub fn conferir_restauracao(
+    pasta: String,
+    bytes: Vec<u8>,
+    abertura: AberturaDoBackup,
+    texto: String,
+    segredo: String,
+) -> Result<bool, Falha> {
+    let (mut texto, mut segredo) = (texto, segredo);
+    let conferida = chave_da_sessao().and_then(|chave| {
+        guarda_da(&pasta).abrir(&segredo, agora_ms())?;
+        let aberto = abrir_o_backup(&bytes, abertura, &texto)?;
+        Ok(!aberto.e_do_banco(&chave))
+    });
+    texto.zeroize();
+    segredo.zeroize();
+    conferida
+}
+
 /// Restaura o backup no lugar do banco aberto. O PIN ou a senha atuais confirmam e continuam abrindo. Antes de
 /// chamar, o aplicativo guarda um backup do banco atual. A sessao reabre no banco restaurado; se a restauracao
 /// falhar, reabre no banco que havia.

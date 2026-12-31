@@ -4,8 +4,11 @@
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
+
+import 'backup.dart' show inacabadosGuardados, sortearAparelho;
 
 /// Onde as preferencias ficam gravadas.
 abstract class ArmazemDePreferencias {
@@ -62,6 +65,7 @@ typedef BackupDeAntes = ({
   int? falhaMs,
   int? semDesdeMs,
   int? avulsoMs,
+  Map<String, String> inacabados,
 });
 
 /// O gosto de quem usa: tema, valores a' mostra e biometria.
@@ -81,8 +85,13 @@ class Preferencias extends ChangeNotifier {
   String? _nomeDoUltimoBackup;
   String? _falhaDoBackup;
   int? _falhaDoBackupMs;
+
+  /// A falha guardada e' de um backup salvo em outro lugar, nao do da pasta.
+  bool _falhaDoAvulso = false;
   int? _semBackupDesdeMs;
   int? _backupAvulsoMs;
+  String? _aparelho;
+  Map<String, String> _inacabados = {};
 
   /// As gravacoes, uma de cada vez e na ordem: duas juntas podiam terminar ao contrario e deixar a velha valendo.
   Future<void> _gravacao = Future<void>.value();
@@ -124,6 +133,14 @@ class Preferencias extends ChangeNotifier {
   /// alcanca aquele arquivo de novo, e a pasta do automatico continua precisando do dela.
   int? get backupAvulsoMs => _backupAvulsoMs;
 
+  /// O nome sorteado deste aparelho nos backups dele; `null` antes do primeiro ([comecarBackup]).
+  String? get aparelho => _aparelho;
+
+  /// Os backups pedidos a' pasta que ainda nao se sabe se ficaram inteiros: o programa pode ter morrido no meio da
+  /// escrita, e o pedaco ficaria com nome de backup bom. Do nome pedido para a pasta; pasta vazia: era de um banco que ja'
+  /// saiu, nao da' mais para conferir, e o arquivo so' nao conta entre os guardados.
+  Map<String, String> get inacabados => Map.unmodifiable(_inacabados);
+
   Future<void> carregar() async {
     final v = await _armazem.ler();
     _modo = ThemeMode.values.firstWhere(
@@ -134,12 +151,7 @@ class Preferencias extends ChangeNotifier {
     _biometria = v['biometria'] == true;
     _fraseConferida = v['frase_conferida'] == true;
     final dispensadas = v['sugestoes_dispensadas'];
-    _dispensadas = dispensadas is List
-        ? {
-            for (final d in dispensadas)
-              if (d is String) d,
-          }
-        : {};
+    _dispensadas = _textos(dispensadas);
     final pasta = v['pasta_do_backup'];
     _pastaDoBackup = pasta is String && pasta.isNotEmpty ? pasta : null;
     _ultimoBackupMs = _inteiro(v['ultimo_backup_ms']);
@@ -149,10 +161,26 @@ class Preferencias extends ChangeNotifier {
     final falha = v['falha_do_backup'];
     _falhaDoBackup = falha is String && falha.isNotEmpty ? falha : null;
     _falhaDoBackupMs = _inteiro(v['falha_do_backup_ms']);
+    _falhaDoAvulso = v['falha_do_avulso'] == true;
     _semBackupDesdeMs = _inteiro(v['sem_backup_desde_ms']);
     _backupAvulsoMs = _inteiro(v['backup_avulso_ms']);
+    final aparelho = v['aparelho'];
+    _aparelho = aparelho is String && aparelho.isNotEmpty ? aparelho : null;
+    final inacabados = v['backups_inacabados'];
+    _inacabados = {
+      if (inacabados is Map)
+        for (final MapEntry(:key, :value) in inacabados.entries)
+          if (key is String && value is String) key: value,
+    };
     notifyListeners();
   }
+
+  static Set<String> _textos(Object? lista) => lista is List
+      ? {
+          for (final item in lista)
+            if (item is String) item,
+        }
+      : {};
 
   static int? _inteiro(Object? valor) => valor is int ? valor : null;
 
@@ -210,8 +238,11 @@ class Preferencias extends ChangeNotifier {
       'nome_do_ultimo_backup': _nomeDoUltimoBackup,
       'falha_do_backup': _falhaDoBackup,
       'falha_do_backup_ms': _falhaDoBackupMs,
+      'falha_do_avulso': _falhaDoAvulso,
       'sem_backup_desde_ms': _semBackupDesdeMs,
       'backup_avulso_ms': _backupAvulsoMs,
+      'aparelho': _aparelho,
+      'backups_inacabados': _inacabados,
     };
     final feita = _gravacao.then((_) => _armazem.gravar(valores));
     // a gravacao leva o mapa inteiro: a ultima que deu certo deixa o disco igual a' memoria
@@ -341,6 +372,7 @@ class Preferencias extends ChangeNotifier {
       falhaMs: _falhaDoBackupMs,
       semDesdeMs: _semBackupDesdeMs,
       avulsoMs: _backupAvulsoMs,
+      inacabados: _inacabados,
     );
     await _mudarOuVoltar(
       () => _porBackup((
@@ -351,6 +383,7 @@ class Preferencias extends ChangeNotifier {
         falhaMs: null,
         semDesdeMs: null,
         avulsoMs: null,
+        inacabados: _semPasta(antes.inacabados),
       )),
       ({required outraDepois}) => _porBackup(antes),
     );
@@ -369,14 +402,55 @@ class Preferencias extends ChangeNotifier {
     _falhaDoBackupMs = backup.falhaMs;
     _semBackupDesdeMs = backup.semDesdeMs;
     _backupAvulsoMs = backup.avulsoMs;
+    _inacabados = backup.inacabados;
   }
 
-  /// Um backup foi gravado e conferido, com este nome na pasta.
+  /// Vai pedir a' pasta um backup com o nome que [nomear] da' para este aparelho: anota antes de gravar, para o pedaco
+  /// que ficar se o programa morrer no meio sair depois. Nao lanca: sem a anotacao no disco o backup se faz do mesmo
+  /// jeito.
+  Future<String> comecarBackup(
+    String pasta,
+    String Function(String aparelho) nomear,
+  ) async {
+    final aparelho = _aparelho ?? sortearAparelho();
+    final pedido = nomear(aparelho);
+    await _mudarGosto(() {
+      _aparelho = aparelho;
+      // do mais velho para o mais novo; o que falha sempre nao faz a lista crescer sem fim
+      final todos = [
+        ..._semEstes({pedido}).entries,
+        MapEntry(pedido, pasta),
+      ];
+      _inacabados = Map.fromEntries(
+        todos.skip(max(0, todos.length - inacabadosGuardados)),
+      );
+    }, 'do backup que vai comecar');
+    return pedido;
+  }
+
+  /// O que sobrou destes pedidos ja' saiu da pasta (ou nada sobrou). Nao lanca.
+  Future<void> esquecerInacabados(Set<String> pedidos) => _mudarGosto(
+    () => _inacabados = _semEstes(pedidos),
+    'dos backups inacabados',
+  );
+
+  Map<String, String> _semEstes(Set<String> pedidos) => {
+    for (final MapEntry(:key, :value) in _inacabados.entries)
+      if (!pedidos.contains(key)) key: value,
+  };
+
+  static Map<String, String> _semPasta(Map<String, String> inacabados) => {
+    for (final pedido in inacabados.keys) pedido: '',
+  };
+
+  /// Um backup foi gravado e conferido, com este nome na pasta ([pedido]: o nome que se pediu a ela).
   Future<void> backupFeito({
     required int ms,
     required int marca,
     required String nome,
+    required String pedido,
   }) => _mudar(() {
+    _inacabados = _semEstes({pedido});
     _ultimoBackupMs = ms;
     _marcaDoUltimoBackup = marca;
     _nomeDoUltimoBackup = nome;
@@ -384,17 +458,28 @@ class Preferencias extends ChangeNotifier {
     _falhaDoBackupMs = null;
   });
 
+  /// O que abre um backup (a frase ou a senha dele) mudou: o ultimo da pasta abre com o de antes. Sem a marca dele, o
+  /// proximo automatico grava outro sem esperar as 20 h nem o banco mudar. Nao lanca.
+  /// Com [voltar], a troca foi recusada: a marca de antes ([marcaDoUltimoBackup]) segue valendo.
+  Future<void> aberturaDoBackupMudou({int? voltar}) => _mudarGosto(
+    () => _marcaDoUltimoBackup = voltar,
+    'do backup que abre com a frase ou a senha de antes',
+  );
+
   /// O backup tentado falhou: o Inicio e os Ajustes mostram o motivo ate' o proximo dar certo.
   Future<void> backupFalhou({required String codigo, required int ms}) =>
       _mudar(() {
         _falhaDoBackup = codigo;
         _falhaDoBackupMs = ms;
+        _falhaDoAvulso = false;
       });
 
   /// O banco foi trocado por um restaurado: o "ultimo backup" era do banco que saiu. Com [manterAMarca] (nao se
   /// sabe se ele trocou mesmo), a marca fica para o automatico comparar.
   Future<void> esquecerUltimoBackup({bool manterAMarca = false}) => _mudar(() {
     _backupAvulsoMs = null;
+    // com o banco trocado, um backup bom do que saiu nao confere mais: nao se decide depois que ele e' um pedaco
+    _inacabados = _semPasta(_inacabados);
     _ultimoBackupMs = null;
     if (!manterAMarca) _marcaDoUltimoBackup = null;
     _semBackupDesdeMs = null;
@@ -402,8 +487,27 @@ class Preferencias extends ChangeNotifier {
 
   /// Um backup foi salvo em outro lugar. Nao lanca: o arquivo ja' esta' salvo; sem a anotacao no disco, a proxima
   /// abertura so' volta a lembrar do backup antes da hora.
-  Future<void> backupAvulso(int ms) =>
-      _mudarGosto(() => _backupAvulsoMs = ms, 'do backup salvo em outro lugar');
+  Future<void> backupAvulso(int ms) => _mudarGosto(() {
+    _backupAvulsoMs = ms;
+    // a do automatico so' sai quando ele der certo
+    if (!_falhaDoAvulso) return;
+    _falhaDoAvulso = false;
+    _falhaDoBackup = null;
+    _falhaDoBackupMs = null;
+  }, 'do backup salvo em outro lugar');
+
+  /// O backup salvo em outro lugar falhou sem tela para dizer. A falha do automatico que ja' esta' no aviso continua: so'
+  /// ele dando certo a tira. Nao lanca: a falha dele e' a que sobe.
+  Future<void> backupAvulsoFalhou({required String codigo, required int ms}) =>
+      _mudarGosto(() {
+        if (_falhaDoBackup != null && !_falhaDoAvulso) return;
+        // outro, pedido depois deste, ja' deu certo
+        final certo = _backupAvulsoMs;
+        if (certo != null && certo > ms) return;
+        _falhaDoBackup = codigo;
+        _falhaDoBackupMs = ms;
+        _falhaDoAvulso = true;
+      }, 'do backup em outro lugar que falhou');
 
   /// O ultimo backup da pasta e' igual ao banco de agora: a data que foi esquecida, ou que esta' no futuro, vira a de
   /// agora (menos com o relogio zerado, como em [trazerDatasFuturas]). Nao lanca.

@@ -45,8 +45,8 @@ As proteções de cada parte estão descritas abaixo, com o limite de cada uma.
 * O PIN novo tem de 8 a 12 dígitos e não pode ser um dígito repetido nem uma escada; a senha tem 8 caracteres ou
   mais. O PIN de 6 dígitos criado antes desse mínimo continua abrindo até ser trocado.
 * A frase de recuperação tem 24 palavras da lista em português do BIP-39 (256 bits sorteados). Ela aparece uma vez,
-  na criação, e de novo só quando quem usa pede uma frase nova, que invalida a anterior. O aplicativo não a guarda
-  em claro em lugar nenhum.
+  na criação, e de novo só quando quem usa pede uma frase nova, que invalida a anterior depois de anotada e
+  conferida. O aplicativo não a guarda em claro em lugar nenhum.
 * A frase sorteada não usa 12 das 2048 palavras da lista, as que constrangem quem a lê em voz alta ou a anota num
   papel: frase que traga alguma é descartada e sorteada de novo. O custo é de cerca de 0,2 bit dos 256. A frase
   continua no formato da lista, e a recuperação aceita qualquer frase válida.

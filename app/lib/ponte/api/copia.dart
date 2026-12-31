@@ -71,6 +71,27 @@ Future<void> restaurarBackupNaPrimeiraVez({
   tipo: tipo,
 );
 
+/// Confere, sem mudar nada, se a restauracao por cima pode comecar: o PIN ou a senha atuais e a abertura do backup. O
+/// aplicativo so' guarda o backup dos dados de agora depois disto: a tentativa recusada nao mexe na pasta. Devolve se a
+/// frase de recuperacao e a senha do backup passam a ser as do backup (ele e' de outro banco); no do mesmo banco
+/// continuam as de agora.
+///
+/// # Errors
+/// Os de [`restaurar_backup_por_cima`].
+Future<bool> conferirRestauracao({
+  required String pasta,
+  required List<int> bytes,
+  required AberturaDoBackup abertura,
+  required String texto,
+  required String segredo,
+}) => RustLib.instance.api.crateApiCopiaConferirRestauracao(
+  pasta: pasta,
+  bytes: bytes,
+  abertura: abertura,
+  texto: texto,
+  segredo: segredo,
+);
+
 /// Restaura o backup no lugar do banco aberto. O PIN ou a senha atuais confirmam e continuam abrindo. Antes de
 /// chamar, o aplicativo guarda um backup do banco atual. A sessao reabre no banco restaurado; se a restauracao
 /// falhar, reabre no banco que havia.

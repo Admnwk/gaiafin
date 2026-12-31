@@ -219,6 +219,22 @@ const TAMANHO_DO_NONCE: usize = 12;
 /// A chave cifrada: os 32 bytes dela mais os 16 da conferencia da cifra.
 const TAMANHO_DO_EMBRULHO: usize = 48;
 
+/// O que a guarda tinha quando o segredo abriu ([`Guarda::conferir_com_a_trava_presa`]).
+pub(crate) struct Conferida {
+    pub(crate) chave: Chave,
+    pub(crate) tipo: Tipo,
+    pub(crate) frase: Embrulho,
+    pub(crate) senha_backup: Option<Embrulho>,
+}
+
+/// Apaga o arquivo; o que nao existe ja' esta' apagado.
+fn apagar(caminho: &Path) -> Result<(), Erro> {
+    match std::fs::remove_file(caminho) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+        _ => Ok(()),
+    }
+}
+
 /// A guarda da chave de um banco.
 #[derive(Debug, Clone)]
 pub struct Guarda {
@@ -304,6 +320,25 @@ impl Guarda {
         Ok((chave, frase))
     }
 
+    /// Desfaz a guarda que acabou de nascer e cujo banco nao nasceu (o disco recusou): sem isso a frase, que so'
+    /// existia na resposta que virou erro, ficaria perdida, e a segunda tentativa seria recusada. So' para quem acabou
+    /// de chamar [`Guarda::criar`]: o banco, se chegou a existir, ainda nao tem nada.
+    ///
+    /// # Errors
+    /// [`Erro::Arquivo`] se o banco ou a guarda nao sairem.
+    pub fn desfazer_criacao(&self) -> Result<(), Erro> {
+        let _trava = self.travar()?;
+        // o banco sai antes: sobrando so' ele, a criacao seguinte seria recusada para sempre
+        apagar(&self.banco)?;
+        for sufixo in ["-wal", "-shm", "-journal"] {
+            let mut nome = self.banco.as_os_str().to_owned();
+            nome.push(sufixo);
+            // CALADO-OK: sem o banco, o proximo nao le a sobra dele (o registro auxiliar e' de outro arquivo)
+            let _ = apagar(Path::new(&nome));
+        }
+        apagar(&self.arquivo)
+    }
+
     /// Ha' senha do backup definida.
     ///
     /// # Errors
@@ -344,20 +379,25 @@ impl Guarda {
         Ok((arquivo.frase, arquivo.senha_backup))
     }
 
-    /// Confere o segredo como [`Guarda::abrir`] (espera e contagem de erros) e devolve o tipo dele. Chamada so' com
-    /// a trava presa: quem chama segue com ela ate' terminar o que o segredo autorizou.
+    /// Confere o segredo como [`Guarda::abrir`] (espera e contagem de erros) e devolve o que a guarda tem. Chamada
+    /// so' com a trava presa: quem chama segue com ela ate' terminar o que o segredo autorizou.
     pub(crate) fn conferir_com_a_trava_presa(
         &self,
         segredo: &str,
         agora_ms: i64,
-    ) -> Result<Tipo, Erro> {
+    ) -> Result<Conferida, Erro> {
         let mut arquivo = self.ler()?;
-        self.abrir_lido(&mut arquivo, segredo, agora_ms)?;
-        Ok(arquivo.tipo)
+        let chave = self.abrir_lido(&mut arquivo, segredo, agora_ms)?;
+        Ok(Conferida {
+            chave,
+            tipo: arquivo.tipo,
+            frase: arquivo.frase,
+            senha_backup: arquivo.senha_backup,
+        })
     }
 
     /// Monta, sem gravar no lugar definitivo, a guarda de um banco restaurado: o segredo embrulha a chave que veio
-    /// do backup, e os embrulhos da frase e da senha do backup vem como estavam nele. Grava em `destino`.
+    /// do backup, com os embrulhos da frase e da senha do backup que quem chama escolheu. Grava em `destino`.
     pub(crate) fn gravar_restaurada(
         &self,
         destino: &Path,
@@ -424,18 +464,27 @@ impl Guarda {
         self.gravar(&arquivo)
     }
 
-    /// Sorteia outra frase de recuperacao; a anterior deixa de abrir. Pede o segredo atual.
+    /// Sorteia uma frase de recuperacao para quem usa anotar. Pede o segredo atual e nao grava a frase: a de antes
+    /// continua abrindo ate' [`Guarda::trocar_frase`], e quem parar no meio da anotacao nao fica sem nenhuma.
     ///
     /// # Errors
     /// Os de [`Guarda::abrir`].
-    pub fn nova_frase(&self, segredo: &str, agora_ms: i64) -> Result<Frase, Erro> {
+    pub fn sortear_frase(&self, segredo: &str, agora_ms: i64) -> Result<Frase, Erro> {
+        self.abrir(segredo, agora_ms)?;
+        Ok(sortear_frase()?.0)
+    }
+
+    /// Passa a valer a frase que quem usa anotou e conferiu; a anterior deixa de abrir. Pede o segredo atual.
+    ///
+    /// # Errors
+    /// [`Erro::FraseErrada`] se o texto nao for uma frase valida; os de [`Guarda::abrir`].
+    pub fn trocar_frase(&self, segredo: &str, frase: &str, agora_ms: i64) -> Result<(), Erro> {
+        let semente = semente_da_frase(frase).ok_or(Erro::FraseErrada)?;
         let _trava = self.travar_a_criada()?;
         let mut arquivo = self.ler()?;
         let chave = self.abrir_lido(&mut arquivo, segredo, agora_ms)?;
-        let (frase, semente) = sortear_frase()?;
         arquivo.frase = self.embrulhar(&chave, semente.as_slice(), Lugar::Frase)?;
-        self.gravar(&arquivo)?;
-        Ok(frase)
+        self.gravar(&arquivo)
     }
 
     /// Abre pela frase de recuperacao e ja' grava um segredo novo no lugar do esquecido. Devolve a chave do banco.

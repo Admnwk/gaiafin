@@ -292,6 +292,7 @@ void main() {
           ms: 1,
           marca: 2,
           nome: 'a.gfbak',
+          pedido: 'a.gfbak',
         );
         await expectLater(pasta, throwsA(isA<FileSystemException>()));
         await feito;
@@ -331,6 +332,7 @@ void main() {
           ms: 2,
           marca: 3,
           nome: 'b.gfbak',
+          pedido: 'b.gfbak',
         );
         await expectLater(pasta, throwsA(isA<FileSystemException>()));
         await feito;

@@ -105,3 +105,23 @@ mixin UmaDeCadaVez<T extends StatefulWidget> on State<T> {
 
   void _avisar(Object erro) => mostrarFalha(context, erro);
 }
+
+/// A tela que nao se deixa fechar nem voltar um passo enquanto grava: o Voltar no meio tirava da vista o que so' a tela
+/// ia mostrar (a frase, o "PIN trocado", o erro).
+mixin SemVoltar<T extends StatefulWidget> on State<T> {
+  int _presos = 0;
+
+  /// Uma gravacao esta' em curso: o Voltar (do sistema e da barra) nao faz nada.
+  bool get preso => _presos > 0;
+
+  /// Roda [acao] com o Voltar preso. A falha volta para quem chamou, com ele ja' solto.
+  Future<R> semVoltar<R>(Future<R> Function() acao) async {
+    setState(() => _presos++);
+    try {
+      return await acao();
+    } finally {
+      _presos--;
+      if (mounted) setState(() {});
+    }
+  }
+}

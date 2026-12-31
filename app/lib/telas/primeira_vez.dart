@@ -4,6 +4,7 @@
 
 import 'dart:math';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../nucleo.dart';
@@ -30,7 +31,8 @@ class PrimeiraVez extends StatefulWidget {
   State<PrimeiraVez> createState() => _EstadoDaPrimeiraVez();
 }
 
-class _EstadoDaPrimeiraVez extends State<PrimeiraVez> with UmaDeCadaVez {
+class _EstadoDaPrimeiraVez extends State<PrimeiraVez>
+    with UmaDeCadaVez, SemVoltar {
   _Passo _passo = .boasVindas;
   String _frase = '';
 
@@ -38,7 +40,7 @@ class _EstadoDaPrimeiraVez extends State<PrimeiraVez> with UmaDeCadaVez {
 
   Future<void> _criar(String segredo, TipoDeSegredo tipo) async {
     // uma vez: EscolherSegredo._entregar
-    final frase = await _sessao.criar(segredo, tipo);
+    final frase = await semVoltar(() => _sessao.criar(segredo, tipo));
     if (!mounted) return;
     setState(() {
       _frase = frase;
@@ -47,7 +49,7 @@ class _EstadoDaPrimeiraVez extends State<PrimeiraVez> with UmaDeCadaVez {
   }
 
   Future<void> _conferida() async {
-    await _sessao.preferencias.marcarFrase(conferida: true);
+    await semVoltar(() => _sessao.preferencias.marcarFrase(conferida: true));
     if (!mounted) return;
     if (_sessao.biometriaDisponivel) {
       setState(() => _passo = .biometria);
@@ -63,15 +65,28 @@ class _EstadoDaPrimeiraVez extends State<PrimeiraVez> with UmaDeCadaVez {
       // a biometria que nao ligou nao impede de entrar: da' para ligar depois, nos ajustes
       if (mounted) mostrarFalha(context, erro);
     }
-    _frase = '';
+    // a frase so' sai da memoria com o aplicativo aberto: se o comeco do banco falhar, da' para ver de novo
     await _sessao.concluirPrimeiraVez();
+    _frase = '';
   });
+
+  /// Na tela da frase o Voltar fecharia o aplicativo, e a frase, que so' aparece aqui, se perderia sem aviso.
+  Future<void> _sairDaFrase() async {
+    final sair = await querSairSemAnotar(
+      context,
+      'Só esta frase abre os seus dados se você esquecer o PIN ou a senha, e ela não aparece de novo. Se sair agora, '
+      'anote uma frase nova quando voltar: o aplicativo vai lembrar.',
+    );
+    if (sair) await SystemNavigator.pop();
+  }
 
   Future<void> _verExemplo() => umaVez(_sessao.entrarNaDemonstracao);
 
   @override
   Widget build(BuildContext context) {
     final voltar = switch (_passo) {
+      _ when preso || ocupado => () {},
+      _Passo.frase => _sairDaFrase,
       _Passo.segredo => () => setState(() => _passo = .boasVindas),
       _Passo.conferir => () => setState(() => _passo = .frase),
       _ => null,
@@ -86,7 +101,7 @@ class _EstadoDaPrimeiraVez extends State<PrimeiraVez> with UmaDeCadaVez {
             ? null
             : AppBar(
                 automaticallyImplyLeading: false,
-                leading: voltar == null
+                leading: voltar == null || _passo == .frase
                     ? null
                     : IconButton(
                         tooltip: 'Voltar',

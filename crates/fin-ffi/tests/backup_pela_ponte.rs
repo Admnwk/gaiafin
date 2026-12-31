@@ -6,14 +6,16 @@
 //! e a senha do backup.
 
 use fin_ffi::api::copia::{
-    conferir_backup, definir_senha_do_backup, fazer_backup, marca_do_banco,
+    conferir_backup, conferir_restauracao, definir_senha_do_backup, fazer_backup, marca_do_banco,
     restaurar_backup_na_primeira_vez, restaurar_backup_por_cima, resumo_do_backup,
     senha_do_backup_aceita, tem_senha_do_backup, AberturaDoBackup,
 };
 use fin_ffi::api::{
-    abrir_com_segredo, abrir_demonstracao, comecar_vazio, criar_espaco, criar_guarda, espacos,
-    estado_da_sessao, fechar, posicao, salvar_conta, situacao_da_guarda, DadosDaConta,
-    EstadoDaSessao, Falha, TipoDeConta, TipoDeEspaco, TipoDeSegredo,
+    abrir_com_segredo, abrir_demonstracao, categorias, comecar_vazio, contas, criar_espaco,
+    criar_guarda, espacos, estado_da_sessao, excluir, fechar, garantir_comeco, posicao,
+    recuperar_com_frase, salvar_conta, situacao_da_guarda, CategoriaDeComeco, DadosDaCategoria,
+    DadosDaConta, EstadoDaSessao, Falha, NaturezaDaCategoria, TipoDeConta, TipoDeEspaco,
+    TipoDeRegistro, TipoDeSegredo,
 };
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -378,21 +380,43 @@ fn primeira_abertura_interrompida_segue_sem_dizer_que_os_dados_sumiram() {
     assert_eq!(codigo(abrir()), "banco.sumiu");
 }
 
-/// A primeira abertura que falha com a guarda ja' gravada deixa dito que o banco nunca existiu: a proxima cria o banco
-/// em vez de dizer que os dados sumiram.
+/// A primeira abertura que falha com a guarda ja' gravada nao leva a frase embora: a guarda e' desfeita, e a tentativa
+/// seguinte entrega uma frase que abre.
 #[test]
-fn o_banco_que_nao_chegou_a_nascer_nasce_na_proxima_abertura() {
+fn a_primeira_abertura_que_falha_nao_perde_a_frase() {
     let _vez = vez();
     let pasta = tempfile::tempdir().expect("pasta");
     let estorvo = pasta.path().join("gaiafin.db-journal");
     std::fs::create_dir(&estorvo).expect("no lugar do registro do banco");
     criar_guarda(texto(&pasta), PIN.to_string(), TipoDeSegredo::Pin).expect_err("sem banco");
-    assert!(
-        matches!(situacao_da_guarda(texto(&pasta)), Ok(Some(_))),
-        "a guarda foi gravada"
+    assert_eq!(
+        situacao_da_guarda(texto(&pasta)),
+        Ok(None),
+        "continua sendo a primeira abertura"
     );
 
     std::fs::remove_dir(&estorvo).expect("tirar");
+    let frase = criar_guarda(texto(&pasta), PIN.to_string(), TipoDeSegredo::Pin)
+        .expect("a segunda tentativa cria");
+    fechar();
+    recuperar_com_frase(
+        texto(&pasta),
+        frase,
+        OUTRO_PIN.to_string(),
+        TipoDeSegredo::Pin,
+    )
+    .expect("a frase entregue abre");
+}
+
+/// O programa que morreu entre a guarda e o banco: a marca diz que o banco nunca existiu, e a proxima abertura o cria em
+/// vez de dizer que os dados sumiram.
+#[test]
+fn o_banco_que_nao_chegou_a_nascer_nasce_na_proxima_abertura() {
+    let _vez = vez();
+    let (pasta, _, _) = com_banco(100, PIN, "Casa");
+    fechar();
+    std::fs::remove_file(pasta.path().join("gaiafin.db")).expect("o banco nao nasceu");
+    std::fs::write(pasta.path().join("gaiafin.db.nova"), b"").expect("a marca");
     abrir_com_segredo(texto(&pasta), PIN.to_string()).expect("o banco nasce agora");
     assert!(espacos().expect("espacos").is_empty());
 }
@@ -453,4 +477,132 @@ fn abrir_espera_a_restauracao_pendente_se_desfazer() {
     assert!(!em("gaiafin.db.restaurando").exists());
     assert!(!em("gaiafin.db-wal.restaurando").exists());
     assert_eq!(espacos().expect("espacos").len(), 1);
+}
+
+/// A conferencia que vem antes de o aplicativo guardar o backup dos dados de agora: recusa o que a restauracao
+/// recusaria, nao muda nada e diz se a frase passa a ser a do backup.
+#[test]
+fn conferir_a_restauracao_nao_muda_nada_e_diz_de_quem_e_a_frase() {
+    let _vez = vez();
+    let (origem, frase, _) = com_banco(500, PIN, "Origem");
+    let de_outro = fazer_backup(texto(&origem)).expect("backup");
+    fechar();
+    let (daqui, frase_daqui, espaco) = com_banco(777, OUTRO_PIN, "Daqui");
+    let daqui_mesmo = fazer_backup(texto(&daqui)).expect("backup");
+    let marca = marca_do_banco().expect("marca");
+    let conferir = |bytes: &[u8], frase: &str, pin: &str| {
+        conferir_restauracao(
+            texto(&daqui),
+            bytes.to_vec(),
+            AberturaDoBackup::Frase,
+            frase.to_string(),
+            pin.to_string(),
+        )
+    };
+    assert_eq!(
+        codigo(conferir(&de_outro, &frase, PIN)),
+        "guarda.segredo_errado"
+    );
+    assert_eq!(
+        codigo(conferir(&de_outro, &frase_daqui, OUTRO_PIN)),
+        "guarda.frase_errada"
+    );
+    assert_eq!(conferir(&de_outro, &frase, OUTRO_PIN), Ok(true));
+    assert_eq!(conferir(&daqui_mesmo, &frase_daqui, OUTRO_PIN), Ok(false));
+    assert_eq!(estado_da_sessao(), EstadoDaSessao::Aberta);
+    assert_eq!(marca_do_banco(), Ok(marca));
+    assert_eq!(posicao(espaco, None).expect("posicao").total, 777);
+    fechar();
+    assert_eq!(
+        codigo(conferir(&de_outro, &frase, OUTRO_PIN)),
+        "sessao.fechada"
+    );
+}
+
+fn comeco() -> Result<Vec<fin_ffi::api::Espaco>, Falha> {
+    let categoria = |nome: &str, partes: &[&str]| CategoriaDeComeco {
+        dados: DadosDaCategoria {
+            nome: nome.to_string(),
+            natureza: NaturezaDaCategoria::Despesa,
+            pai: None,
+            arquivada: false,
+            cor: Some("verde".to_string()),
+            icone: None,
+        },
+        partes: partes.iter().map(ToString::to_string).collect(),
+    };
+    garantir_comeco(
+        "Pessoal".to_string(),
+        DadosDaConta {
+            nome: "Carteira".to_string(),
+            tipo: TipoDeConta::Dinheiro,
+            saldo_inicial: 0,
+            arquivada: false,
+            cor: None,
+            icone: None,
+            dia_fechamento: None,
+            dia_vencimento: None,
+            limite: None,
+            conta_pagamento: None,
+        },
+        vec![
+            categoria("Mercado", &["Feira", "Padaria"]),
+            categoria("Lazer", &[]),
+        ],
+    )
+}
+
+fn nomes_das_categorias(espaco: &str) -> Vec<String> {
+    let todas = categorias(espaco.to_string()).expect("categorias");
+    todas.into_iter().map(|c| c.dados.nome).collect()
+}
+
+#[test]
+fn o_comeco_entra_inteiro_uma_vez_so() {
+    let _vez = vez();
+    let pasta = tempfile::tempdir().expect("pasta");
+    criar_guarda(texto(&pasta), PIN.to_string(), TipoDeSegredo::Pin).expect("criar");
+    let espacos_dali = comeco().expect("comeco");
+    assert_eq!(espacos_dali.len(), 1);
+    let espaco = espacos_dali[0].id.clone();
+    assert_eq!(
+        nomes_das_categorias(&espaco),
+        ["Mercado", "Feira", "Padaria", "Lazer"]
+    );
+    let todas = categorias(espaco.clone()).expect("categorias");
+    assert_eq!(todas[1].dados.pai.as_ref(), Some(&todas[0].id));
+    assert_eq!(todas[1].dados.cor.as_deref(), Some("verde"));
+    assert_eq!(contas(espaco.clone()).expect("contas").len(), 1);
+
+    // de novo nao repete, e o que quem usa excluiu nao volta
+    for categoria in todas.iter().rev() {
+        excluir(TipoDeRegistro::Categoria, categoria.id.clone()).expect("excluir");
+    }
+    assert_eq!(comeco(), Ok(espacos_dali));
+    assert!(nomes_das_categorias(&espaco).is_empty());
+    assert_eq!(contas(espaco).expect("contas").len(), 1);
+}
+
+/// O banco de uma versao em que o comeco era gravado em pedacos, cortado depois do espaco ou da conta: ele tinha ficado
+/// sem categoria nenhuma para sempre.
+#[test]
+fn o_comeco_cortado_pela_metade_se_completa() {
+    let _vez = vez();
+    let pasta = tempfile::tempdir().expect("pasta");
+    criar_guarda(texto(&pasta), PIN.to_string(), TipoDeSegredo::Pin).expect("criar");
+    let espaco = criar_espaco("Pessoal".to_string(), TipoDeEspaco::Pessoal).expect("espaco");
+    assert_eq!(comeco(), Ok(vec![espaco.clone()]));
+    assert_eq!(contas(espaco.id.clone()).expect("contas").len(), 1);
+    assert_eq!(nomes_das_categorias(&espaco.id).len(), 4);
+    fechar();
+
+    let (_com_conta, _, espaco) = com_banco(100, PIN, "Casa");
+    comeco().expect("comeco");
+    let nomes: Vec<String> = contas(espaco.clone())
+        .expect("contas")
+        .into_iter()
+        .map(|c| c.dados.nome)
+        .collect();
+    assert_eq!(nomes, ["Corrente"], "a conta que ja' havia basta");
+    assert_eq!(nomes_das_categorias(&espaco).len(), 4);
 }

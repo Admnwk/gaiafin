@@ -120,8 +120,16 @@ class DestinoDeMentira implements DestinoDoBackup {
     return livre;
   }
 
+  /// O codigo da falha que a proxima leitura lanca.
+  String? falhaAoLer;
+
   @override
   Future<Uint8List> ler(String pasta, String nome) async {
+    final falha = falhaAoLer;
+    if (falha != null) {
+      falhaAoLer = null;
+      throw Falha(codigo: falha, esperaS: 0);
+    }
     final trocado = lidoNoLugar;
     if (trocado != null) {
       lidoNoLugar = null;

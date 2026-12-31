@@ -61,6 +61,8 @@ class _EstadoDoBloqueio extends State<TelaBloqueio> with UmaDeCadaVez {
   String? get _porQueFechou {
     final falha = _sessao.falhaQueFechou;
     return switch (falha) {
+      null when _sessao.falhaDoExemplo != null =>
+        'Os dados de exemplo não abriram. Os seus dados continuam guardados.',
       null => null,
       Falha(codigo: 'sessao.fechada') =>
         'A restauração não terminou: o aplicativo bloqueou antes. Nada mudou.',
@@ -96,7 +98,7 @@ class _EstadoDoBloqueio extends State<TelaBloqueio> with UmaDeCadaVez {
     if (!mounted || !pode) return;
     setState(() => _comBiometria = true);
     // com um motivo na tela, quem usa le e toca: aberta sozinha, a biometria o levaria embora
-    if (_sessao.falhaQueFechou == null) await _abrirComBiometria();
+    if (_porQueFechou == null) await _abrirComBiometria();
   }
 
   Future<void> _abrirComBiometria() => umaVez(
@@ -117,28 +119,31 @@ class _EstadoDoBloqueio extends State<TelaBloqueio> with UmaDeCadaVez {
     }),
   );
 
-  Future<void> _abrir(String segredo) => umaVez(
-    () async {
+  Future<void> _abrir(String segredo) async {
+    // o Enter no campo vazio nao e' uma tentativa: contaria um erro, e cinco fazem esperar
+    if (segredo.isEmpty) return;
+    await umaVez(() async {
       setState(() => _erro = null);
       await _sessao.abrir(segredo);
-    },
-    aoFalhar: (erro) {
-      final guarda = _sessao.guarda;
-      setState(() {
-        _digitado = '';
-        _senha.clear();
-        if (erro is Falha) {
-          _esperar(guarda?.esperaS ?? erro.esperaS);
-          _erro = erro.codigo == 'guarda.aguarde' ? null : textoDaFalha(erro);
-        } else {
-          _erro = textoDaFalha(erro);
-        }
-      });
-      if (erro is Falha && erro.codigo == 'banco.sumiu') {
-        unawaited(_oferecerVazio(segredo));
+    }, aoFalhar: (erro) => _naoAbriu(segredo, erro));
+  }
+
+  void _naoAbriu(String segredo, Object erro) {
+    final guarda = _sessao.guarda;
+    setState(() {
+      _digitado = '';
+      _senha.clear();
+      if (erro is Falha) {
+        _esperar(guarda?.esperaS ?? erro.esperaS);
+        _erro = erro.codigo == 'guarda.aguarde' ? null : textoDaFalha(erro);
+      } else {
+        _erro = textoDaFalha(erro);
       }
-    },
-  );
+    });
+    if (erro is Falha && erro.codigo == 'banco.sumiu') {
+      unawaited(_oferecerVazio(segredo));
+    }
+  }
 
   /// O segredo esta' certo e o arquivo dos dados nao esta' no lugar: quem usa decide se comeca de novo. Nada e'
   /// criado sem essa escolha.
@@ -357,7 +362,7 @@ class _Recuperar extends StatefulWidget {
   State<_Recuperar> createState() => _EstadoDeRecuperar();
 }
 
-class _EstadoDeRecuperar extends State<_Recuperar> {
+class _EstadoDeRecuperar extends State<_Recuperar> with SemVoltar {
   final _frase = TextEditingController();
   bool _escolhendo = false;
   String? _erro;
@@ -371,8 +376,10 @@ class _EstadoDeRecuperar extends State<_Recuperar> {
 
   Future<void> _recuperar(String segredo, TipoDeSegredo tipo) async {
     try {
-      // uma vez: EscolherSegredo._entregar
-      await widget.sessao.recuperar(_frase.text, segredo, tipo);
+      await semVoltar(
+        // uma vez: EscolherSegredo._entregar
+        () => widget.sessao.recuperar(_frase.text, segredo, tipo),
+      );
     } on Falha catch (falha) {
       if (falha.codigo == 'banco.sumiu') return widget.aoSumir(segredo);
       if (falha.codigo != 'guarda.frase_errada') rethrow;
@@ -392,7 +399,7 @@ class _EstadoDeRecuperar extends State<_Recuperar> {
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (saiu, _) {
-        if (saiu) return;
+        if (saiu || preso) return;
         _escolhendo ? setState(() => _escolhendo = false) : widget.aoVoltar();
       },
       child: Scaffold(
@@ -400,7 +407,9 @@ class _EstadoDeRecuperar extends State<_Recuperar> {
           leading: IconButton(
             tooltip: 'Voltar',
             icon: const Icon(Icons.arrow_back),
-            onPressed: _escolhendo
+            onPressed: preso
+                ? null
+                : _escolhendo
                 ? () => setState(() => _escolhendo = false)
                 : widget.aoVoltar,
           ),

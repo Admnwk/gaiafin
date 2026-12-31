@@ -62,7 +62,12 @@ class NucleoHostil implements Nucleo {
       _vez(() => _n.trocarSegredo(atual, novo, tipo));
 
   @override
-  Future<String> novaFrase(String segredo) => _vez(() => _n.novaFrase(segredo));
+  Future<String> sortearFrase(String segredo) =>
+      _vez(() => _n.sortearFrase(segredo));
+
+  @override
+  Future<void> trocarFrase(String segredo, String frase) =>
+      _vez(() => _n.trocarFrase(segredo, frase));
 
   @override
   List<String> completarPalavra(String inicio, int limite) =>
@@ -87,6 +92,13 @@ class NucleoHostil implements Nucleo {
   @override
   Future<Espaco> criarEspaco(String nome, TipoDeEspaco tipo) =>
       _vez(() => _n.criarEspaco(nome, tipo));
+
+  @override
+  Future<List<Espaco>> garantirComeco(
+    String nome,
+    DadosDaConta conta,
+    List<CategoriaDeComeco> categorias,
+  ) => _vez(() => _n.garantirComeco(nome, conta, categorias));
 
   @override
   Future<List<Conta>> contas(String espaco) => _vez(() => _n.contas(espaco));
@@ -368,6 +380,14 @@ class NucleoHostil implements Nucleo {
   ) => _vez(
     () => _n.restaurarNaPrimeiraVez(bytes, abertura, texto, segredo, tipo),
   );
+
+  @override
+  Future<bool> conferirRestauracao(
+    Uint8List bytes,
+    AberturaDoBackup abertura,
+    String texto,
+    String segredo,
+  ) => _vez(() => _n.conferirRestauracao(bytes, abertura, texto, segredo));
 
   @override
   Future<void> restaurarPorCima(

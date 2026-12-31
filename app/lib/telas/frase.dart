@@ -8,6 +8,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../nucleo.dart';
 import '../pecas.dart';
+import '../textos.dart';
+import '../uma_vez.dart';
 
 /// Quantas palavras tem a frase de recuperacao.
 const int palavrasDaFrase = 24;
@@ -227,6 +229,35 @@ class _Palavra extends StatelessWidget {
   }
 }
 
+/// Voltar com a frase na tela, sem ter anotado e conferido: pergunta antes. [oQueAcontece] diz o que se perde.
+Future<bool> querSairSemAnotar(
+  BuildContext context,
+  String oQueAcontece,
+) async {
+  final sair = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      scrollable: true,
+      title: const Text('Sair sem anotar?'),
+      content: Text(oQueAcontece),
+      actions: [
+        TextButton(
+          key: const Key('sair_sem_anotar'),
+          onPressed: () => Navigator.pop(context, true),
+          child: const Text('Sair'),
+        ),
+        FilledButton(
+          key: const Key('continuar_anotando'),
+          onPressed: () => Navigator.pop(context, false),
+          child: const Text('Continuar anotando'),
+        ),
+      ],
+    ),
+  );
+  // CALADO-OK: dialogo fechado sem escolha (toque fora, voltar) = fica na frase, que continua na tela
+  return sair ?? false;
+}
+
 /// Quantas palavras da frase quem usa confere antes de seguir.
 const int palavrasConferidas = 3;
 
@@ -241,7 +272,9 @@ class ConferirFrase extends StatefulWidget {
   });
 
   final String frase;
-  final VoidCallback aoConferir;
+
+  /// A anotacao bate com a frase. Enquanto ela trabalha os botoes e o Voltar esperam; se falhar, o erro aparece aqui.
+  final Future<void> Function() aoConferir;
   final VoidCallback aoVerDeNovo;
 
   /// De onde saem as posicoes pedidas e a ordem das opcoes; o teste passa um sorteio conhecido.
@@ -251,12 +284,12 @@ class ConferirFrase extends StatefulWidget {
   State<ConferirFrase> createState() => _EstadoDeConferirFrase();
 }
 
-class _EstadoDeConferirFrase extends State<ConferirFrase> {
+class _EstadoDeConferirFrase extends State<ConferirFrase> with UmaDeCadaVez {
   late final List<String> _palavras = widget.frase.split(' ');
   late final List<int> _posicoes;
   late final List<List<String>> _opcoes;
   final Map<int, String> _escolhas = {};
-  bool _errou = false;
+  String? _erro;
 
   @override
   void initState() {
@@ -281,10 +314,13 @@ class _EstadoDeConferirFrase extends State<ConferirFrase> {
   void _conferir() {
     final certo = _posicoes.every((p) => _escolhas[p] == _palavras[p]);
     if (certo) {
-      widget.aoConferir();
+      umaVez(
+        widget.aoConferir,
+        aoFalhar: (erro) => setState(() => _erro = textoDaFalha(erro)),
+      );
     } else {
       setState(() {
-        _errou = true;
+        _erro = 'Alguma palavra não bate com a frase. Veja a frase de novo e confira o papel.';
         _escolhas.clear();
       });
     }
@@ -293,6 +329,11 @@ class _EstadoDeConferirFrase extends State<ConferirFrase> {
   @override
   Widget build(BuildContext context) {
     final tema = Theme.of(context);
+    final erro = _erro;
+    return PopScope(canPop: !ocupado, child: _conteudo(tema, erro));
+  }
+
+  Widget _conteudo(ThemeData tema, String? erro) {
     return Coluna(
       child: Column(
         children: [
@@ -326,20 +367,23 @@ class _EstadoDeConferirFrase extends State<ConferirFrase> {
                           showCheckmark: false,
                           label: Text(opcao),
                           selected: _escolhas[posicao] == opcao,
-                          onSelected: (_) => setState(() {
-                            _escolhas[posicao] = opcao;
-                            _errou = false;
-                          }),
+                          onSelected: ocupado
+                              ? null
+                              : (_) => setState(() {
+                                  _escolhas[posicao] = opcao;
+                                  _erro = null;
+                                }),
                         ),
                     ],
                   ),
                 ],
                 const SizedBox(height: 20),
-                if (_errou)
+                if (erro != null)
                   Padding(
                     padding: const .only(bottom: 12),
                     child: Text(
-                      'Alguma palavra não bate com a frase. Veja a frase de novo e confira o papel.',
+                      erro,
+                      key: const Key('erro_da_conferencia'),
                       style: tema.textTheme.bodyMedium?.copyWith(
                         color: tema.colorScheme.error,
                       ),
@@ -354,14 +398,20 @@ class _EstadoDeConferirFrase extends State<ConferirFrase> {
               crossAxisAlignment: .stretch,
               children: [
                 FilledButton(
-                  onPressed: _escolhas.length == _posicoes.length
+                  onPressed: _escolhas.length == _posicoes.length && !ocupado
                       ? _conferir
                       : null,
-                  child: const Text('Conferir'),
+                  child: ocupado
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(strokeWidth: 3),
+                        )
+                      : const Text('Conferir'),
                 ),
                 const SizedBox(height: 4),
                 TextButton(
-                  onPressed: widget.aoVerDeNovo,
+                  onPressed: ocupado ? null : widget.aoVerDeNovo,
                   child: const Text('Ver a frase de novo'),
                 ),
               ],

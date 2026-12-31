@@ -11,9 +11,9 @@ import 'frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `abrir_sessao`, `com_a_sessao`, `com_banco`, `criar_sessao`, `da_ponte`, `data_de`, `data_opcional`, `do_banco`, `encerrar`, `fechar_sessao`, `guarda_da`, `guarda_para_abrir`, `id_de`, `id_opcional`, `marcar_o_banco_por_nascer`, `mes_de`, `mudou`, `sessao`, `trocar_sessao`
+// These functions are ignored because they are not marked as `pub`: `abrir_sessao`, `campos_da_categoria`, `campos_da_conta`, `com_a_sessao`, `com_banco`, `criar_sessao`, `da_ponte`, `data_de`, `data_opcional`, `do_banco`, `encerrar`, `fechar_sessao`, `guarda_da`, `guarda_para_abrir`, `id_de`, `id_opcional`, `marcar_o_banco_por_nascer`, `mes_de`, `mudou`, `sessao`, `trocar_sessao`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Sessao`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 
 /// Como a guarda da pasta esta'; nada se ela ainda nao foi criada (primeira abertura).
 ///
@@ -27,7 +27,8 @@ bool segredoAceito({required String segredo, required TipoDeSegredo tipo}) =>
     RustLib.instance.api.crateApiSegredoAceito(segredo: segredo, tipo: tipo);
 
 /// Primeira abertura: cria a guarda e o banco, deixa a sessao aberta e devolve a frase de recuperacao (as 24
-/// palavras separadas por um espaco). A frase so' existe nesta resposta.
+/// palavras separadas por um espaco). A frase so' existe nesta resposta: se o banco nao nasce, a guarda e' desfeita e a
+/// tentativa seguinte comeca do zero, com outra frase.
 ///
 /// # Errors
 /// A [`Falha`] com o codigo do erro do nucleo.
@@ -94,12 +95,27 @@ Future<void> trocarSegredo({
   tipo: tipo,
 );
 
-/// Sorteia outra frase de recuperacao e a devolve; a anterior deixa de abrir. Pede o PIN ou a senha.
+/// Sorteia uma frase de recuperacao para quem usa anotar. Pede o PIN ou a senha. A frase de antes continua abrindo ate'
+/// [`trocar_frase`].
 ///
 /// # Errors
 /// A [`Falha`] com o codigo do erro do nucleo.
-Future<String> novaFrase({required String pasta, required String segredo}) =>
-    RustLib.instance.api.crateApiNovaFrase(pasta: pasta, segredo: segredo);
+Future<String> sortearFrase({required String pasta, required String segredo}) =>
+    RustLib.instance.api.crateApiSortearFrase(pasta: pasta, segredo: segredo);
+
+/// Passa a valer a frase anotada e conferida; a anterior deixa de abrir. Pede o PIN ou a senha.
+///
+/// # Errors
+/// A [`Falha`] com o codigo do erro do nucleo.
+Future<void> trocarFrase({
+  required String pasta,
+  required String segredo,
+  required String frase,
+}) => RustLib.instance.api.crateApiTrocarFrase(
+  pasta: pasta,
+  segredo: segredo,
+  frase: frase,
+);
 
 /// As palavras da lista da frase que comecam pelo trecho digitado.
 List<String> completarPalavra({required String inicio, required int limite}) =>
@@ -152,6 +168,21 @@ Future<Espaco> criarEspaco({
   required String nome,
   required TipoDeEspaco tipo,
 }) => RustLib.instance.api.crateApiCriarEspaco(nome: nome, tipo: tipo);
+
+/// Os espacos, do mais antigo para o mais novo. O banco sem nenhum ganha o primeiro, pessoal, com a conta e as
+/// categorias dadas, numa gravacao so'; o que ficou sem conta ou sem categoria nenhuma numa abertura cortada, tambem.
+///
+/// # Errors
+/// `sessao.fechada` sem sessao aberta; ou a [`Falha`] com o codigo do erro do nucleo.
+Future<List<Espaco>> garantirComeco({
+  required String nome,
+  required DadosDaConta conta,
+  required List<CategoriaDeComeco> categorias,
+}) => RustLib.instance.api.crateApiGarantirComeco(
+  nome: nome,
+  conta: conta,
+  categorias: categorias,
+);
 
 /// As contas do espaco (as arquivadas tambem), da mais antiga para a mais nova.
 ///
@@ -618,6 +649,28 @@ class Categoria {
           id == other.id &&
           espaco == other.espaco &&
           dados == other.dados;
+}
+
+/// Uma categoria do comeco do banco, com o nome das partes dela.
+class CategoriaDeComeco {
+  /// A categoria.
+  final DadosDaCategoria dados;
+
+  /// O nome de cada parte.
+  final List<String> partes;
+
+  const CategoriaDeComeco({required this.dados, required this.partes});
+
+  @override
+  int get hashCode => dados.hashCode ^ partes.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CategoriaDeComeco &&
+          runtimeType == other.runtimeType &&
+          dados == other.dados &&
+          partes == other.partes;
 }
 
 /// Uma categoria no plano, em centavos.
