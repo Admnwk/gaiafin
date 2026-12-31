@@ -378,6 +378,8 @@ final casosDosCantos = <Caso>[
     final antigo = await c.n.definirTeto(c.espaco, null, 1000, '2026-12');
     await c.n.excluir(.teto, antigo.id);
     await c.n.definirTeto(c.espaco, null, 2000, '2026-12');
+    // a hora gravada vai ate' o milissegundo: numa maquina rapida as duas escritas empatariam, e o empate e' do id
+    await Future<void>.delayed(const Duration(milliseconds: 5));
     await c.n.restaurar(.teto, antigo.id);
     final tetos = [for (final t in await c.n.tetos(c.espaco)) t.valor];
     return '$tetos ${(await c.n.plano(c.espaco, '2026-12-05')).base}';
