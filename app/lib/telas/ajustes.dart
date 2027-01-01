@@ -374,8 +374,8 @@ class _EstadoDeNovaFrase extends State<TelaNovaFrase> {
   Future<void> _trocar(String frase) async {
     _trocando = true;
     try {
-      // uma vez: ConferirFrase._conferir
       // vale antes de o backup terminar: dali em diante ninguem pode ouvir que nada foi salvo
+      // uma vez: ConferirFrase._conferir
       await _sessao.trocarFrase(
         _segredo,
         frase,
