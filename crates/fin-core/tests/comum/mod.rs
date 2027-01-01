@@ -52,12 +52,17 @@ impl Bancada {
 }
 
 /// O relogio dos testes: 2026-01-01 00:00 UTC mais o tempo desde o primeiro uso. Anda para a frente como o do
-/// aparelho, mas as datas dos testes (dezembro de 2026) nao dependem do dia em que eles rodam.
+/// aparelho, mas as datas dos testes (dezembro de 2026) nao dependem do dia em que eles rodam. Nunca da' o mesmo
+/// milissegundo duas vezes: numa maquina rapida duas importacoes caberiam nele, e quem chegou antes sairia no sorteio.
 pub(crate) fn relogio_de_teste() -> i64 {
     static PARTIDA: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    static ULTIMO: std::sync::Mutex<i64> = std::sync::Mutex::new(0);
     const INICIO_DE_2026: i64 = 1_767_225_600_000;
     let decorrido = PARTIDA.get_or_init(std::time::Instant::now).elapsed();
-    INICIO_DE_2026 + i64::try_from(decorrido.as_millis()).expect("ms")
+    let agora = INICIO_DE_2026 + i64::try_from(decorrido.as_millis()).expect("ms");
+    let mut ultimo = ULTIMO.lock().expect("relogio");
+    *ultimo = agora.max(*ultimo + 1);
+    *ultimo
 }
 
 pub(crate) fn bancada() -> Bancada {

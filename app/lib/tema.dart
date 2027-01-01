@@ -167,6 +167,10 @@ ThemeData temaDe(Brightness brilho) {
         surfaceTint: Colors.transparent,
       );
   final forma = RoundedRectangleBorder(borderRadius: .circular(raio));
+  // o dialogo e a folha tem a cor do fundo: no escuro, com a tela de tras apagada, so' o contorno mostra onde acabam
+  final borda = BorderSide(
+    color: brilho == .dark ? p.contorno : p.contornoSuave,
+  );
   final base = ThemeData(colorScheme: cores, brightness: brilho);
   final textos = base.textTheme;
   return base.copyWith(
@@ -258,9 +262,13 @@ ThemeData temaDe(Brightness brilho) {
       backgroundColor: p.fundo,
       shape: RoundedRectangleBorder(
         borderRadius: .vertical(top: .circular(raio + 8)),
+        side: borda,
       ),
     ),
-    dialogTheme: DialogThemeData(backgroundColor: p.fundo, shape: forma),
+    dialogTheme: DialogThemeData(
+      backgroundColor: p.fundo,
+      shape: forma.copyWith(side: borda),
+    ),
     dividerTheme: DividerThemeData(color: p.contornoSuave, space: 1),
     snackBarTheme: SnackBarThemeData(
       behavior: .floating,

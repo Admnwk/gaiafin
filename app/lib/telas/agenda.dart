@@ -335,123 +335,121 @@ class _EstadoDaAgenda extends State<TelaAgenda> with LeAVista {
     final doDia = _dia == null
         ? itens
         : itens?.where((i) => deIso(i.data) == _dia).toList();
-    return Coluna(
-      largura: 720,
-      child: ListView(
-        padding: const .only(top: 8, bottom: 96),
-        children: [
+    return DuasColunas(
+      esquerda: [
+        Padding(
+          padding: const .fromLTRB(8, 0, 12, 0),
+          child: Row(
+            children: [
+              IconButton(
+                key: const Key('mes_anterior'),
+                tooltip: 'Mês anterior',
+                onPressed: () => _irPara(-1),
+                icon: const Icon(Icons.chevron_left),
+              ),
+              Expanded(
+                child: Text(
+                  mesPorExtenso(_mes),
+                  key: const Key('mes_da_agenda'),
+                  textAlign: .center,
+                  style: tema.textTheme.titleLarge,
+                ),
+              ),
+              IconButton(
+                key: const Key('mes_seguinte'),
+                tooltip: 'Mês seguinte',
+                onPressed: () => _irPara(1),
+                icon: const Icon(Icons.chevron_right),
+              ),
+            ],
+          ),
+        ),
+        // a projecao e' do mes lido: na troca de mes, a do anterior nao fica sob o titulo do novo
+        if (_mesLido == _mes && _projecao.isNotEmpty)
           Padding(
-            padding: const .fromLTRB(8, 0, 12, 0),
-            child: Row(
+            padding: const .fromLTRB(20, 8, 20, 4),
+            child: _SaldoPrevisto(dias: _projecao, oculto: oculto),
+          ),
+        Padding(
+          padding: const .fromLTRB(12, 8, 12, 0),
+          child: _Calendario(
+            mes: _mes,
+            hoje: DateTime(hoje.year, hoje.month, hoje.day),
+            escolhido: _dia,
+            itens: itens ?? const [],
+            aoEscolher: (dia) =>
+                setState(() => _dia = _dia == dia ? null : dia),
+          ),
+        ),
+      ],
+      direita: [
+        Padding(
+          padding: const .fromLTRB(20, 16, 12, 4),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  _dia == null
+                      ? 'O que vem no mês'
+                      : diaDaLista(paraIso(_dia!), hoje),
+                  style: tema.textTheme.titleMedium,
+                ),
+              ),
+              TextButton.icon(
+                key: const Key('abrir_fixas'),
+                onPressed: _abrirFixas,
+                icon: const Icon(Icons.autorenew),
+                label: const Text('Contas fixas'),
+              ),
+            ],
+          ),
+        ),
+        if (itens != null && _dia == null && _mes == _mesDeHoje)
+          AvisoDeAtrasadas(
+            sessao: _sessao,
+            atrasadas: atrasadasAntigas(itens, hoje),
+          ),
+        if (doDia == null && _erro != null)
+          Padding(
+            padding: const .all(24),
+            child: Column(
               children: [
-                IconButton(
-                  key: const Key('mes_anterior'),
-                  tooltip: 'Mês anterior',
-                  onPressed: () => _irPara(-1),
-                  icon: const Icon(Icons.chevron_left),
+                Text(
+                  textoDaFalha(_erro!),
+                  key: const Key('agenda_falhou'),
+                  textAlign: .center,
                 ),
-                Expanded(
-                  child: Text(
-                    mesPorExtenso(_mes),
-                    key: const Key('mes_da_agenda'),
-                    textAlign: .center,
-                    style: tema.textTheme.titleLarge,
-                  ),
-                ),
-                IconButton(
-                  key: const Key('mes_seguinte'),
-                  tooltip: 'Mês seguinte',
-                  onPressed: () => _irPara(1),
-                  icon: const Icon(Icons.chevron_right),
+                const SizedBox(height: 8),
+                TextButton(
+                  key: const Key('agenda_de_novo'),
+                  onPressed: _deNovo,
+                  child: const Text('Tentar de novo'),
                 ),
               ],
             ),
-          ),
-          // a projecao e' do mes lido: na troca de mes, a do anterior nao fica sob o titulo do novo
-          if (_mesLido == _mes && _projecao.isNotEmpty)
-            Padding(
-              padding: const .fromLTRB(20, 8, 20, 4),
-              child: _SaldoPrevisto(dias: _projecao, oculto: oculto),
-            ),
+          )
+        else if (doDia == null)
+          const Padding(
+            padding: .all(24),
+            child: Center(child: CircularProgressIndicator()),
+          )
+        else if (doDia.isEmpty)
           Padding(
-            padding: const .fromLTRB(12, 8, 12, 0),
-            child: _Calendario(
-              mes: _mes,
-              hoje: DateTime(hoje.year, hoje.month, hoje.day),
-              escolhido: _dia,
-              itens: itens ?? const [],
-              aoEscolher: (dia) =>
-                  setState(() => _dia = _dia == dia ? null : dia),
-            ),
-          ),
-          Padding(
-            padding: const .fromLTRB(20, 16, 12, 4),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    _dia == null
-                        ? 'O que vem no mês'
-                        : diaDaLista(paraIso(_dia!), hoje),
-                    style: tema.textTheme.titleMedium,
-                  ),
-                ),
-                TextButton.icon(
-                  key: const Key('abrir_fixas'),
-                  onPressed: _abrirFixas,
-                  icon: const Icon(Icons.autorenew),
-                  label: const Text('Contas fixas'),
-                ),
-              ],
-            ),
-          ),
-          if (itens != null && _dia == null && _mes == _mesDeHoje)
-            AvisoDeAtrasadas(
-              sessao: _sessao,
-              atrasadas: atrasadasAntigas(itens, hoje),
-            ),
-          if (doDia == null && _erro != null)
-            Padding(
-              padding: const .all(24),
-              child: Column(
-                children: [
-                  Text(
-                    textoDaFalha(_erro!),
-                    key: const Key('agenda_falhou'),
-                    textAlign: .center,
-                  ),
-                  const SizedBox(height: 8),
-                  TextButton(
-                    key: const Key('agenda_de_novo'),
-                    onPressed: _deNovo,
-                    child: const Text('Tentar de novo'),
-                  ),
-                ],
+            padding: const .fromLTRB(20, 12, 20, 12),
+            child: Text(
+              _dia == null
+                  ? 'Nada marcado. Contas fixas e faturas de cartão aparecem aqui antes de vencer.'
+                  : 'Nada marcado neste dia.',
+              key: const Key('agenda_vazia'),
+              style: tema.textTheme.bodyMedium?.copyWith(
+                color: tema.colorScheme.onSurfaceVariant,
               ),
-            )
-          else if (doDia == null)
-            const Padding(
-              padding: .all(24),
-              child: Center(child: CircularProgressIndicator()),
-            )
-          else if (doDia.isEmpty)
-            Padding(
-              padding: const .fromLTRB(20, 12, 20, 12),
-              child: Text(
-                _dia == null
-                    ? 'Nada marcado. Contas fixas e faturas de cartão aparecem aqui antes de vencer.'
-                    : 'Nada marcado neste dia.',
-                key: const Key('agenda_vazia'),
-                style: tema.textTheme.bodyMedium?.copyWith(
-                  color: tema.colorScheme.onSurfaceVariant,
-                ),
-              ),
-            )
-          else
-            for (final item in doDia)
-              LinhaDaAgenda(sessao: _sessao, item: item, oculto: oculto),
-        ],
-      ),
+            ),
+          )
+        else
+          for (final item in doDia)
+            LinhaDaAgenda(sessao: _sessao, item: item, oculto: oculto),
+      ],
     );
   }
 }
@@ -491,7 +489,8 @@ class LinhaDaAgenda extends StatelessWidget {
     final naoConfirmada = atrasada && prevista != null && item.valor > 0;
     return ListTile(
       key: Key('agenda_${item.titulo}_${item.data}'),
-      contentPadding: const .only(left: 20, right: 8),
+      // o botao do menu ja' traz a folga dele; sem o botao, o valor para na margem das outras linhas
+      contentPadding: .only(left: 20, right: prevista == null ? 20 : 8),
       leading: item.cartao != null
           ? Marca(
               cor: item.cartao!.dados.cor,
