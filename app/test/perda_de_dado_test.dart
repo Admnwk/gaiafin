@@ -8,6 +8,7 @@ library;
 
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -986,6 +987,33 @@ void main() {
       await tester.pumpAndSettle();
       expect(banca.sessao.fase, Fase.bloqueada);
     });
+
+    testWidgets(
+      'com a frase nova valendo e o backup demorando, o X nao diz que nada foi salvo',
+      (tester) async {
+        final banca = await _naTela(tester);
+        banca.destino.proximaPasta = _pasta;
+        expect(await banca.sessao.escolherPastaDoBackup(), isTrue);
+        await _pedirFrase(tester);
+        // por anotar, o X pergunta
+        var saida = tester.binding.handleRequestAppExit();
+        await tester.pumpAndSettle();
+        await tocar(tester, find.byKey(const Key('continuar_digitando')));
+        expect(await saida, AppExitResponse.cancel);
+        await _responder(tester);
+        banca.nucleo.seguraBackup = Completer<void>();
+        await tester.tap(find.text('Conferir'));
+        await tester.pump(const Duration(seconds: 1));
+        expect(banca.nucleo.frase, isNot(fraseDeMentira));
+        saida = tester.binding.handleRequestAppExit();
+        await tester.pump(esperaDoBackupAoSair + const Duration(seconds: 1));
+        await tester.pump(const Duration(seconds: 1));
+        expect(find.byKey(const Key('descartar_digitado')), findsNothing);
+        banca.nucleo.seguraBackup!.complete();
+        await tester.pumpAndSettle();
+        expect(await saida, AppExitResponse.exit);
+      },
+    );
 
     testWidgets('Voltar durante a troca espera; a falha aparece na tela', (
       tester,

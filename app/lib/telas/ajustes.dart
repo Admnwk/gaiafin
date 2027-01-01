@@ -87,19 +87,7 @@ class TelaAjustes extends StatelessWidget {
             leading: const Icon(Icons.label_outline),
             title: const Text('Categorias'),
             subtitle: const Text('Para onde o dinheiro vai e de onde vem.'),
-            onTap: () => _abrir(
-              context,
-              Scaffold(
-                appBar: AppBar(),
-                // a rota nao e' reconstruida pela casca: escuta a sessao para ver a categoria nova
-                body: SafeArea(
-                  child: ListenableBuilder(
-                    listenable: sessao,
-                    builder: (_, _) => TelaCategorias(sessao: sessao),
-                  ),
-                ),
-              ),
-            ),
+            onTap: () => abrirCategorias(context, sessao),
           ),
           ListTile(
             key: const Key('abrir_regras'),
@@ -345,10 +333,20 @@ class _EstadoDeNovaFrase extends State<TelaNovaFrase> {
   String? _frase;
   bool _conferindo = false;
 
+  /// A frase nova ja' vale: nao ha' mais o que perder.
+  bool _valendo = false;
+
   Sessao get _sessao => widget.sessao;
 
   @override
+  void initState() {
+    super.initState();
+    NaoPerdeODigitado.vigiar(this, () => _frase != null && !_valendo);
+  }
+
+  @override
   void dispose() {
+    NaoPerdeODigitado.largar(this);
     _sessao.anotandoFrase = false;
     super.dispose();
   }
@@ -376,8 +374,13 @@ class _EstadoDeNovaFrase extends State<TelaNovaFrase> {
   Future<void> _trocar(String frase) async {
     _trocando = true;
     try {
+      // vale antes de o backup terminar: dali em diante ninguem pode ouvir que nada foi salvo
       // uma vez: ConferirFrase._conferir
-      await _sessao.trocarFrase(_segredo, frase);
+      await _sessao.trocarFrase(
+        _segredo,
+        frase,
+        aoValer: () => _valendo = true,
+      );
     } finally {
       _trocando = false;
     }

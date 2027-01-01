@@ -214,6 +214,9 @@ class NucleoDeMentira
   /// Lancado (uma vez) pela proxima leitura dos movimentos.
   Object? excecaoNosMovimentos;
 
+  /// O que a leitura dos habitos lanca enquanto estiver preenchido.
+  Object? erroNosHabitos;
+
   /// As faturas cuja leitura falha.
   Set<String> faturasQueFalham = {};
 
@@ -405,6 +408,9 @@ class NucleoDeMentira
 
   /// A troca da frase so' responde quando completar.
   Completer<void>? seguraTrocaDaFrase;
+
+  /// O [fazerBackup] so' responde quando isto completar.
+  Completer<void>? seguraBackup;
 
   @override
   Future<void> trocarFrase(String segredo, String frase) async {
@@ -995,7 +1001,10 @@ class NucleoDeMentira
   }
 
   @override
-  Future<Habitos> habitos(String espaco) async => _habitos(espaco);
+  Future<Habitos> habitos(String espaco) async {
+    if (erroNosHabitos case final erro?) throw erro;
+    return _habitos(espaco);
+  }
 
   /// Quanto o [interpretar] demora: o nucleo de verdade responde por outra thread, e um toque pode chegar antes.
   Duration atrasoAoInterpretar = Duration.zero;
@@ -1880,6 +1889,7 @@ class NucleoDeMentira
   @override
   Future<Uint8List> fazerBackup() async {
     _soDeQuemUsa();
+    await seguraBackup?.future;
     final falha = falhaAoFazerBackup;
     if (falha != null) {
       falhaAoFazerBackup = null;

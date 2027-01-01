@@ -4,17 +4,26 @@
 
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../comandos.dart';
 import '../pecas.dart';
 import '../sessao.dart';
 import 'agenda.dart';
 import 'ajustes.dart';
 import 'avisos.dart';
+import 'backup.dart';
+import 'caixa.dart';
+import 'categorias.dart';
 import 'contas.dart';
+import 'importar.dart';
 import 'inicio.dart';
 import 'lancar.dart';
+import 'paleta.dart';
 import 'plano.dart';
+import 'regras.dart';
+import 'saida.dart';
 
 const List<(String, IconData, IconData)> _destinos = [
   ('Início', Icons.home_outlined, Icons.home),
@@ -27,6 +36,36 @@ const List<(String, IconData, IconData)> _destinos = [
   ),
   ('Ajustes', Icons.settings_outlined, Icons.settings),
 ];
+
+/// O bloqueio foi pedido e espera a gravacao que esta' em curso.
+class _Espera extends StatelessWidget {
+  const _Espera();
+
+  @override
+  Widget build(BuildContext context) {
+    final cores = Theme.of(context).colorScheme;
+    return SafeArea(
+      child: Align(
+        alignment: .topCenter,
+        child: Padding(
+          padding: const .all(16),
+          child: Material(
+            color: cores.inverseSurface,
+            borderRadius: .circular(12),
+            elevation: 6,
+            child: Padding(
+              padding: const .symmetric(horizontal: 20, vertical: 14),
+              child: Text(
+                'Terminando de gravar para bloquear.',
+                style: TextStyle(color: cores.onInverseSurface),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 /// A moldura do aplicativo aberto: os cinco destinos, o botao de lancar e, nos dados de exemplo, a faixa que
 /// avisa. No bolso os destinos ficam embaixo; na janela larga, num trilho ao lado.
@@ -42,7 +81,227 @@ class Casca extends StatefulWidget {
 class _EstadoDaCasca extends State<Casca> {
   int _destino = 0;
 
+  final _busca = PedidoDeBusca();
+  bool _bloqueando = false;
+
   Sessao get _sessao => widget.sessao;
+
+  /// Os atalhos e a paleta sao do computador.
+  bool get _comTeclado => _sessao.janela.existe;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_comTeclado) FocusManager.instance.addLateKeyEventHandler(_aoTeclar);
+  }
+
+  @override
+  void dispose() {
+    FocusManager.instance.removeLateKeyEventHandler(_aoTeclar);
+    _busca.dispose();
+    super.dispose();
+  }
+
+  void _ir(int destino) => setState(() => _destino = destino);
+
+  void _buscar([String? texto]) {
+    _ir(0);
+    _busca.pedir(texto);
+  }
+
+  /// Bloquear pelo teclado vale de qualquer tela: espera o que ela esta' gravando e, com algo digitado, pergunta antes.
+  Future<void> _bloquear() async {
+    if (_bloqueando) return;
+    _bloqueando = true;
+    // a espera que se nota diz o que esta' havendo, senao o atalho parece que nao fez nada. Por cima de tudo, e nao no pe'
+    // da tela: la' ele ficaria atras de uma folha aberta, ou tiraria da vista o erro da gravacao que falhou
+    final porCima = Navigator.of(context).overlay;
+    OverlayEntry? espera;
+    final aviso = Timer(const Duration(milliseconds: 300), () {
+      if (!mounted || porCima == null) return;
+      porCima.insert(espera = OverlayEntry(builder: (_) => const _Espera()));
+    });
+    void terminou() {
+      aviso.cancel();
+      espera
+        ?..remove()
+        ..dispose();
+      espera = null;
+    }
+
+    try {
+      final pode = await nadaSePerde(_sessao, () {
+        terminou();
+        return mounted ? context : null;
+      });
+      // trancou sozinho durante a espera
+      if (pode && mounted && _sessao.fase == .aberta) await _sessao.bloquear();
+    } finally {
+      terminou();
+      _bloqueando = false;
+    }
+  }
+
+  static const _digitos = [
+    LogicalKeyboardKey.digit1,
+    LogicalKeyboardKey.digit2,
+    LogicalKeyboardKey.digit3,
+    LogicalKeyboardKey.digit4,
+    LogicalKeyboardKey.digit5,
+  ];
+
+  List<Comando> _comandos() {
+    final oculto = _sessao.preferencias.ocultarValores;
+    final exemplo = _sessao.demonstracao;
+    return [
+      Comando(
+        nome: 'Lançar',
+        icone: Icons.add,
+        chave: 'lancar',
+        tecla: LogicalKeyboardKey.keyN,
+        termos: 'novo gasto despesa receita transferir',
+        fazer: () => unawaited(abrirLancar(context, _sessao)),
+      ),
+      Comando(
+        nome: 'Buscar lançamento',
+        icone: Icons.search,
+        chave: 'buscar',
+        tecla: LogicalKeyboardKey.keyF,
+        termos: 'procurar achar',
+        fazer: _buscar,
+      ),
+      Comando(
+        nome: 'Importar extrato',
+        icone: Icons.upload_file,
+        chave: 'importar',
+        tecla: LogicalKeyboardKey.keyI,
+        termos: 'ofx csv banco planilha arquivo',
+        fazer: () => unawaited(abrirImportar(context, _sessao)),
+      ),
+      Comando(
+        nome: 'A confirmar',
+        icone: Icons.inbox_outlined,
+        chave: 'caixa',
+        termos: 'caixa importados',
+        fazer: () => unawaited(abrirCaixa(context, _sessao)),
+      ),
+      Comando(
+        nome: oculto ? 'Mostrar os valores' : 'Esconder os valores',
+        icone: oculto
+            ? Icons.visibility_outlined
+            : Icons.visibility_off_outlined,
+        chave: 'esconder',
+        tecla: LogicalKeyboardKey.keyH,
+        porCima: true,
+        fazer: () => unawaited(_sessao.preferencias.ocultar(!oculto)),
+      ),
+      Comando(
+        nome: exemplo ? 'Sair dos dados de exemplo' : 'Bloquear agora',
+        icone: exemplo ? Icons.logout : Icons.lock_outline,
+        chave: 'bloquear',
+        tecla: LogicalKeyboardKey.keyL,
+        termos: 'trancar fechar',
+        porCima: true,
+        fazer: () => unawaited(_bloquear()),
+      ),
+      for (final (i, (nome, icone, _)) in _destinos.indexed)
+        Comando(
+          nome: nome,
+          icone: icone,
+          chave: 'destino_$i',
+          tecla: _digitos[i],
+          termos: 'ir para',
+          fazer: () => _ir(i),
+        ),
+      for (final conta in _sessao.contasEmUso)
+        Comando(
+          nome: conta.dados.nome,
+          icone: conta.dados.tipo == .cartao
+              ? Icons.credit_card
+              : Icons.account_balance_outlined,
+          chave: 'conta_${conta.dados.nome}',
+          termos: conta.dados.tipo == .cartao ? 'cartao fatura' : 'conta',
+          fazer: () => unawaited(abrirConta(context, _sessao, conta)),
+        ),
+      if (!exemplo)
+        Comando(
+          nome: 'Backup dos dados',
+          icone: Icons.backup_outlined,
+          chave: 'backup',
+          termos: 'copia seguranca restaurar',
+          fazer: () => unawaited(abrirTelaDoBackup(context, _sessao)),
+        ),
+      Comando(
+        nome: 'Categorias',
+        icone: Icons.label_outline,
+        chave: 'categorias',
+        fazer: () => unawaited(abrirCategorias(context, _sessao)),
+      ),
+      Comando(
+        nome: 'Regras de categoria',
+        icone: Icons.rule,
+        chave: 'regras',
+        fazer: () => unawaited(
+          Navigator.of(context).push<void>(
+            MaterialPageRoute(builder: (_) => TelaRegras(sessao: _sessao)),
+          ),
+        ),
+      ),
+    ];
+  }
+
+  /// O que se faz com o texto escrito na paleta, que nao e' nome de comando nenhum.
+  List<Comando> _comOTexto(String texto) => [
+    Comando(
+      nome: 'Lançar “$texto”',
+      icone: Icons.add,
+      chave: 'lancar_texto',
+      fazer: () => unawaited(abrirLancar(context, _sessao, linha: texto)),
+    ),
+    Comando(
+      nome: 'Buscar “$texto”',
+      icone: Icons.search,
+      chave: 'buscar_texto',
+      fazer: () => _buscar(texto),
+    ),
+  ];
+
+  Future<void> _abrirPaleta() async {
+    final comando = await abrirPaleta(
+      context,
+      comandos: _comandos(),
+      livres: _comOTexto,
+    );
+    // o bloqueio pode ter vindo com a paleta aberta
+    if (mounted && _sessao.fase == .aberta) comando?.fazer();
+  }
+
+  /// So' chega aqui a tecla que nenhum campo usou.
+  KeyEventResult _aoTeclar(KeyEvent evento) {
+    if (evento is! KeyDownEvent || _sessao.fase != .aberta || !soComCtrl()) {
+      return .ignored;
+    }
+    final tecla = evento.logicalKey;
+    final comando = _comandos().where((c) => c.tecla == tecla).firstOrNull;
+    if (comando == null && tecla != teclaDaPaleta) return .ignored;
+    // algo por cima da casca: um formulario, um dialogo
+    if (Navigator.of(context).canPop() && comando?.porCima != true) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('Feche esta tela (Esc) para usar o atalho.'),
+          ),
+        );
+      return .handled;
+    }
+    if (comando == null) {
+      unawaited(_abrirPaleta());
+    } else {
+      comando.fazer();
+    }
+    return .handled;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -54,6 +313,7 @@ class _EstadoDaCasca extends State<Casca> {
     final comTeclado = MediaQuery.viewInsetsOf(context).bottom > 0;
     final lancar = FloatingActionButton.extended(
       key: const Key('lancar'),
+      tooltip: _comTeclado ? 'Lançar (Ctrl+N)' : null,
       onPressed: () => abrirLancar(context, _sessao),
       icon: const Icon(Icons.add),
       label: const Text('Lançar'),
@@ -148,7 +408,7 @@ class _EstadoDaCasca extends State<Casca> {
             index: _destino,
             children: [
               for (final (i, destino) in [
-                TelaInicio(sessao: _sessao),
+                TelaInicio(sessao: _sessao, pedido: _busca),
                 TelaAgenda(sessao: _sessao),
                 TelaPlano(sessao: _sessao),
                 TelaContas(sessao: _sessao),
@@ -174,8 +434,16 @@ class _EstadoDaCasca extends State<Casca> {
                   padding: const .symmetric(vertical: 12),
                   child: lancar,
                 ),
+                trailing: _comTeclado
+                    ? IconButton(
+                        key: const Key('abrir_paleta'),
+                        tooltip: 'Tudo pelo teclado (Ctrl+K)',
+                        icon: const Icon(Icons.keyboard_outlined),
+                        onPressed: () => unawaited(_abrirPaleta()),
+                      )
+                    : null,
                 selectedIndex: _destino,
-                onDestinationSelected: (i) => setState(() => _destino = i),
+                onDestinationSelected: _ir,
                 destinations: [
                   for (final (nome, icone, cheio) in _destinos)
                     NavigationRailDestination(
@@ -199,7 +467,7 @@ class _EstadoDaCasca extends State<Casca> {
           : null,
       bottomNavigationBar: NavigationBar(
         selectedIndex: _destino,
-        onDestinationSelected: (i) => setState(() => _destino = i),
+        onDestinationSelected: _ir,
         destinations: [
           for (final (nome, icone, cheio) in _destinos)
             NavigationDestination(

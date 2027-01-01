@@ -14,6 +14,22 @@ import 'desfazer.dart';
 import 'escolhas.dart';
 
 /// As categorias do espaco, despesas e receitas, cada uma com as partes dela.
+Future<void> abrirCategorias(BuildContext context, Sessao sessao) =>
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => Scaffold(
+          appBar: AppBar(),
+          // a rota nao e' reconstruida pela casca: escuta a sessao para ver a categoria nova
+          body: SafeArea(
+            child: ListenableBuilder(
+              listenable: sessao,
+              builder: (_, _) => TelaCategorias(sessao: sessao),
+            ),
+          ),
+        ),
+      ),
+    );
+
 class TelaCategorias extends StatefulWidget {
   const TelaCategorias({super.key, required this.sessao});
 

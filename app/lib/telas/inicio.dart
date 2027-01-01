@@ -41,11 +41,25 @@ enum _Periodo {
   final String nome;
 }
 
+/// O pedido de buscar que vem de fora do Inicio (o atalho, a paleta).
+class PedidoDeBusca extends ChangeNotifier {
+  String? _texto;
+
+  /// O que buscar; `null`: so' por o cursor no campo.
+  String? get texto => _texto;
+
+  void pedir([String? texto]) {
+    _texto = texto;
+    notifyListeners();
+  }
+}
+
 /// O inicio: quanto ha', o que entrou e saiu no mes e a lista de movimentos, com busca e filtro.
 class TelaInicio extends StatefulWidget {
-  const TelaInicio({super.key, required this.sessao});
+  const TelaInicio({super.key, required this.sessao, this.pedido});
 
   final Sessao sessao;
+  final PedidoDeBusca? pedido;
 
   @override
   State<TelaInicio> createState() => _EstadoDoInicio();
@@ -53,6 +67,8 @@ class TelaInicio extends StatefulWidget {
 
 class _EstadoDoInicio extends State<TelaInicio> with UmaDeCadaVez, LeAVista {
   final _busca = TextEditingController();
+  final _focoDaBusca = FocusNode();
+  final _campoDaBusca = GlobalKey();
   final _rolagem = ScrollController();
   Timer? _pausa;
   List<Movimento> _itens = const [];
@@ -80,13 +96,16 @@ class _EstadoDoInicio extends State<TelaInicio> with UmaDeCadaVez, LeAVista {
   void initState() {
     super.initState();
     _sessao.addListener(lerSeMudou);
+    widget.pedido?.addListener(_atenderABusca);
   }
 
   @override
   void dispose() {
     _sessao.removeListener(lerSeMudou);
+    widget.pedido?.removeListener(_atenderABusca);
     _pausa?.cancel();
     _busca.dispose();
+    _focoDaBusca.dispose();
     _rolagem.dispose();
     super.dispose();
   }
@@ -177,6 +196,42 @@ class _EstadoDoInicio extends State<TelaInicio> with UmaDeCadaVez, LeAVista {
     setState(mudanca);
     if (_rolagem.hasClients) _rolagem.jumpTo(0);
     _ler(doComeco: true);
+  }
+
+  /// Poe o cursor no campo da busca, com o texto pedido. Na janela estreita ele fica abaixo dos cartoes, e a lista so' monta
+  /// o que esta' perto da vista: desce ate' ele existir.
+  Future<void> _atenderABusca() async {
+    final texto = widget.pedido?.texto;
+    if (texto != null) {
+      _busca.value = TextEditingValue(
+        text: texto,
+        selection: .collapsed(offset: texto.length),
+      );
+      _filtrar(() {});
+    }
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted) return;
+    if (_campoDaBusca.currentContext == null && _rolagem.hasClients) {
+      _rolagem.jumpTo(0);
+      await WidgetsBinding.instance.endOfFrame;
+    }
+    while (mounted &&
+        _campoDaBusca.currentContext == null &&
+        _rolagem.hasClients &&
+        _rolagem.position.extentAfter > 0) {
+      final posicao = _rolagem.position;
+      _rolagem.jumpTo(
+        min(
+          posicao.pixels + posicao.viewportDimension,
+          posicao.maxScrollExtent,
+        ),
+      );
+      await WidgetsBinding.instance.endOfFrame;
+    }
+    final campo = _campoDaBusca.currentContext;
+    if (campo == null || !campo.mounted) return;
+    await Scrollable.ensureVisible(campo);
+    if (mounted) _focoDaBusca.requestFocus();
   }
 
   void _aoBuscar(String _) {
@@ -278,25 +333,29 @@ class _EstadoDoInicio extends State<TelaInicio> with UmaDeCadaVez, LeAVista {
       ...antes,
       Padding(
         padding: const .fromLTRB(16, 8, 16, 0),
-        child: TextField(
-          key: const Key('busca'),
-          controller: _busca,
-          textInputAction: .search,
-          decoration: InputDecoration(
-            hintText: 'Buscar lançamento',
-            prefixIcon: const Icon(Icons.search),
-            suffixIcon: _busca.text.isEmpty
-                ? null
-                : IconButton(
-                    tooltip: 'Limpar a busca',
-                    icon: const Icon(Icons.close),
-                    onPressed: () {
-                      _busca.clear();
-                      _filtrar(() {});
-                    },
-                  ),
+        child: KeyedSubtree(
+          key: _campoDaBusca,
+          child: TextField(
+            key: const Key('busca'),
+            controller: _busca,
+            focusNode: _focoDaBusca,
+            textInputAction: .search,
+            decoration: InputDecoration(
+              hintText: 'Buscar lançamento',
+              prefixIcon: const Icon(Icons.search),
+              suffixIcon: _busca.text.isEmpty
+                  ? null
+                  : IconButton(
+                      tooltip: 'Limpar a busca',
+                      icon: const Icon(Icons.close),
+                      onPressed: () {
+                        _busca.clear();
+                        _filtrar(() {});
+                      },
+                    ),
+            ),
+            onChanged: _aoBuscar,
           ),
-          onChanged: _aoBuscar,
         ),
       ),
       _fichas(context),

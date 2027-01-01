@@ -15,27 +15,30 @@ import 'desfazer.dart';
 import 'escolhas.dart';
 import 'importar.dart';
 
+/// Abre a [conta] (o cartao com os dias abre a fatura; dali se chega a' edicao) ou, sem ela, a criacao de uma.
+Future<void> abrirConta(BuildContext context, Sessao sessao, [Conta? conta]) {
+  final comFatura =
+      conta != null &&
+      conta.dados.tipo == .cartao &&
+      conta.dados.diaFechamento != null &&
+      conta.dados.diaVencimento != null;
+  return Navigator.of(context).push<void>(
+    MaterialPageRoute(
+      builder: (_) => comFatura
+          ? TelaCartao(sessao: sessao, conta: conta)
+          : TelaConta(sessao: sessao, conta: conta),
+    ),
+  );
+}
+
 /// As contas do espaco, cada uma com o saldo, e o caminho para criar e alterar.
 class TelaContas extends StatelessWidget {
   const TelaContas({super.key, required this.sessao});
 
   final Sessao sessao;
 
-  Future<void> _abrir(BuildContext context, [Conta? conta]) {
-    // o cartao com os dias abre a fatura; dali se chega a' edicao
-    final comFatura =
-        conta != null &&
-        conta.dados.tipo == .cartao &&
-        conta.dados.diaFechamento != null &&
-        conta.dados.diaVencimento != null;
-    return Navigator.of(context).push<void>(
-      MaterialPageRoute(
-        builder: (_) => comFatura
-            ? TelaCartao(sessao: sessao, conta: conta)
-            : TelaConta(sessao: sessao, conta: conta),
-      ),
-    );
-  }
+  Future<void> _abrir(BuildContext context, [Conta? conta]) =>
+      abrirConta(context, sessao, conta);
 
   @override
   Widget build(BuildContext context) {

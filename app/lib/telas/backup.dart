@@ -283,7 +283,17 @@ class _EstadoDaSenhaDoBackup extends State<TelaSenhaDoBackup>
   Sessao get _sessao => widget.sessao;
 
   @override
+  void initState() {
+    super.initState();
+    NaoPerdeODigitado.vigiar(
+      this,
+      () => _senha.text.isNotEmpty || _repetida.text.isNotEmpty,
+    );
+  }
+
+  @override
   void dispose() {
+    NaoPerdeODigitado.largar(this);
     _senha.clear();
     _repetida.clear();
     _senha.dispose();
@@ -312,6 +322,9 @@ class _EstadoDaSenhaDoBackup extends State<TelaSenhaDoBackup>
     }
     if (!mounted) return;
     final avisos = ScaffoldMessenger.of(context);
+    // ja' vale: nao ha' mais o que perder
+    _senha.clear();
+    _repetida.clear();
     sair();
     avisos
       ..hideCurrentSnackBar()

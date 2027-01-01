@@ -710,8 +710,14 @@ class Sessao extends ChangeNotifier {
   /// A frase anotada e conferida passa a valer, e a de antes deixa de abrir.
   /// Com pasta do backup, ja' grava um backup que abre com a frase nova (os antigos seguem com a antiga); a falha
   /// desse backup fica no aviso do backup, nao impede a frase.
-  Future<void> trocarFrase(String segredo, String frase) async {
+  /// [aoValer]: a frase nova passou a valer (o backup que vem depois ainda pode demorar).
+  Future<void> trocarFrase(
+    String segredo,
+    String frase, {
+    void Function()? aoValer,
+  }) async {
     await _mudarAbertura(() => nucleo.trocarFrase(segredo, frase));
+    aoValer?.call();
     // conferida nao lanca (`Preferencias.marcarFrase`)
     await preferencias.marcarFrase(conferida: true);
     if (preferencias.pastaDoBackup != null) {
