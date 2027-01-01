@@ -2,7 +2,10 @@
 
 O formato segue a ideia de um registro por versão, do mais novo para o mais antigo.
 
-## Próxima versão
+## 0.1.0-alpha.5
+
+Correções: escolha de arquivo no Android sem deixar cópia, a conta certa na linha digitada, importação inteira ou nenhuma,
+e um registro de falhas que fica só no aparelho. Atualize por cima da versão anterior; faça antes um backup.
 
 ### Mudou
 
