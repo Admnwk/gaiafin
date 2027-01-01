@@ -81,7 +81,9 @@ Limites de hoje:
 * Um registro recebido de outro aparelho com o relógio mais de um dia adiante deste é recusado: aceito, ele
   prenderia no futuro o relógio das operações daqui. Um aparelho com a hora zerada (1970) recusa tudo até a hora
   ser acertada.
-* No Windows ainda não há biometria nem proteção contra captura de tela.
+* No Windows ainda não há biometria. A janela sai preta em captura de tela, gravação e acesso remoto, mas isso é um
+  pedido ao sistema, que quem usa pode desligar em Ajustes > Privacidade: não segura um programa malicioso que já roda
+  no computador. Se o sistema recusar o pedido, os Ajustes avisam.
 * A biometria foi testada só em emulador sem digital cadastrada (o caminho "indisponível"); o caminho completo
   ainda não foi conferido em aparelho de verdade.
 * Na recuperação, uma frase errada só é recusada depois de o segredo novo ser escolhido.

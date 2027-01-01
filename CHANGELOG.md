@@ -2,6 +2,35 @@
 
 O formato segue a ideia de um registro por versão, do mais novo para o mais antigo.
 
+## 0.1.0-alpha.6
+
+O programa do Windows: janela protegida da captura de tela, tudo pelo teclado e duas colunas na janela larga. No Android
+muda pouco. Atualize por cima da versão anterior; faça antes um backup.
+
+### Novo no Windows
+
+- A foto da tela, a gravação e o acesso remoto veem a janela preta. Vem ligado; quem trabalha por acesso remoto ou precisa
+  mostrar a tela desliga em Ajustes > Privacidade.
+- A janela abre no lugar e no tamanho em que foi fechada, e a barra de título acompanha o tema do aplicativo.
+- O extrato pode ser arrastado do Explorador de Arquivos para a janela.
+- Ctrl+K abre a busca de comandos: escreva o que quer fazer, o nome de uma conta ou um gasto, como `mercado 84,90`.
+- Atalhos: Ctrl+N lança, Ctrl+F busca, Ctrl+I importa, Ctrl+H esconde os valores, Ctrl+L bloqueia, Ctrl+1 a Ctrl+5 trocam
+  de tela e Esc volta.
+- Na janela larga, Agenda, Plano, Contas e Ajustes usam duas colunas.
+
+### Mudou
+
+- No tema escuro, as caixas de diálogo e as folhas têm contorno.
+- O X da janela e o bloqueio pelo teclado esperam a gravação em curso e perguntam antes de perder a frase de recuperação ainda
+  não anotada ou a senha do backup ainda não salva.
+
+### Corrigido
+
+- Um arquivo de extrato que não se deixa ler tira da tela o que foi lido antes dele, e as colunas escolhidas para uma planilha
+  não passam para a seguinte.
+- A frase de recuperação nova vale assim que é trocada, sem esperar o backup terminar.
+- Na Agenda, o valor da linha sem menu fica alinhado com os outros.
+
 ## 0.1.0-alpha.5
 
 Correções: escolha de arquivo no Android sem deixar cópia, a conta certa na linha digitada, importação inteira ou nenhuma,

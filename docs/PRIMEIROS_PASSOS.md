@@ -74,6 +74,8 @@ não são duplicados. Uma linha do extrato pode virar lançamento, transferênci
 fatura. Com as **Regras de categoria** (em Ajustes) ("tem 'padaria' → Alimentação"), as próximas importações já chegam com a
 categoria escolhida.
 
+No Windows também dá para arrastar o arquivo do Explorador de Arquivos para a janela.
+
 ## 7. Backup
 
 Em **Ajustes > Backup dos dados**:
@@ -126,3 +128,18 @@ ou um print da galeria. No Windows o botão escolhe uma imagem. A leitura é fei
 - A mesma nota lida de novo avisa que já foi lançada.
 
 QR de endereço que não é de uma Secretaria da Fazenda, nota de teste e Pix danificado são recusados com o motivo.
+
+## 10. O teclado (Windows)
+
+**Ctrl+K** abre a busca de comandos: escreva o que quer fazer, o nome de uma conta ou um gasto, como `mercado 84,90`,
+e tecle Enter.
+
+| Tecla | O que faz |
+|---|---|
+| Ctrl+N | Lançar |
+| Ctrl+F | Buscar lançamento |
+| Ctrl+I | Importar extrato |
+| Ctrl+H | Esconder ou mostrar os valores |
+| Ctrl+L | Bloquear |
+| Ctrl+1 a Ctrl+5 | Início, Agenda, Plano, Contas e Ajustes |
+| Esc | Voltar |
