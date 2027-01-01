@@ -125,8 +125,15 @@ void main() {
     final preso = RegistroDeFalhas();
     await preso.ligar(arquivo);
     expect(preso.falhas.single.onde, 'ao abrir o registro de falhas');
+    // apagar o que nao se leu: ou sai do disco, ou quem pediu fica sabendo
+    await expectLater(preso.apagar(), throwsA(isA<IOException>()));
+    expect(preso.falhas, hasLength(1));
     expect(Directory(arquivo.path).existsSync(), isTrue);
     Directory(arquivo.path).deleteSync();
+    arquivo.writeAsStringSync('o que nao se leu');
+    await preso.apagar();
+    expect(preso.falhas, isEmpty);
+    expect(arquivo.readAsStringSync(), '[]');
 
     final registro = RegistroDeFalhas();
     await registro.ligar(arquivo);

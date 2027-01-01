@@ -94,6 +94,9 @@ class RegistroDeFalhas extends ChangeNotifier {
   Future<void>? _gravando;
   bool _ligando = false;
 
+  /// O arquivo que existe e nao se deixou ler: nada se grava por cima dele, a nao ser o [apagar].
+  File? _semLer;
+
   /// O disco recusou a ultima gravacao.
   IOException? _recusa;
   bool _mudou = false;
@@ -120,11 +123,13 @@ class RegistroDeFalhas extends ChangeNotifier {
       // CALADO-OK: o que esta' la' pode estar bom, e gravar por cima o perderia. As falhas desta vez ficam so' na memoria, e a
       // tela dos Ajustes as mostra com esta
       _ligando = false;
+      _semLer = arquivo;
       anotar(erro, pilha, onde: 'ao abrir o registro de falhas');
       return;
     }
     // so' agora: o que se anotou durante a leitura ficou na memoria, e entra depois das antigas
     _arquivo = arquivo;
+    _semLer = null;
     _ligando = false;
     _falhas.insertAll(0, antigas);
     _aparar();
@@ -170,16 +175,21 @@ class RegistroDeFalhas extends ChangeNotifier {
   /// quem pediu, com o registro como estava.
   Future<void> apagar() async {
     final antes = List.of(_falhas);
+    // o que nao se leu tambem sai: a tela diz que o registro esta' vazio, e ele nao pode voltar na proxima abertura
+    final semLer = _semLer;
+    _arquivo ??= semLer;
     _falhas.clear();
     _mudou = true;
     await _gravar();
     final recusa = _recusa;
     if (recusa != null) {
+      if (semLer != null) _arquivo = null;
       _falhas.insertAll(0, antes);
       _aparar();
       notifyListeners();
       throw recusa;
     }
+    _semLer = null;
     notifyListeners();
   }
 
