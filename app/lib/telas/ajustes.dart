@@ -87,19 +87,7 @@ class TelaAjustes extends StatelessWidget {
             leading: const Icon(Icons.label_outline),
             title: const Text('Categorias'),
             subtitle: const Text('Para onde o dinheiro vai e de onde vem.'),
-            onTap: () => _abrir(
-              context,
-              Scaffold(
-                appBar: AppBar(),
-                // a rota nao e' reconstruida pela casca: escuta a sessao para ver a categoria nova
-                body: SafeArea(
-                  child: ListenableBuilder(
-                    listenable: sessao,
-                    builder: (_, _) => TelaCategorias(sessao: sessao),
-                  ),
-                ),
-              ),
-            ),
+            onTap: () => abrirCategorias(context, sessao),
           ),
           ListTile(
             key: const Key('abrir_regras'),

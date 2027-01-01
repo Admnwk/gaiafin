@@ -9,6 +9,7 @@ import 'package:flutter/gestures.dart' show GestureBinding;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'comandos.dart';
 import 'janela.dart';
 import 'sessao.dart';
 import 'telas/bloqueio.dart';
@@ -75,6 +76,9 @@ class _EstadoDoAplicativo extends State<Aplicativo>
     WidgetsBinding.instance.addObserver(this);
     HardwareKeyboard.instance.addHandler(_aoTeclar);
     FocusManager.instance.addEarlyKeyEventHandler(_barrarATecla);
+    if (_sessao.janela.existe) {
+      FocusManager.instance.addLateKeyEventHandler(_voltarComEsc);
+    }
     _sessao.addListener(_aoMudarASessao);
     _sessao.preferencias.addListener(_acertarAJanela);
     _sessao.janela.aoSoltar = _aoSoltar;
@@ -91,6 +95,7 @@ class _EstadoDoAplicativo extends State<Aplicativo>
     _sessao.janela.aoSoltar = null;
     HardwareKeyboard.instance.removeHandler(_aoTeclar);
     FocusManager.instance.removeEarlyKeyEventHandler(_barrarATecla);
+    FocusManager.instance.removeLateKeyEventHandler(_voltarComEsc);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -295,6 +300,35 @@ class _EstadoDoAplicativo extends State<Aplicativo>
   KeyEventResult _barrarATecla(KeyEvent _) =>
       _telaDeAntes ? .handled : .ignored;
 
+  /// No computador o Esc e' o Voltar do telefone, com as mesmas perguntas. O dialogo que se fecha com ele ja' o usou antes
+  /// daqui; o que nao se fecha com ele continua aberto. Devolve se havia o que voltar.
+  bool _voltar() {
+    final navegador = _navegador.currentState;
+    if (!_sessao.janela.existe || navegador == null) return false;
+    Route<Object?>? daFrente;
+    // nada sai: e' so' o jeito de ver qual e' a rota de cima
+    navegador.popUntil((rota) {
+      daFrente = rota;
+      return true;
+    });
+    if (daFrente is! PageRoute) return false;
+    unawaited(navegador.maybePop());
+    return true;
+  }
+
+  /// O Esc, antes de o aplicativo o entregar ao campo de texto: o campo o tomaria sem fazer nada
+  /// (`flutter/lib/src/widgets/editable_text.dart`, `_hideToolbarIfVisible`). O menu do campo (Colar, Copiar) fecha junto.
+  KeyEventResult _voltarComEsc(KeyEvent evento) {
+    if (evento is! KeyDownEvent ||
+        evento.logicalKey != LogicalKeyboardKey.escape ||
+        !semCombinar() ||
+        !_voltar()) {
+      return .ignored;
+    }
+    ContextMenuController.removeAny();
+    return .handled;
+  }
+
   void _esperarAVirada() {
     final agora = _sessao.agora();
     final amanha = DateTime(agora.year, agora.month, agora.day + 1);
@@ -401,7 +435,12 @@ class _EstadoDoAplicativo extends State<Aplicativo>
             behavior: HitTestBehavior.translucent,
             onPointerDown: _aoTocar,
             onPointerSignal: (_) => _mexeu(),
-            child: _ComArquivoNoAr(janela: _sessao.janela, child: filho!),
+            child: Focus(
+              canRequestFocus: false,
+              skipTraversal: true,
+              onKeyEvent: (_, evento) => _voltarComEsc(evento),
+              child: _ComArquivoNoAr(janela: _sessao.janela, child: filho!),
+            ),
           ),
           home: ListenableBuilder(
             listenable: _sessao,

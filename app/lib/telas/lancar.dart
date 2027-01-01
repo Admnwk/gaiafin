@@ -29,18 +29,20 @@ TipoDeRegistro _registroDe(Movimento movimento) =>
     movimento.transferencia ? .transferencia : .lancamento;
 
 /// Abre a tela de lancar (ou de alterar, com [movimento]) e, na volta, avisa o que foi feito, com o desfazer de
-/// quem criou ou excluiu.
+/// quem criou ou excluiu. [linha]: o que ja' foi escrito (na paleta), lido como se fosse digitado nela.
 Future<void> abrirLancar(
   BuildContext context,
   Sessao sessao, {
   Movimento? movimento,
+  String? linha,
 }) async {
   // o aviso do lancamento anterior ficaria por cima do teclado e do botao de salvar
   final avisos = ScaffoldMessenger.of(context)..removeCurrentSnackBar();
   final feito = await Navigator.of(context).push<(Feito, Movimento)>(
     MaterialPageRoute(
       fullscreenDialog: true,
-      builder: (_) => TelaLancar(sessao: sessao, movimento: movimento),
+      builder: (_) =>
+          TelaLancar(sessao: sessao, movimento: movimento, linha: linha),
     ),
   );
   if (feito == null) return;
@@ -94,12 +96,20 @@ void avisarMovimento(
 
 /// Lancar rapido: o valor no teclado do aplicativo, ou tudo numa linha (`mercado 84,90 carteira`), e salvar.
 class TelaLancar extends StatefulWidget {
-  const TelaLancar({super.key, required this.sessao, this.movimento});
+  const TelaLancar({
+    super.key,
+    required this.sessao,
+    this.movimento,
+    this.linha,
+  });
 
   final Sessao sessao;
 
   /// O movimento a alterar; vazio para criar.
   final Movimento? movimento;
+
+  /// A linha com que a tela ja' abre.
+  final String? linha;
 
   @override
   State<TelaLancar> createState() => _EstadoDeLancar();
@@ -175,7 +185,20 @@ class _EstadoDeLancar extends State<TelaLancar>
       _contaEscolhida = true;
       _categoriaEscolhida = true;
     }
-    _lerHabitos();
+    unawaited(_comecar());
+  }
+
+  /// Os habitos antes da linha que veio pronta: a conta lida nela vale mais que a de costume.
+  Future<void> _comecar() async {
+    await _lerHabitos();
+    final linha = widget.linha;
+    // quem ja' comecou a escrever nao perde o que escreveu
+    if (linha == null || !mounted || _linha.text.isNotEmpty) return;
+    _linha.value = TextEditingValue(
+      text: linha,
+      selection: .collapsed(offset: linha.length),
+    );
+    await _lerLinha();
   }
 
   @override

@@ -39,6 +39,8 @@ class TecladoNumerico extends StatelessWidget {
 
   KeyEventResult _tecla(FocusNode no, KeyEvent evento) {
     if (!ligado || evento is KeyUpEvent) return .ignored;
+    // Ctrl+1 e' atalho, nao um digito
+    if (HardwareKeyboard.instance.isControlPressed) return .ignored;
     final tecla = evento.logicalKey;
     if (tecla == LogicalKeyboardKey.backspace) {
       aoApagar();
