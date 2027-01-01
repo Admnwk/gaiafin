@@ -2,11 +2,13 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
 import '../formatos.dart';
+import '../janela.dart';
 import '../nucleo.dart';
 import '../pecas.dart';
 import '../sessao.dart';
@@ -15,26 +17,37 @@ import '../uma_vez.dart';
 import 'caixa.dart';
 import 'escolhas.dart';
 
-/// Abre a importacao de um extrato. [daCaixa]: aberta de dentro da caixa, que esta' embaixo e se rele sozinha.
+/// Abre a importacao de um extrato. [daCaixa]: aberta de dentro da caixa, que esta' embaixo e se rele sozinha. [solto]: o
+/// arquivo que soltaram na janela, lido ao abrir.
 Future<void> abrirImportar(
   BuildContext context,
   Sessao sessao, {
   bool daCaixa = false,
+  String? solto,
 }) => Navigator.of(context).push<void>(
   MaterialPageRoute(
-    builder: (_) => TelaImportar(sessao: sessao, daCaixa: daCaixa),
+    builder: (_) =>
+        TelaImportar(sessao: sessao, daCaixa: daCaixa, solto: solto),
   ),
 );
 
 /// Importar um extrato do banco: escolher o arquivo, conferir as colunas da planilha, dizer em que conta entra
 /// cada conta do arquivo e ver o resumo. Nada e' lancado aqui: as linhas novas vao para a caixa "A confirmar".
 class TelaImportar extends StatefulWidget {
-  const TelaImportar({super.key, required this.sessao, this.daCaixa = false});
+  const TelaImportar({
+    super.key,
+    required this.sessao,
+    this.daCaixa = false,
+    this.solto,
+  });
 
   final Sessao sessao;
 
   /// A caixa esta' embaixo: "Ver o que chegou" so' volta para ela, em vez de abrir outra.
   final bool daCaixa;
+
+  /// O caminho do arquivo solto na janela, lido assim que a tela abre.
+  final String? solto;
 
   @override
   State<TelaImportar> createState() => _EstadoDaImportacao();
@@ -48,23 +61,57 @@ class _EstadoDaImportacao extends State<TelaImportar> with UmaDeCadaVez {
   final _destinos = <int, String>{};
   List<ResumoDaImportacao>? _resumo;
   bool _mapeando = false;
+
+  /// Conta os arquivos lidos: as colunas escolhidas para um nao passam para o seguinte.
+  int _arquivos = 0;
   String? _erro;
 
   Sessao get _sessao => widget.sessao;
 
-  Future<void> _escolher() => umaVez(() async {
+  @override
+  void initState() {
+    super.initState();
+    _sessao.janela.receber(this, _receber);
+    final solto = widget.solto;
+    if (solto == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_lerSolto(solto));
+    });
+  }
+
+  @override
+  void dispose() {
+    _sessao.janela.largar(this);
+    super.dispose();
+  }
+
+  /// Outro arquivo solto com a importacao aberta: vale como escolher outro.
+  RespostaAoSolto _receber(String caminho) {
+    if (ModalRoute.of(context)?.isCurrent != true) return .outraTela;
+    if (ocupado) return .ocupada;
+    unawaited(_lerSolto(caminho));
+    return .aceitou;
+  }
+
+  Future<void> _lerSolto(String caminho) =>
+      _lerDe(() => _sessao.arquivos.extratoSolto(caminho));
+
+  Future<void> _escolher() => _lerDe(_sessao.arquivos.extrato);
+
+  Future<void> _lerDe(Future<Uint8List?> Function() origem) => umaVez(() async {
     setState(() => _erro = null);
-    final bytes = await _sessao.arquivos.extrato();
+    final bytes = await origem();
     if (bytes == null) return;
     final lido = await _sessao.nucleo.lerArquivo(_sessao.espaco, bytes);
     if (!mounted) return;
     setState(() {
       _bytes = bytes;
+      _arquivos++;
       _resumo = null;
       _aplicar(lido);
       _mapeando = lido.planilha?.origem == OrigemDoMolde.palpite;
     });
-  }, aoFalhar: _falhou);
+  }, aoFalhar: _naoLeu);
 
   /// Le o mesmo arquivo de novo com o [molde] escolhido.
   Future<void> _lerCom(MoldeDaPlanilha molde) => umaVez(() async {
@@ -93,6 +140,16 @@ class _EstadoDaImportacao extends State<TelaImportar> with UmaDeCadaVez {
         _destinos[i] = lembrada;
       }
     }
+  }
+
+  /// O arquivo novo nao se leu: o de antes sai da tela, senao o "Importar" levaria ele no lugar do que se escolheu.
+  void _naoLeu(Object erro) {
+    _bytes = null;
+    _lido = null;
+    _resumo = null;
+    _mapeando = false;
+    _destinos.clear();
+    _falhou(erro);
   }
 
   void _falhou(Object erro) => setState(() => _erro = textoDaFalha(erro));
@@ -275,11 +332,14 @@ class _EstadoDaImportacao extends State<TelaImportar> with UmaDeCadaVez {
         ),
       if (planilha != null)
         _mapeando
-            ? _Mapear(
-                key: const Key('mapear'),
-                planilha: planilha,
-                ocupado: ocupado,
-                aoLer: _lerCom,
+            ? KeyedSubtree(
+                key: ValueKey(_arquivos),
+                child: _Mapear(
+                  key: const Key('mapear'),
+                  planilha: planilha,
+                  ocupado: ocupado,
+                  aoLer: _lerCom,
+                ),
               )
             : ListTile(
                 key: const Key('colunas'),

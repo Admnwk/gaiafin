@@ -36,6 +36,11 @@ fin-core = { path = "crates/fin-core" }
 fin-importa = { path = "crates/fin-importa" }
 fin-tipos = { path = "crates/fin-tipos" }
 
+# So' as linhas (o que a pilha de um erro mostra): com a informacao completa a pasta de build cresce a ponto de ser limpa no
+# meio, e tudo recompila do zero. Para inspecionar variaveis num depurador: CARGO_PROFILE_DEV_DEBUG=2.
+[profile.dev]
+debug = "line-tables-only"
+
 # Derivar a chave do segredo e' caro de proposito; sem otimizacao cada teste da guarda levaria segundos.
 [profile.dev.package.argon2]
 opt-level = 3

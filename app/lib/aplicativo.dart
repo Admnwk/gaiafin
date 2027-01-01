@@ -9,9 +9,11 @@ import 'package:flutter/gestures.dart' show GestureBinding;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'janela.dart';
 import 'sessao.dart';
 import 'telas/bloqueio.dart';
 import 'telas/casca.dart';
+import 'telas/importar.dart';
 import 'telas/primeira_vez.dart';
 import 'tema.dart';
 import 'textos.dart';
@@ -74,7 +76,10 @@ class _EstadoDoAplicativo extends State<Aplicativo>
     HardwareKeyboard.instance.addHandler(_aoTeclar);
     FocusManager.instance.addEarlyKeyEventHandler(_barrarATecla);
     _sessao.addListener(_aoMudarASessao);
+    _sessao.preferencias.addListener(_acertarAJanela);
+    _sessao.janela.aoSoltar = _aoSoltar;
     _acertarOsRelogios();
+    _acertarAJanela();
   }
 
   @override
@@ -82,6 +87,8 @@ class _EstadoDoAplicativo extends State<Aplicativo>
     _ocioso?.cancel();
     _virada?.cancel();
     _sessao.removeListener(_aoMudarASessao);
+    _sessao.preferencias.removeListener(_acertarAJanela);
+    _sessao.janela.aoSoltar = null;
     HardwareKeyboard.instance.removeHandler(_aoTeclar);
     FocusManager.instance.removeEarlyKeyEventHandler(_barrarATecla);
     WidgetsBinding.instance.removeObserver(this);
@@ -91,6 +98,7 @@ class _EstadoDoAplicativo extends State<Aplicativo>
   /// Mudou a fase: as telas abertas por cima (um formulario, a tela de lancar) pertencem a' fase antiga e saem.
   void _aoMudarASessao() {
     _acertarOsRelogios();
+    _acertarAJanela();
     if (_sessao.fase == _fase) return;
     _fase = _sessao.fase;
     _navegador.currentState?.popUntil((rota) => rota.isFirst);
@@ -100,6 +108,122 @@ class _EstadoDoAplicativo extends State<Aplicativo>
         ?..clearSnackBars()
         ..removeCurrentSnackBar();
     }
+    _mostrarRecusa();
+  }
+
+  /// O que a janela ja' sabe: so' o que mudou vai a ela.
+  bool? _protegida;
+  bool? _aceita;
+  Brightness? _barra;
+
+  /// A janela do computador acompanha as preferencias (a captura de tela, o tema) e a fase (o arquivo solto).
+  void _acertarAJanela() {
+    final janela = _sessao.janela;
+    if (!janela.existe) return;
+    final proteger = _sessao.preferencias.protegerDaCaptura;
+    if (proteger != _protegida) {
+      _protegida = proteger;
+      unawaited(_protegerAJanela(proteger));
+    }
+    final aceita = _sessao.fase == .aberta;
+    if (aceita != _aceita) {
+      _aceita = aceita;
+      unawaited(_naJanela(() => janela.aceitarArquivos(aceita: aceita)));
+    }
+    final brilho = switch (_sessao.preferencias.modo) {
+      .light => Brightness.light,
+      .dark => Brightness.dark,
+      .system => WidgetsBinding.instance.platformDispatcher.platformBrightness,
+    };
+    if (brilho != _barra) {
+      _barra = brilho;
+      final cores = paletaDe(brilho);
+      unawaited(
+        _naJanela(
+          () => janela.pintarBarra(
+            escura: brilho == .dark,
+            fundo: cores.fundo,
+            texto: cores.texto,
+          ),
+        ),
+      );
+    }
+  }
+
+  @override
+  void didChangePlatformBrightness() => _acertarAJanela();
+
+  /// O pedido a' janela que falhou vai ao registro; devolve se deu certo.
+  Future<bool> _naJanela(Future<void> Function() pedido) async {
+    try {
+      await pedido();
+      return true;
+    } on Object catch (erro, pilha) {
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: erro,
+          stack: pilha,
+          library: 'gaiafin',
+          context: ErrorDescription('ao acertar a janela'),
+        ),
+      );
+      return false;
+    }
+  }
+
+  /// O sistema pode recusar: quem usa precisa saber que a janela aparece na foto da tela (ou que continua preta).
+  Future<void> _protegerAJanela(bool proteger) async {
+    var atendeu = false;
+    final chegou = await _naJanela(() async {
+      atendeu = await _sessao.janela.proteger(ligada: proteger);
+    });
+    if (chegou && atendeu || !mounted) return;
+    _recusa = proteger
+        ? 'O Windows não deixou proteger a janela da captura de tela.'
+        : 'O Windows não deixou tirar a proteção da captura de tela.';
+    _mostrarRecusa();
+  }
+
+  /// A recusa do sistema que ainda nao apareceu. O pedido sai com o aplicativo carregando, e a troca de fase apaga os avisos
+  /// da tela: ela espera a primeira tela de verdade.
+  String? _recusa;
+
+  void _mostrarRecusa() {
+    final recusa = _recusa;
+    if (recusa == null || _sessao.fase == .carregando) return;
+    _recusa = null;
+    _avisar(recusa);
+  }
+
+  /// O pedido de quadro vai junto: com a tela parada nenhum viria, e o aviso ficaria mudo.
+  void _avisar(String texto) => WidgetsBinding.instance
+    ..addPostFrameCallback((_) {
+      _avisos.currentState
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(texto)));
+    })
+    ..ensureVisualUpdate();
+
+  /// Soltaram arquivos do Explorador na janela: o extrato abre a importacao. Com um formulario na frente nada abre por
+  /// cima dele, e quem usa fica sabendo.
+  void _aoSoltar(List<String> caminhos) {
+    _mexeu();
+    final navegador = _navegador.currentState;
+    if (_sessao.fase != .aberta || _telaDeAntes || navegador == null) return;
+    if (caminhos.length != 1) return _avisar('Solte um arquivo de cada vez.');
+    switch (_sessao.janela.oferecer(caminhos.single)) {
+      case .aceitou:
+        return;
+      case .ocupada:
+        return _avisar('Espere terminar e solte o arquivo de novo.');
+      case .outraTela:
+        if (navegador.canPop()) {
+          return _avisar('Feche esta tela e solte o arquivo de novo.');
+        }
+    }
+    unawaited(
+      abrirImportar(navegador.context, _sessao, solto: caminhos.single),
+    );
   }
 
   /// Com os dados de quem usa abertos e na tela, conta a ociosidade e espera a meia-noite; fora disso, nada conta.
@@ -237,6 +361,7 @@ class _EstadoDoAplicativo extends State<Aplicativo>
     if (_sessao.fase == .aberta || _sessao.fase == .carregando) {
       await _sessao.bloquear();
     }
+    await _sessao.janela.guardarLugar();
     return .exit;
   }
 
@@ -276,7 +401,7 @@ class _EstadoDoAplicativo extends State<Aplicativo>
             behavior: HitTestBehavior.translucent,
             onPointerDown: _aoTocar,
             onPointerSignal: (_) => _mexeu(),
-            child: filho,
+            child: _ComArquivoNoAr(janela: _sessao.janela, child: filho!),
           ),
           home: ListenableBuilder(
             listenable: _sessao,
@@ -289,6 +414,56 @@ class _EstadoDoAplicativo extends State<Aplicativo>
           ),
         );
       },
+    );
+  }
+}
+
+/// Com um arquivo arrastado por cima da janela, diz o que acontece se ele for solto.
+class _ComArquivoNoAr extends StatelessWidget {
+  const _ComArquivoNoAr({required this.janela, required this.child});
+
+  final Janela janela;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final tema = Theme.of(context);
+    return Stack(
+      children: [
+        child,
+        ValueListenableBuilder(
+          valueListenable: janela.noAr,
+          builder: (context, quantos, _) => quantos == 0
+              ? const SizedBox.shrink()
+              : Positioned.fill(
+                  key: const Key('arquivo_no_ar'),
+                  child: IgnorePointer(
+                    child: ColoredBox(
+                      color: tema.colorScheme.surface.withValues(alpha: 0.92),
+                      child: Center(
+                        child: Column(
+                          mainAxisSize: .min,
+                          children: [
+                            Icon(
+                              Icons.upload_file,
+                              size: 56,
+                              color: tema.colorScheme.primary,
+                            ),
+                            const SizedBox(height: 12),
+                            Text(
+                              quantos == 1
+                                  ? 'Solte para importar o extrato'
+                                  : 'Solte um arquivo de cada vez',
+                              style: tema.textTheme.titleLarge,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+        ),
+      ],
     );
   }
 }

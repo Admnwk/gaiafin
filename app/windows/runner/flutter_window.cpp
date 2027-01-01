@@ -26,9 +26,12 @@ bool FlutterWindow::OnCreate() {
   }
   RegisterPlugins(flutter_controller_->engine());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
+  janela_ = std::make_unique<Janela>(
+      GetHandle(), flutter_controller_->view()->GetNativeWindow(),
+      flutter_controller_->engine()->messenger());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
-    this->Show();
+    this->Show(janela_ ? janela_->ComoMostrar() : SW_SHOWNORMAL);
   });
 
   // Flutter can complete the first frame before the "show window" callback is
@@ -40,6 +43,7 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  janela_ = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }
@@ -64,6 +68,15 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   switch (message) {
     case WM_FONTCHANGE:
       flutter_controller_->engine()->ReloadSystemFonts();
+      break;
+    case WM_GETMINMAXINFO:
+      Janela::LimitarTamanho(hwnd, reinterpret_cast<MINMAXINFO*>(lparam));
+      return 0;
+    case WM_DWMCOLORIZATIONCOLORCHANGED:
+      // the title bar follows the app's own theme, not the system's
+      if (janela_ && janela_->PintouABarra()) {
+        return 0;
+      }
       break;
   }
 

@@ -24,6 +24,9 @@ abstract class EscolherArquivo {
   /// O conteudo do arquivo escolhido, ou `null` se quem usa desistiu.
   Future<Uint8List?> extrato();
 
+  /// O conteudo do extrato solto na janela (do computador).
+  Future<Uint8List> extratoSolto(String caminho);
+
   /// Os bytes de uma imagem (foto, print) com um QR Code, ou `null` se quem usa desistiu.
   Future<Uint8List?> imagem();
 }
@@ -94,6 +97,13 @@ class SeletorDoSistema implements EscolherArquivo {
     );
     return lerDoDisco(arquivo, teto: extratoMaximo, seGrande: grande);
   }
+
+  @override
+  Future<Uint8List> extratoSolto(String caminho) async => (await lerDoDisco(
+    XFile(caminho),
+    teto: extratoMaximo,
+    seGrande: 'importar.grande',
+  ))!;
 
   /// No Android, o seletor de fotos do sistema; no Windows, o de arquivos.
   @override
