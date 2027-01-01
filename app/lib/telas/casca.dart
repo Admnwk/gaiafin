@@ -234,7 +234,7 @@ class _EstadoDaCasca extends State<Casca> {
     final comando = _comandos().where((c) => c.tecla == tecla).firstOrNull;
     if (comando == null && tecla != teclaDaPaleta) return .ignored;
     // algo por cima da casca: um formulario, um dialogo
-    if (Navigator.of(context).canPop() && !(comando?.porCima ?? false)) {
+    if (Navigator.of(context).canPop() && comando?.porCima != true) {
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(
