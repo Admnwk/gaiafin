@@ -292,8 +292,13 @@ class Sessao extends ChangeNotifier {
   }
 
   /// A biometria esta' ligada e ha' uma chave guardada para ela abrir.
-  Future<bool> podeAbrirComBiometria() async =>
-      preferencias.biometria && _biometriaDisponivel && await cofre.temChave();
+  Future<bool> podeAbrirComBiometria() async {
+    if (!preferencias.biometria || !_biometriaDisponivel) return false;
+    if (await cofre.temChave()) return true;
+    // ligada sem chave no cofre: nao abre nada, e nos Ajustes apareceria como ligada
+    await preferencias.biometriaPerdida();
+    return false;
+  }
 
   /// Primeira abertura: cria a guarda e o banco. Devolve a frase de recuperacao, e nada depois dela pode falhar: a frase
   /// so' existe nesta resposta. A fase so' muda em [concluirPrimeiraVez], depois de a frase ser mostrada; e' la' que o
@@ -401,11 +406,20 @@ class Sessao extends ChangeNotifier {
 
   /// Abre com a chave que o cofre do aparelho devolve depois da biometria.
   Future<void> abrirComBiometria() async {
-    final chave = await cofre.ler();
     try {
-      await nucleo.abrirComChave(chave);
-    } finally {
-      chave.fillRange(0, chave.length, 0);
+      final chave = await cofre.ler();
+      try {
+        await nucleo.abrirComChave(chave);
+      } finally {
+        chave.fillRange(0, chave.length, 0);
+      }
+    } on Falha catch (falha) {
+      // a biometria do aparelho mudou (a chave saiu do cofre) ou a chave de la' e' de outro banco: nenhuma volta a
+      // abrir, e a biometria fica desligada ate' quem usa ligar de novo
+      if (falha.codigo case 'cofre.invalidado' || 'banco.chave_errada') {
+        await preferencias.biometriaPerdida();
+      }
+      rethrow;
     }
     await _abrirListas(demonstracao: false);
   }

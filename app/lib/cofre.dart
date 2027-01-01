@@ -79,7 +79,8 @@ class CofreDoCanal implements CofreDoAparelho {
   Future<Uint8List> ler() async {
     final chave = await _comPrazo(_chamar<Uint8List?>('ler', null));
     if (chave == null) throw const Falha(codigo: 'cofre.falha', esperaS: 0);
-    return chave;
+    // a resposta do canal chega so' para leitura, e quem pede a chave a apaga depois de usar: a copia e' dele
+    return Uint8List.fromList(chave);
   }
 
   @override

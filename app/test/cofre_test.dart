@@ -10,6 +10,8 @@ import 'package:gaiafin/cofre.dart';
 import 'package:gaiafin/nucleo.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   testWidgets('a biometria que nao responde e cancelada no aparelho', (
     tester,
   ) async {
@@ -37,5 +39,23 @@ void main() {
       expect((falha! as Falha).codigo, 'cofre.falha');
     }
     expect(pedidos, ['guardar', 'cancelar', 'ler', 'cancelar']);
+  });
+
+  test('a chave lida e de quem pediu: da para apagar da memoria', () async {
+    // no aparelho a resposta do canal chega so' para leitura; a do canal de mentira comum, nao
+    const canal = MethodChannel('gaiafin/cofre');
+    final mensageiro =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final guardada = Uint8List.fromList(List.generate(32, (i) => i + 1));
+    mensageiro.setMockMessageHandler(
+      canal.name,
+      (_) async =>
+          canal.codec.encodeSuccessEnvelope(guardada).asUnmodifiableView(),
+    );
+    addTearDown(() => mensageiro.setMockMessageHandler(canal.name, null));
+    final chave = await const CofreDoCanal(existe: true).ler();
+    expect(chave, guardada);
+    chave.fillRange(0, chave.length, 0);
+    expect(chave, everyElement(0));
   });
 }

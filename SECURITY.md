@@ -84,8 +84,8 @@ Limites de hoje:
 * No Windows ainda não há biometria. A janela sai preta em captura de tela, gravação e acesso remoto, mas isso é um
   pedido ao sistema, que quem usa pode desligar em Ajustes > Privacidade: não segura um programa malicioso que já roda
   no computador. Se o sistema recusar o pedido, os Ajustes avisam.
-* A biometria foi testada só em emulador sem digital cadastrada (o caminho "indisponível"); o caminho completo
-  ainda não foi conferido em aparelho de verdade.
+* A biometria foi conferida num só aparelho de verdade (Android 16), pela digital: ligar, abrir, dedo errado, cancelar
+  e digital nova, que desliga a biometria até ela ser ligada de novo. Pelo rosto, ainda não.
 * Na recuperação, uma frase errada só é recusada depois de o segredo novo ser escolhido.
 
 ## Material de teste

@@ -60,6 +60,7 @@ Para instalar: [docs/INSTALACAO.md](docs/INSTALACAO.md). Para começar: [docs/PR
 |---|---|
 | `crates/fin-tipos` | os valores e os registros: dinheiro em centavos, data, identificador. Não conhece banco |
 | `crates/fin-core` | o núcleo: as regras e o banco cifrado (SQLCipher). Não conhece tela |
+| `crates/fin-importa` | os leitores do que vem de fora: extrato (OFX e CSV), QR do Pix e da nota fiscal, aviso do banco. Só leem |
 | `crates/fin-ffi` | a ponte que o aplicativo chama. Só traduz; nenhuma regra mora nela |
 | `app` | o aplicativo em Flutter, para Android e Windows |
 
