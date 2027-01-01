@@ -97,43 +97,48 @@ void main() {
     expect(arquivo.readAsStringSync(), '[]');
   });
 
-  testWidgets('a falha que ninguem tratou entra; o texto que o Flutter citaria, nao', (
-    tester,
-  ) async {
-    final registro = RegistroDeFalhas();
-    final deFora = FlutterError.onError;
-    final doMotor = PlatformDispatcher.instance.onError;
-    FlutterError.onError = (_) {};
-    vigiarFalhas(registro);
-    FlutterError.reportError(
-      FlutterErrorDetails(
-        exception: StateError(segredo),
-        library: 'widgets library',
-        context: ErrorDescription('building Text("$segredo")'),
-      ),
-    );
-    FlutterError.reportError(
-      FlutterErrorDetails(
-        exception: StateError(segredo),
-        library: 'gaiafin',
-        context: ErrorDescription('ao gravar'),
-      ),
-    );
-    expect(
-      PlatformDispatcher.instance.onError!(ArgumentError(segredo), .empty),
-      isFalse,
-    );
-    FlutterError.onError = deFora;
-    PlatformDispatcher.instance.onError = doMotor;
-    expect(
-      [for (final f in registro.falhas.reversed) (f.tipo, f.onde)],
-      [('StateError', ''), ('StateError', 'ao gravar'), ('ArgumentError', '')],
-    );
-    expect(
-      registro.falhas.map((f) => f.texto).join(),
-      isNot(contains('84,90')),
-    );
-  });
+  testWidgets(
+    'a falha que ninguem tratou entra; o texto que o Flutter citaria, nao',
+    (tester) async {
+      final registro = RegistroDeFalhas();
+      final deFora = FlutterError.onError;
+      final doMotor = PlatformDispatcher.instance.onError;
+      FlutterError.onError = (_) {};
+      vigiarFalhas(registro);
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: StateError(segredo),
+          library: 'widgets library',
+          context: ErrorDescription('building Text("$segredo")'),
+        ),
+      );
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: StateError(segredo),
+          library: 'gaiafin',
+          context: ErrorDescription('ao gravar'),
+        ),
+      );
+      expect(
+        PlatformDispatcher.instance.onError!(ArgumentError(segredo), .empty),
+        isFalse,
+      );
+      FlutterError.onError = deFora;
+      PlatformDispatcher.instance.onError = doMotor;
+      expect(
+        [for (final f in registro.falhas.reversed) (f.tipo, f.onde)],
+        [
+          ('StateError', ''),
+          ('StateError', 'ao gravar'),
+          ('ArgumentError', ''),
+        ],
+      );
+      expect(
+        registro.falhas.map((f) => f.texto).join(),
+        isNot(contains('84,90')),
+      );
+    },
+  );
 
   testWidgets('a tela mostra, copia e apaga', (tester) async {
     final copiado = <String>[];

@@ -120,7 +120,7 @@ class _EstadoDoCartao extends State<TelaCartao> with UmaDeCadaVez {
     if (!mounted || _sessao.fase != .aberta) return;
     // excluido, ou trocado para outro tipo de conta: nao ha' mais fatura para mostrar aqui
     if (_sessao.conta(widget.conta.id)?.dados.tipo == .cartao) return;
-    if (rota?.isCurrent ?? false) navegador.pop();
+    if (rota != null && rota.isCurrent) navegador.pop();
   }
 
   Future<void> _pagar(Fatura fatura) async {

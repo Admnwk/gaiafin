@@ -123,11 +123,9 @@ class RegistroDeFalhas extends ChangeNotifier {
       quando: _agora().toString().split('.').first,
       tipo: erro is Falha ? erro.codigo : '${erro.runtimeType}',
       onde: onde,
-      pilha: '${pilha ?? ''}'
-          .trimRight()
-          .split('\n')
-          .take(linhasDaPilha)
-          .join('\n'),
+      pilha: pilha == null
+          ? 'sem a pilha'
+          : '$pilha'.trimRight().split('\n').take(linhasDaPilha).join('\n'),
     );
     final ultima = _falhas.lastOrNull;
     if (ultima != null && ultima._mesmaQue(nova)) {
@@ -204,11 +202,14 @@ void vigiarFalhas(RegistroDeFalhas registro) {
   final antes = FlutterError.onError;
   FlutterError.onError = (detalhes) {
     antes?.call(detalhes);
+    final contexto = detalhes.context;
     registro.anotar(
       detalhes.exception,
       detalhes.stack,
       // o contexto escrito por este programa e' fixo; o do Flutter pode citar o texto que estava na tela
-      onde: detalhes.library == 'gaiafin' ? '${detalhes.context ?? ''}' : '',
+      onde: detalhes.library == 'gaiafin' && contexto != null
+          ? '$contexto'
+          : '',
     );
   };
   PlatformDispatcher.instance.onError = (erro, pilha) {
