@@ -28,9 +28,6 @@ const int movimentosPorPagina = 40;
 /// O maximo que o nucleo devolve num pedido.
 const int _maximoPorPedido = 500;
 
-/// A largura a partir da qual o inicio mostra o resumo ao lado da lista.
-const double larguraDeDoisPaineis = 1000;
-
 enum _Periodo {
   tudo('Qualquer dia'),
   esteMes('Este mês'),
@@ -266,7 +263,7 @@ class _EstadoDoInicio extends State<TelaInicio> with UmaDeCadaVez, LeAVista {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, espaco) {
-        final doisPaineis = espaco.maxWidth >= larguraDeDoisPaineis;
+        final doisPaineis = espaco.maxWidth >= larguraDeDuasColunas;
         if (!doisPaineis) {
           return _lista(context, [
             Padding(
@@ -293,34 +290,37 @@ class _EstadoDoInicio extends State<TelaInicio> with UmaDeCadaVez, LeAVista {
               ),
           ]);
         }
-        return Row(
-          crossAxisAlignment: .start,
-          children: [
-            SizedBox(
-              width: 360,
-              child: ListView(
-                padding: const .fromLTRB(24, 16, 8, 24),
-                children: [
-                  _Resumo(sessao: _sessao),
-                  const SizedBox(height: 16),
-                  CartaoDoBackup(
-                    sessao: _sessao,
-                    margem: const .only(bottom: 16),
-                  ),
-                  CaixaNoInicio(
-                    sessao: _sessao,
-                    margem: const .only(bottom: 16),
-                  ),
-                  PossoGastarHoje(sessao: _sessao),
-                  const SizedBox(height: 16),
-                  OQueVem(sessao: _sessao),
-                  const SizedBox(height: 16),
-                  _ContasDoResumo(sessao: _sessao),
-                ],
+        return Coluna(
+          largura: larguraDasColunas,
+          child: Row(
+            crossAxisAlignment: .start,
+            children: [
+              SizedBox(
+                width: 360,
+                child: ListView(
+                  padding: const .fromLTRB(24, 16, 8, 24),
+                  children: [
+                    _Resumo(sessao: _sessao),
+                    const SizedBox(height: 16),
+                    CartaoDoBackup(
+                      sessao: _sessao,
+                      margem: const .only(bottom: 16),
+                    ),
+                    CaixaNoInicio(
+                      sessao: _sessao,
+                      margem: const .only(bottom: 16),
+                    ),
+                    PossoGastarHoje(sessao: _sessao),
+                    const SizedBox(height: 16),
+                    OQueVem(sessao: _sessao),
+                    const SizedBox(height: 16),
+                    _ContasDoResumo(sessao: _sessao),
+                  ],
+                ),
               ),
-            ),
-            Expanded(child: _lista(context, const [SizedBox(height: 8)])),
-          ],
+              Expanded(child: _lista(context, const [SizedBox(height: 8)])),
+            ],
+          ),
         );
       },
     );

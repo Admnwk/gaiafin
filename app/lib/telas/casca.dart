@@ -428,8 +428,8 @@ class _EstadoDaCasca extends State<Casca> {
             children: [
               NavigationRail(
                 scrollable: true,
-                extended: tela.width >= 1200,
-                labelType: tela.width >= 1200 ? .none : .all,
+                extended: tela.width >= larguraDoTrilhoAberto,
+                labelType: tela.width >= larguraDoTrilhoAberto ? .none : .all,
                 leading: Padding(
                   padding: const .symmetric(vertical: 12),
                   child: lancar,

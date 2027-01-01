@@ -57,191 +57,188 @@ class TelaAjustes extends StatelessWidget {
         ),
       ),
     );
-    return Coluna(
-      largura: 720,
-      child: ListView(
-        padding: const .only(top: 8, bottom: 32),
-        children: [
-          Padding(
-            padding: const .fromLTRB(20, 8, 20, 0),
-            child: Text('Ajustes', style: tema.textTheme.headlineSmall),
+    return DuasColunas(
+      pe: 32,
+      titulo: Padding(
+        padding: const .fromLTRB(20, 8, 20, 0),
+        child: Align(
+          alignment: .centerLeft,
+          child: Text('Ajustes', style: tema.textTheme.headlineSmall),
+        ),
+      ),
+      esquerda: [
+        titulo('Aparência'),
+        Padding(
+          padding: const .symmetric(horizontal: 20),
+          child: SegmentedButton<ThemeMode>(
+            showSelectedIcon: false,
+            segments: const [
+              ButtonSegment(value: .system, label: Text('Do aparelho')),
+              ButtonSegment(value: .light, label: Text('Claro')),
+              ButtonSegment(value: .dark, label: Text('Escuro')),
+            ],
+            selected: {preferencias.modo},
+            onSelectionChanged: (e) => preferencias.escolherModo(e.first),
           ),
-          titulo('Aparência'),
-          Padding(
-            padding: const .symmetric(horizontal: 20),
-            child: SegmentedButton<ThemeMode>(
-              showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(value: .system, label: Text('Do aparelho')),
-                ButtonSegment(value: .light, label: Text('Claro')),
-                ButtonSegment(value: .dark, label: Text('Escuro')),
-              ],
-              selected: {preferencias.modo},
-              onSelectionChanged: (e) => preferencias.escolherModo(e.first),
-            ),
-          ),
-          titulo('Organizar'),
+        ),
+        titulo('Organizar'),
+        ListTile(
+          key: const Key('abrir_categorias'),
+          contentPadding: const .symmetric(horizontal: 20),
+          leading: const Icon(Icons.label_outline),
+          title: const Text('Categorias'),
+          subtitle: const Text('Para onde o dinheiro vai e de onde vem.'),
+          onTap: () => abrirCategorias(context, sessao),
+        ),
+        ListTile(
+          key: const Key('abrir_regras'),
+          contentPadding: const .symmetric(horizontal: 20),
+          leading: const Icon(Icons.rule),
+          title: const Text('Regras de categoria'),
+          subtitle: const Text('A categoria que o extrato importado já traz.'),
+          onTap: () => _abrir(context, TelaRegras(sessao: sessao)),
+        ),
+        // so' no Android, e so' nos dados de quem usa: a fila do aparelho e' dos avisos de verdade
+        if (!exemplo && sessao.avisos.existe)
           ListTile(
-            key: const Key('abrir_categorias'),
+            key: const Key('abrir_avisos'),
             contentPadding: const .symmetric(horizontal: 20),
-            leading: const Icon(Icons.label_outline),
-            title: const Text('Categorias'),
-            subtitle: const Text('Para onde o dinheiro vai e de onde vem.'),
-            onTap: () => abrirCategorias(context, sessao),
-          ),
-          ListTile(
-            key: const Key('abrir_regras'),
-            contentPadding: const .symmetric(horizontal: 20),
-            leading: const Icon(Icons.rule),
-            title: const Text('Regras de categoria'),
+            leading: const Icon(Icons.notifications_outlined),
+            title: const Text('Ler notificações do banco'),
             subtitle: const Text(
-              'A categoria que o extrato importado já traz.',
+              'Compras e Pix do aplicativo do banco viram sugestões na caixa.',
             ),
-            onTap: () => _abrir(context, TelaRegras(sessao: sessao)),
+            onTap: () => _abrir(context, TelaDosAvisos(sessao: sessao)),
           ),
-          // so' no Android, e so' nos dados de quem usa: a fila do aparelho e' dos avisos de verdade
-          if (!exemplo && sessao.avisos.existe)
-            ListTile(
-              key: const Key('abrir_avisos'),
-              contentPadding: const .symmetric(horizontal: 20),
-              leading: const Icon(Icons.notifications_outlined),
-              title: const Text('Ler notificações do banco'),
-              subtitle: const Text(
-                'Compras e Pix do aplicativo do banco viram sugestões na caixa.',
-              ),
-              onTap: () => _abrir(context, TelaDosAvisos(sessao: sessao)),
-            ),
-          titulo('Privacidade'),
+        titulo('Privacidade'),
+        SwitchListTile(
+          key: const Key('ocultar_valores'),
+          contentPadding: const .symmetric(horizontal: 20),
+          title: const Text('Esconder os valores'),
+          subtitle: const Text('Mostra bolinhas no lugar do dinheiro.'),
+          value: preferencias.ocultarValores,
+          onChanged: preferencias.ocultar,
+        ),
+        if (sessao.janela.existe)
           SwitchListTile(
-            key: const Key('ocultar_valores'),
+            key: const Key('proteger_da_captura'),
             contentPadding: const .symmetric(horizontal: 20),
-            title: const Text('Esconder os valores'),
-            subtitle: const Text('Mostra bolinhas no lugar do dinheiro.'),
-            value: preferencias.ocultarValores,
-            onChanged: preferencias.ocultar,
+            title: const Text('Proteger da captura de tela'),
+            subtitle: ValueListenableBuilder(
+              valueListenable: sessao.janela.semProtecao,
+              builder: (_, recusou, _) => Text(
+                recusou
+                    ? 'O Windows não deixou: a janela aparece na foto da tela.'
+                    : 'Foto da tela, gravação e acesso remoto veem a janela preta.',
+              ),
+            ),
+            value: preferencias.protegerDaCaptura,
+            onChanged: preferencias.escolherProtecao,
           ),
-          if (sessao.janela.existe)
+      ],
+      direita: [
+        if (!exemplo) ...[
+          titulo('Backup'),
+          ListTile(
+            key: const Key('abrir_backup'),
+            contentPadding: const .symmetric(horizontal: 20),
+            leading: const Icon(Icons.backup_outlined),
+            title: const Text('Backup dos dados'),
+            subtitle: Text(situacaoDoBackup(sessao)),
+            onTap: () => abrirTelaDoBackup(context, sessao),
+          ),
+          titulo('Segurança'),
+          if (sessao.biometriaDisponivel)
             SwitchListTile(
-              key: const Key('proteger_da_captura'),
+              key: const Key('biometria'),
               contentPadding: const .symmetric(horizontal: 20),
-              title: const Text('Proteger da captura de tela'),
-              subtitle: ValueListenableBuilder(
-                valueListenable: sessao.janela.semProtecao,
-                builder: (_, recusou, _) => Text(
-                  recusou
-                      ? 'O Windows não deixou: a janela aparece na foto da tela.'
-                      : 'Foto da tela, gravação e acesso remoto veem a janela preta.',
-                ),
+              title: const Text('Abrir com a biometria'),
+              subtitle: Text('${comMaiuscula(segredo)} continua valendo.'),
+              value: preferencias.biometria,
+              onChanged: (ligar) => _tentar(
+                context,
+                'biometria',
+                ligar ? sessao.ligarBiometria : sessao.desligarBiometria,
               ),
-              value: preferencias.protegerDaCaptura,
-              onChanged: preferencias.escolherProtecao,
             ),
-          if (!exemplo) ...[
-            titulo('Backup'),
-            ListTile(
-              key: const Key('abrir_backup'),
-              contentPadding: const .symmetric(horizontal: 20),
-              leading: const Icon(Icons.backup_outlined),
-              title: const Text('Backup dos dados'),
-              subtitle: Text(situacaoDoBackup(sessao)),
-              onTap: () => abrirTelaDoBackup(context, sessao),
-            ),
-            titulo('Segurança'),
-            if (sessao.biometriaDisponivel)
-              SwitchListTile(
-                key: const Key('biometria'),
-                contentPadding: const .symmetric(horizontal: 20),
-                title: const Text('Abrir com a biometria'),
-                subtitle: Text('${comMaiuscula(segredo)} continua valendo.'),
-                value: preferencias.biometria,
-                onChanged: (ligar) => _tentar(
-                  context,
-                  'biometria',
-                  ligar ? sessao.ligarBiometria : sessao.desligarBiometria,
-                ),
-              ),
-            ListTile(
-              key: const Key('trocar_segredo'),
-              contentPadding: const .symmetric(horizontal: 20),
-              leading: const Icon(Icons.password),
-              title: Text('Trocar $segredo'),
-              onTap: () => _abrir(context, _TrocarSegredo(sessao: sessao)),
-            ),
-            ListTile(
-              key: const Key('nova_frase'),
-              contentPadding: const .symmetric(horizontal: 20),
-              leading: const Icon(Icons.key_outlined),
-              title: const Text('Gerar uma frase de recuperação nova'),
-              subtitle: const Text(
-                'Depois de anotada e conferida, a antiga deixa de valer.',
-              ),
-              onTap: () => _abrir(context, TelaNovaFrase(sessao: sessao)),
-            ),
-            ListTile(
-              key: const Key('bloquear'),
-              contentPadding: const .symmetric(horizontal: 20),
-              leading: const Icon(Icons.lock_outline),
-              title: const Text('Bloquear agora'),
-              onTap: () => _tentar(context, 'fase', sessao.bloquear),
-            ),
-          ],
-          titulo('Dados de exemplo'),
-          if (exemplo)
-            ListTile(
-              key: const Key('sair_do_exemplo'),
-              contentPadding: const .symmetric(horizontal: 20),
-              leading: const Icon(Icons.logout),
-              title: const Text('Sair dos dados de exemplo'),
-              subtitle: const Text('O que foi feito aqui é apagado.'),
-              onTap: () => _tentar(context, 'fase', sessao.bloquear),
-            )
-          else
-            ListTile(
-              key: const Key('ver_exemplo'),
-              contentPadding: const .symmetric(horizontal: 20),
-              leading: const Icon(Icons.science_outlined),
-              title: const Text('Ver com dados de exemplo'),
-              subtitle: Text(
-                'Fecha os seus dados e abre uma casa inventada. Para voltar, $segredo.',
-              ),
-              onTap: () =>
-                  _tentar(context, 'fase', sessao.entrarNaDemonstracao),
-            ),
-          titulo('Sobre'),
           ListTile(
-            key: const Key('diagnostico'),
+            key: const Key('trocar_segredo'),
             contentPadding: const .symmetric(horizontal: 20),
-            leading: const Icon(Icons.health_and_safety_outlined),
-            title: const Text('Diagnóstico'),
-            subtitle: const Text(
-              'Confere, neste aparelho, se o banco está mesmo cifrado.',
-            ),
-            onTap: () => _abrir(
-              context,
-              TelaAutoteste(executar: sessao.nucleo.autoteste),
-            ),
+            leading: const Icon(Icons.password),
+            title: Text('Trocar $segredo'),
+            onTap: () => _abrir(context, _TrocarSegredo(sessao: sessao)),
           ),
           ListTile(
-            key: const Key('abrir_falhas'),
+            key: const Key('nova_frase'),
             contentPadding: const .symmetric(horizontal: 20),
-            leading: const Icon(Icons.bug_report_outlined),
-            title: const Text('Registro de falhas'),
+            leading: const Icon(Icons.key_outlined),
+            title: const Text('Gerar uma frase de recuperação nova'),
             subtitle: const Text(
-              'O que deu errado neste aparelho. Nada é enviado.',
+              'Depois de anotada e conferida, a antiga deixa de valer.',
             ),
-            onTap: () =>
-                _abrir(context, TelaDeFalhas(registro: registroDeFalhas)),
+            onTap: () => _abrir(context, TelaNovaFrase(sessao: sessao)),
           ),
-          const ListTile(
-            contentPadding: .symmetric(horizontal: 20),
-            leading: Icon(Icons.balance_outlined),
-            title: Text('Software livre'),
-            subtitle: Text(
-              'Licença MPL 2.0. Sem anúncio, sem cadastro, sem coleta de dados.',
-            ),
+          ListTile(
+            key: const Key('bloquear'),
+            contentPadding: const .symmetric(horizontal: 20),
+            leading: const Icon(Icons.lock_outline),
+            title: const Text('Bloquear agora'),
+            onTap: () => _tentar(context, 'fase', sessao.bloquear),
           ),
         ],
-      ),
+        titulo('Dados de exemplo'),
+        if (exemplo)
+          ListTile(
+            key: const Key('sair_do_exemplo'),
+            contentPadding: const .symmetric(horizontal: 20),
+            leading: const Icon(Icons.logout),
+            title: const Text('Sair dos dados de exemplo'),
+            subtitle: const Text('O que foi feito aqui é apagado.'),
+            onTap: () => _tentar(context, 'fase', sessao.bloquear),
+          )
+        else
+          ListTile(
+            key: const Key('ver_exemplo'),
+            contentPadding: const .symmetric(horizontal: 20),
+            leading: const Icon(Icons.science_outlined),
+            title: const Text('Ver com dados de exemplo'),
+            subtitle: Text(
+              'Fecha os seus dados e abre uma casa inventada. Para voltar, $segredo.',
+            ),
+            onTap: () => _tentar(context, 'fase', sessao.entrarNaDemonstracao),
+          ),
+        titulo('Sobre'),
+        ListTile(
+          key: const Key('diagnostico'),
+          contentPadding: const .symmetric(horizontal: 20),
+          leading: const Icon(Icons.health_and_safety_outlined),
+          title: const Text('Diagnóstico'),
+          subtitle: const Text(
+            'Confere, neste aparelho, se o banco está mesmo cifrado.',
+          ),
+          onTap: () =>
+              _abrir(context, TelaAutoteste(executar: sessao.nucleo.autoteste)),
+        ),
+        ListTile(
+          key: const Key('abrir_falhas'),
+          contentPadding: const .symmetric(horizontal: 20),
+          leading: const Icon(Icons.bug_report_outlined),
+          title: const Text('Registro de falhas'),
+          subtitle: const Text(
+            'O que deu errado neste aparelho. Nada é enviado.',
+          ),
+          onTap: () =>
+              _abrir(context, TelaDeFalhas(registro: registroDeFalhas)),
+        ),
+        const ListTile(
+          contentPadding: .symmetric(horizontal: 20),
+          leading: Icon(Icons.balance_outlined),
+          title: Text('Software livre'),
+          subtitle: Text(
+            'Licença MPL 2.0. Sem anúncio, sem cadastro, sem coleta de dados.',
+          ),
+        ),
+      ],
     );
   }
 

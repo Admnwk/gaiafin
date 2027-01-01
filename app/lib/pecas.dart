@@ -464,6 +464,16 @@ void mostrarFalha(BuildContext context, Object erro) {
 /// A largura a partir da qual o aplicativo usa o desenho de janela larga.
 const double larguraDeJanela = 760;
 
+/// A largura da area do conteudo a partir da qual uma tela se parte em duas colunas.
+const double larguraDeDuasColunas = 1000;
+
+/// O maximo que as duas colunas tomam: mais que isto, o valor no fim da linha fica longe do nome dele.
+const double larguraDasColunas = 1200;
+
+/// A largura da janela em que o trilho mostra os nomes ao lado. Antes disto, abri-lo tiraria das telas a largura das
+/// duas colunas: alargar a janela faria sumir uma.
+const double larguraDoTrilhoAberto = 1280;
+
 /// O celular virado de lado: larga e baixa demais para o teclado de numeros ficar embaixo do resto. As telas o poem ao
 /// lado.
 bool telaDeitada(BuildContext context) {
@@ -523,6 +533,67 @@ class Coluna extends StatelessWidget {
       ),
     );
   }
+}
+
+/// O conteudo de um destino da casca: uma lista so' ou, na janela larga, duas colunas que rolam cada uma por si, com o
+/// [titulo] parado em cima. A ordem na lista unica e' o titulo, a [esquerda] e a [direita].
+class DuasColunas extends StatelessWidget {
+  const DuasColunas({
+    super.key,
+    this.titulo,
+    required this.esquerda,
+    required this.direita,
+    this.pe = 96,
+  });
+
+  final Widget? titulo;
+  final List<Widget> esquerda;
+  final List<Widget> direita;
+
+  /// O espaco no fim da lista, para o botao que flutua sobre ela nao tapar a ultima linha.
+  final double pe;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, espaco) {
+      // sem o que por na direita, metade da janela ficaria vazia
+      if (espaco.maxWidth < larguraDeDuasColunas || direita.isEmpty) {
+        return Coluna(
+          largura: 720,
+          child: ListView(
+            padding: .only(top: 8, bottom: pe),
+            children: [?titulo, ...esquerda, ...direita],
+          ),
+        );
+      }
+      Widget coluna(List<Widget> filhos) => Expanded(
+        child: ListView(
+          primary: false,
+          padding: .only(top: titulo == null ? 8 : 0, bottom: 32),
+          children: filhos,
+        ),
+      );
+      return Coluna(
+        largura: larguraDasColunas,
+        child: Column(
+          children: [
+            if (titulo != null)
+              Padding(padding: const .only(top: 8), child: titulo),
+            Expanded(
+              child: Row(
+                crossAxisAlignment: .start,
+                children: [
+                  coluna(esquerda),
+                  const SizedBox(width: 16),
+                  coluna(direita),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    },
+  );
 }
 
 /// O calendario para escolher uma data. A janela `primeiro`..`ultimo` e' alargada ate' a data de partida: uma

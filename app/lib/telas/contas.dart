@@ -65,63 +65,61 @@ class TelaContas extends StatelessWidget {
       ),
       onTap: () => _abrir(context, conta),
     );
-    return Coluna(
-      largura: 720,
-      child: ListView(
-        padding: const .only(top: 8, bottom: 96),
-        children: [
+    return DuasColunas(
+      titulo: Padding(
+        padding: const .fromLTRB(20, 8, 20, 8),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text('Contas', style: tema.textTheme.headlineSmall),
+            ),
+            FilledButton.tonalIcon(
+              key: const Key('nova_conta'),
+              onPressed: () => _abrir(context),
+              icon: const Icon(Icons.add),
+              label: const Text('Nova conta'),
+            ),
+          ],
+        ),
+      ),
+      esquerda: [
+        for (final conta in emUso) linha(conta),
+        const Divider(indent: 20, endIndent: 20),
+        ListTile(
+          contentPadding: const .symmetric(horizontal: 20),
+          title: const Text('Total'),
+          trailing: Valor(
+            naLinha: true,
+            sessao.posicao?.total,
+            oculto: oculto,
+            estilo: tema.textTheme.titleLarge,
+          ),
+        ),
+      ],
+      direita: [
+        ListTile(
+          key: const Key('importar_extrato'),
+          contentPadding: const .symmetric(horizontal: 20),
+          leading: const Icon(Icons.upload_file),
+          title: const Text('Importar extrato'),
+          subtitle: const Text(
+            'O arquivo OFX ou CSV que o banco deixa baixar.',
+          ),
+          onTap: () => abrirImportar(context, sessao),
+        ),
+        if (arquivadas.isNotEmpty) ...[
           Padding(
-            padding: const .fromLTRB(20, 8, 20, 8),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text('Contas', style: tema.textTheme.headlineSmall),
-                ),
-                FilledButton.tonalIcon(
-                  key: const Key('nova_conta'),
-                  onPressed: () => _abrir(context),
-                  icon: const Icon(Icons.add),
-                  label: const Text('Nova conta'),
-                ),
-              ],
-            ),
-          ),
-          for (final conta in emUso) linha(conta),
-          const Divider(indent: 20, endIndent: 20),
-          ListTile(
-            contentPadding: const .symmetric(horizontal: 20),
-            title: const Text('Total'),
-            trailing: Valor(
-              naLinha: true,
-              sessao.posicao?.total,
-              oculto: oculto,
-              estilo: tema.textTheme.titleLarge,
-            ),
-          ),
-          ListTile(
-            key: const Key('importar_extrato'),
-            contentPadding: const .symmetric(horizontal: 20),
-            leading: const Icon(Icons.upload_file),
-            title: const Text('Importar extrato'),
-            subtitle: const Text(
-              'O arquivo OFX ou CSV que o banco deixa baixar.',
-            ),
-            onTap: () => abrirImportar(context, sessao),
-          ),
-          if (arquivadas.isNotEmpty) ...[
-            Padding(
-              padding: const .fromLTRB(20, 24, 20, 4),
-              child: Text(
-                'Arquivadas',
-                style: tema.textTheme.labelLarge?.copyWith(
-                  color: tema.colorScheme.onSurfaceVariant,
-                ),
+            padding: const .fromLTRB(20, 24, 20, 4),
+            child: Text(
+              'Arquivadas',
+              style: tema.textTheme.labelLarge?.copyWith(
+                color: tema.colorScheme.onSurfaceVariant,
               ),
             ),
-            for (final conta in arquivadas) linha(conta),
-          ],
+          ),
+          for (final conta in arquivadas) linha(conta),
         ],
-      ),
+      ],
     );
   }
 }
