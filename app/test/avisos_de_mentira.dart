@@ -19,6 +19,9 @@ class AvisosDeMentira implements AvisosDoAparelho {
   int ajustesAbertos = 0;
   bool ajusteExiste = true;
 
+  /// Lancado ao pedir o ajuste.
+  Object? falhaNoAjuste;
+
   /// O que o leitor do aparelho guardaria agora (a lista que a sessao repetiu do banco).
   List<String> ligados = const [];
 
@@ -49,6 +52,8 @@ class AvisosDeMentira implements AvisosDoAparelho {
 
   @override
   Future<bool> abrirAjuste() async {
+    final falha = falhaNoAjuste;
+    if (falha != null) throw falha;
     if (!ajusteExiste) return false;
     ajustesAbertos++;
     return true;

@@ -4,6 +4,7 @@
 
 import 'package:material_ui/material_ui.dart';
 
+import '../limites.dart';
 import '../nucleo.dart';
 import '../pecas.dart';
 import '../sessao.dart';
@@ -242,7 +243,7 @@ class _EstadoDaRegra extends State<TelaRegra>
                 key: const Key('texto_da_regra'),
                 controller: _texto,
                 autofocus: nova,
-                maxLength: 60,
+                maxLength: nomeMaximo,
                 decoration: const InputDecoration(
                   labelText: 'Quando a descrição tiver',
                   helperText: 'Maiúsculas e acentos não importam.',

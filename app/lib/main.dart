@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';
@@ -10,11 +11,13 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
 import 'package:path_provider/path_provider.dart';
 
 import 'cofre.dart';
+import 'falhas.dart';
 import 'nucleo.dart';
 import 'partida.dart';
 import 'ponte/frb_generated.dart';
 import 'preferencias.dart';
 import 'sessao.dart';
+import 'sobras.dart';
 
 /// O nome do arquivo do nucleo em cada sistema.
 String nomeDaBiblioteca() =>
@@ -49,7 +52,18 @@ Future<Sessao> _ligar() async {
   if (!Platform.isAndroid && !Platform.isIOS) {
     _reserva ??= await reservarPasta(pasta);
   }
+  await registroDeFalhas.ligar(
+    File('$pasta${Platform.pathSeparator}falhas.json'),
+  );
   final temporaria = (await getTemporaryDirectory()).path;
+  // sem segurar a abertura
+  unawaited(
+    varrerTemporaria(
+      Directory(temporaria),
+      DateTime.now(),
+      comCopias: Platform.isAndroid,
+    ),
+  );
   final preferencias = Preferencias(
     ArquivoDePreferencias('$pasta${Platform.pathSeparator}preferencias.json'),
   );
@@ -63,5 +77,6 @@ Future<Sessao> _ligar() async {
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  vigiarFalhas(registroDeFalhas);
   runApp(const Partida(ligar: _ligar));
 }

@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../formatos.dart';
+import '../limites.dart';
 import '../nucleo.dart';
 import '../pecas.dart';
 import '../qr.dart';
@@ -449,10 +450,17 @@ class _EstadoDeLancar extends State<TelaLancar>
   Future<void> _verNota() async {
     final site = _siteDaNota;
     if (site == null) return;
-    final abriu = await _sessao.abrirEndereco(site);
-    if (!abriu && mounted) {
-      setState(() => _aviso = 'Não deu para abrir o navegador.');
-    }
+    await umaVezPor(
+      'nota',
+      () async {
+        final abriu = await _sessao.abrirEndereco(site);
+        if (!abriu && mounted) {
+          setState(() => _aviso = 'Não deu para abrir o navegador.');
+        }
+      },
+      aoFalhar: (_) =>
+          setState(() => _aviso = 'Não deu para abrir o navegador.'),
+    );
   }
 
   Future<void> _escolherData() async {
@@ -708,7 +716,7 @@ class _EstadoDeLancar extends State<TelaLancar>
               autofocus: !noBolso,
               textCapitalization: .sentences,
               textInputAction: .done,
-              maxLength: 200,
+              maxLength: descricaoMaxima,
               decoration: InputDecoration(
                 counterText: '',
                 labelText: 'Descrição',
@@ -865,7 +873,9 @@ class _EstadoDeLancar extends State<TelaLancar>
                         : '${_parcelas}x',
                   ),
                   onPressed: () async {
-                    final opcoes = [for (var n = 2; n <= 48; n++) n];
+                    final opcoes = [
+                      for (var n = 2; n <= parcelasMaximas; n++) n,
+                    ];
                     final i = await escolherOpcao(context, 'Parcelas', [
                       for (final n in opcoes) '${n}x',
                     ]);

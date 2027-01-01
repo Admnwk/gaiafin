@@ -5,6 +5,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../formatos.dart';
+import '../limites.dart';
 import '../nucleo.dart';
 import '../pecas.dart';
 import '../sessao.dart';
@@ -843,7 +844,7 @@ class _EstadoDaMeta extends State<TelaMeta>
                 controller: _nome,
                 autofocus: nova,
                 textCapitalization: .sentences,
-                maxLength: 60,
+                maxLength: nomeMaximo,
                 decoration: const InputDecoration(
                   labelText: 'Nome',
                   hintText: 'Viagem, reserva, carro...',

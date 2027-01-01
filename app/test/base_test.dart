@@ -33,6 +33,21 @@ void main() {
       expect(dinheiro(0, comMais: true), 'R\$ 0,00');
     });
 
+    test('o dia que ganha ou perde uma hora conta como um dia', () {
+      // os dias em que o horario de verao comecou e acabou no Brasil (2018, 2019): o fuso desta maquina pode nao ter
+      for (final (ontem, hoje) in [
+        ('2018-11-03', DateTime(2018, 11, 4, 10)),
+        ('2018-11-04', DateTime(2018, 11, 5)),
+        ('2019-02-16', DateTime(2019, 2, 17, 0, 30)),
+        ('2019-02-17', DateTime(2019, 2, 18)),
+      ]) {
+        expect(diaDaLista(ontem, hoje), 'Ontem', reason: ontem);
+        expect(diaCurto(ontem, hoje), 'Ontem', reason: ontem);
+      }
+      expect(diasEntreDatas(DateTime(2018, 10), DateTime(2019, 3)), 151);
+      expect(diasEntreDatas(DateTime(2019, 3), DateTime(2018, 10)), -151);
+    });
+
     test('o dia vai e volta do formato do nucleo', () {
       expect(paraIso(DateTime(2026, 3, 7, 23, 59)), '2026-03-07');
       expect(deIso('2026-03-07'), DateTime(2026, 3, 7));
@@ -252,6 +267,7 @@ void main() {
         'importar.destino',
         'importar.ja_importada',
         'importar.nao_casa',
+        'backup.preferencias',
       ]) {
         final texto = textoDoErro(codigo);
         expect(texto, isNot(contains(codigo)), reason: codigo);
@@ -282,8 +298,8 @@ void main() {
     });
 
     test('os nomes de tela dos tipos do nucleo', () {
-      expect(nomeDoSegredo(.pin), 'PIN');
-      expect(nomeDoSegredo(.senha).toLowerCase(), 'senha');
+      expect(oSegredo(.pin), 'o PIN');
+      expect(comMaiuscula(oSegredo(.senha)), 'A senha');
       for (final tipo in TipoDeConta.values) {
         expect(nomeDoTipoDeConta(tipo), isNotEmpty);
       }

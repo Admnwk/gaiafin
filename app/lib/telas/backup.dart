@@ -580,8 +580,10 @@ class _EstadoDeRestaurar extends State<TelaRestaurar>
       );
   }
 
+  final _passoAtras = PassoAtras();
+
   void _voltar() {
-    if (preso) return;
+    if (preso || _passoAtras.tentar()) return;
     setState(() {
       _passo = switch (_passo) {
         .segredo => .abertura,
@@ -616,7 +618,8 @@ class _EstadoDeRestaurar extends State<TelaRestaurar>
             .abertura => _telaDaAbertura(context),
             .segredo when !widget.porCima => EscolherSegredo(
               nucleo: _sessao.nucleo,
-              titulo: 'Crie um PIN para este aparelho',
+              paraEsteAparelho: true,
+              passoAtras: _passoAtras,
               aoEscolher: _naPrimeiraVez,
             ),
             .segredo => _confirmarPorCima(context),

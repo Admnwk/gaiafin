@@ -270,7 +270,7 @@ class _EstadoDaImportacao extends State<TelaImportar> with UmaDeCadaVez {
           chave: 'ja_importado',
           icone: Icons.history,
           texto:
-              'Este arquivo já foi importado: ${lido.jaImportado.map((r) => '${r.novas} novas').join(', ')}. '
+              'Este arquivo já foi importado: ${lido.jaImportado.map((r) => '${r.novas} ${r.novas == 1 ? 'nova' : 'novas'}').join(', ')}. '
               'Importar de novo só traz o que ainda não entrou.',
         ),
       if (planilha != null)
@@ -359,7 +359,7 @@ class _EstadoDaImportacao extends State<TelaImportar> with UmaDeCadaVez {
               if (r.repetidas > 0)
                 '${r.repetidas} já ${r.repetidas == 1 ? 'estava' : 'estavam'} aqui',
               if (r.instaveis > 0)
-                '${r.instaveis} reconhecidas pelo conteúdo (o banco mudou o código delas)',
+                '${r.instaveis} ${r.instaveis == 1 ? 'reconhecida pelo conteúdo (o banco mudou o código dela)' : 'reconhecidas pelo conteúdo (o banco mudou o código delas)'}',
             ].join(' · '),
             style: tema.textTheme.bodyMedium,
           ),
@@ -381,9 +381,13 @@ String _nomeNoArquivo(ContaNoArquivo conta) {
 
 String _textoDoAviso(AvisoDaLeitura aviso) => switch (aviso.tipo) {
   TipoDeAviso.semFechamento =>
-    '${aviso.quantas} linhas do arquivo estavam sem fechamento e foram lidas assim mesmo.',
+    aviso.quantas == 1
+        ? '1 linha do arquivo estava sem fechamento e foi lida assim mesmo.'
+        : '${aviso.quantas} linhas do arquivo estavam sem fechamento e foram lidas assim mesmo.',
   TipoDeAviso.descricaoCortada =>
-    '${aviso.quantas} descrições muito longas foram cortadas.',
+    aviso.quantas == 1
+        ? '1 descrição muito longa foi cortada.'
+        : '${aviso.quantas} descrições muito longas foram cortadas.',
   TipoDeAviso.saldoIlegivel =>
     'O saldo de ${aviso.quantas} ${aviso.quantas == 1 ? 'conta' : 'contas'} não pôde ser lido.',
 };

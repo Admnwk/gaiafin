@@ -143,7 +143,7 @@ class MostrarFrase extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Se você esquecer o PIN, só estas ${palavras.length} palavras, nesta ordem, abrem os seus dados. '
+                  'Se você esquecer o PIN ou a senha, só estas ${palavras.length} palavras, nesta ordem, abrem os seus dados. '
                   'Anote no papel e guarde longe do aparelho. Ninguém mais tem essa frase.',
                   style: tema.textTheme.bodyMedium?.copyWith(
                     color: tema.colorScheme.onSurfaceVariant,

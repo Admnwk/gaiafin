@@ -22,16 +22,36 @@ class ArquivoDePreferencias implements ArmazemDePreferencias {
 
   final String caminho;
 
+  /// So' o arquivo que nao existe vale como "sem preferencias". O que existe e o sistema nao deixa ler sobe: a partida mostra
+  /// e deixa tentar de novo, em vez de abrir com os padroes e gravar por cima dele.
   @override
   Future<Map<String, Object?>> ler() async {
+    final List<int> bytes;
     try {
-      final lido = jsonDecode(await File(caminho).readAsString());
-      return lido is Map<String, Object?> ? lido : {};
-    } on IOException {
-      return {};
-    } on FormatException {
+      bytes = await File(caminho).readAsBytes();
+    } on PathNotFoundException {
+      // CALADO-OK: a primeira abertura, com os padroes
       return {};
     }
+    try {
+      final lido = jsonDecode(utf8.decode(bytes));
+      if (lido is Map<String, Object?>) return lido;
+    } on FormatException {
+      // CALADO-OK: segue para o arquivo estragado, que o Inicio e os Ajustes contam
+    }
+    return _estragado();
+  }
+
+  /// O conteudo nao se le: o arquivo vai para o lado (para quem quiser olhar) e o aplicativo abre com os padroes. O backup
+  /// automatico ficaria desligado sem ninguem saber: a falha dele, gravada aqui, diz o que fazer.
+  Future<Map<String, Object?>> _estragado() async {
+    await File(caminho).rename('$caminho.estragado');
+    final padroes = <String, Object?>{
+      'falha_do_backup': 'backup.preferencias',
+      'falha_do_backup_ms': DateTime.now().millisecondsSinceEpoch,
+    };
+    await gravar(padroes);
+    return padroes;
   }
 
   /// Grava num temporario e troca de nome: o arquivo nunca fica pela metade (pela metade, ele voltava aos padroes,

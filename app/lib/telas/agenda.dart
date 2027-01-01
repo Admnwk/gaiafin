@@ -121,7 +121,8 @@ Future<List<ItemDaAgenda>> lerAgenda(
       ultimo = pagina.last;
     }
   }
-  for (final conta in sessao.contasEmUso) {
+  // o arquivado tambem: a fatura que ficou por pagar vence do mesmo jeito (e a projecao conta com ela)
+  for (final conta in sessao.contas) {
     if (conta.dados.tipo != .cartao ||
         conta.dados.diaFechamento == null ||
         conta.dados.diaVencimento == null) {
@@ -551,8 +552,9 @@ class LinhaDaAgenda extends StatelessWidget {
   }
 }
 
-/// O mes em grade de semanas, de domingo a sabado. Cada dia mostra, embaixo do numero, um ponto para o que sai e
-/// outro para o que entra; hoje tem contorno e o dia escolhido, fundo.
+/// O mes em grade de semanas, de domingo a sabado. Cada dia mostra, embaixo do numero, uma seta para baixo no que sai,
+/// uma para cima no que entra e um traco na transferencia (a forma diz o que a cor sozinha nao diria a todos); hoje tem
+/// contorno e o dia escolhido, fundo.
 class _Calendario extends StatelessWidget {
   const _Calendario({
     required this.mes,
@@ -653,11 +655,20 @@ class _Dia extends StatelessWidget {
     final tema = Theme.of(context);
     final ehHoje = dia == hoje;
     final ehEscolhido = dia == escolhido;
-    Widget ponto(Color cor) => Container(
-      width: 6,
-      height: 6,
-      margin: const .symmetric(horizontal: 1.5),
-      decoration: BoxDecoration(color: cor, shape: .circle),
+    Widget marca(String nome, IconData forma, Color cor) => SizedBox(
+      width: 10,
+      height: 8,
+      // a caixa do icone e' maior que o desenho: passa da altura sem empurrar o numero
+      child: OverflowBox(
+        maxWidth: 16,
+        maxHeight: 16,
+        child: Icon(
+          forma,
+          key: Key('${nome}_${dia.day}'),
+          size: 16,
+          color: cor,
+        ),
+      ),
     );
     return Semantics(
       button: true,
@@ -694,9 +705,11 @@ class _Dia extends StatelessWidget {
                 child: Row(
                   mainAxisAlignment: .center,
                   children: [
-                    if (sai) ponto(corDeSaida),
-                    if (entra) ponto(corDeEntrada),
-                    if (transfere) ponto(tema.colorScheme.outline),
+                    if (sai) marca('sai', Icons.arrow_drop_down, corDeSaida),
+                    if (entra)
+                      marca('entra', Icons.arrow_drop_up, corDeEntrada),
+                    if (transfere)
+                      marca('muda', Icons.remove, tema.colorScheme.outline),
                   ],
                 ),
               ),

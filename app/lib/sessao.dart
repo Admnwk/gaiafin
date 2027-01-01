@@ -856,10 +856,10 @@ class Sessao extends ChangeNotifier {
       }
     }
     if (resumo.comDiaIlegivel.isNotEmpty) {
-      // vai ao registro do aplicativo (nao e' erro do aplicativo: a faixa ja' conta quantos), so' as chaves que o
-      // aparelho deu (aplicativo e numero do aviso), nunca o texto
+      // vai ao registro do aplicativo (nao e' erro do aplicativo: a faixa ja' conta quantos), so' a conta: a chave que o
+      // aparelho da' ao aviso leva o que o outro aplicativo quis por nela
       debugPrint(
-        'gaiafin: avisos com o dia ilegivel: ${resumo.comDiaIlegivel}',
+        'gaiafin: avisos com o dia ilegivel: ${resumo.comDiaIlegivel.length}',
       );
     }
     final entrega = EntregaDosAvisos(

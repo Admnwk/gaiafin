@@ -108,12 +108,20 @@ class _EstadoDoCartao extends State<TelaCartao> with UmaDeCadaVez {
     return _ler();
   }
 
-  Future<void> _alterar() => Navigator.of(context).push<void>(
-    MaterialPageRoute(
-      builder: (_) =>
-          TelaConta(sessao: _sessao, conta: _cartao?.conta ?? widget.conta),
-    ),
-  );
+  Future<void> _alterar() async {
+    final navegador = Navigator.of(context);
+    final rota = ModalRoute.of(context);
+    await navegador.push<void>(
+      MaterialPageRoute(
+        builder: (_) =>
+            TelaConta(sessao: _sessao, conta: _cartao?.conta ?? widget.conta),
+      ),
+    );
+    if (!mounted || _sessao.fase != .aberta) return;
+    // excluido, ou trocado para outro tipo de conta: nao ha' mais fatura para mostrar aqui
+    if (_sessao.conta(widget.conta.id)?.dados.tipo == .cartao) return;
+    if (rota?.isCurrent ?? false) navegador.pop();
+  }
 
   Future<void> _pagar(Fatura fatura) async {
     final pago = await showModalBottomSheet<bool>(
@@ -140,7 +148,8 @@ class _EstadoDoCartao extends State<TelaCartao> with UmaDeCadaVez {
       avisarComDesfazer(
         avisos,
         _sessao,
-        '${excluidas.length} parcelas de "${parcela.descricao}" excluídas.',
+        '${excluidas.length == 1 ? '1 parcela' : '${excluidas.length} parcelas'} de "${parcela.descricao}" '
+        '${excluidas.length == 1 ? 'excluída' : 'excluídas'}.',
         // todas numa transacao: uma que nao pode voltar (a conta saiu) nao deixa a compra pela metade
         // uma vez: SnackBarAction, um toque so'
         () => _sessao.nucleo.restaurarCompra(excluidas),
@@ -297,9 +306,9 @@ class _Regua extends StatelessWidget {
     final fecha = deIso(fatura.fechamento);
     final vence = deIso(fatura.vencimento);
     final dia = deIso(hoje);
-    final total = vence.difference(inicio).inDays.clamp(1, 400);
+    final total = diasEntreDatas(inicio, vence).clamp(1, 400);
     double posicao(DateTime d) =>
-        (d.difference(inicio).inDays / total).clamp(0.0, 1.0);
+        (diasEntreDatas(inicio, d) / total).clamp(0.0, 1.0);
     final limite = cartao.conta.dados.limite;
     final disponivel = cartao.disponivel;
     return Card(

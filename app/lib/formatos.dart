@@ -56,6 +56,14 @@ DateTime deIso(String texto) => DateTime(
   int.parse(texto.substring(8, 10)),
 );
 
+/// Quantos dias de calendario vao de um dia ao outro (negativo se [ate] vem antes). Em UTC: com horario de verao no meio o
+/// dia local tem 23 ou 25 horas, e a conta pelo relogio dele perderia um dia.
+int diasEntreDatas(DateTime de, DateTime ate) => DateTime.utc(
+  ate.year,
+  ate.month,
+  ate.day,
+).difference(DateTime.utc(de.year, de.month, de.day)).inDays;
+
 const List<String> _meses = [
   'janeiro',
   'fevereiro',
@@ -87,11 +95,7 @@ String mesPorExtenso(DateTime dia) => '${_meses[dia.month - 1]} de ${dia.year}';
 /// O titulo do dia na lista: `Hoje`, `Ontem`, `sábado, 6 de dezembro`; com o ano se nao for o de hoje.
 String diaDaLista(String dataIso, DateTime hoje) {
   final dia = deIso(dataIso);
-  final distancia = DateTime(
-    hoje.year,
-    hoje.month,
-    hoje.day,
-  ).difference(dia).inDays;
+  final distancia = diasEntreDatas(dia, hoje);
   if (distancia == 0) return 'Hoje';
   if (distancia == 1) return 'Ontem';
   if (distancia == -1) return 'Amanhã';
@@ -103,11 +107,7 @@ String diaDaLista(String dataIso, DateTime hoje) {
 /// `Hoje`, `Ontem` ou `06/12/2026`.
 String diaCurto(String dataIso, DateTime hoje) {
   final dia = deIso(dataIso);
-  final distancia = DateTime(
-    hoje.year,
-    hoje.month,
-    hoje.day,
-  ).difference(dia).inDays;
+  final distancia = diasEntreDatas(dia, hoje);
   if (distancia == 0) return 'Hoje';
   if (distancia == 1) return 'Ontem';
   return '${_dois(dia.day)}/${_dois(dia.month)}/${dia.year}';

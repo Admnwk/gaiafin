@@ -591,7 +591,7 @@ void main() {
     await tocar(tester, find.text('Contas'));
     await tocar(tester, find.byKey(const Key('nova_conta')));
     await tocar(tester, find.byKey(const Key('salvar')));
-    expect(find.text('Esse texto não pode ser usado.'), findsOneWidget);
+    expect(find.text('Falta preencher um campo.'), findsOneWidget);
 
     await tester.enterText(find.byKey(const Key('nome')), 'Banco');
     await tester.enterText(find.byKey(const Key('saldo_inicial')), '150000');

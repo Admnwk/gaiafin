@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import 'dart:async';
+import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -23,6 +24,9 @@ import 'plano.dart';
 
 /// Quantos movimentos a lista pede de cada vez.
 const int movimentosPorPagina = 40;
+
+/// O maximo que o nucleo devolve num pedido.
+const int _maximoPorPedido = 500;
 
 /// A largura a partir da qual o inicio mostra o resumo ao lado da lista.
 const double larguraDeDoisPaineis = 1000;
@@ -114,11 +118,16 @@ class _EstadoDoInicio extends State<TelaInicio> with UmaDeCadaVez, LeAVista {
     };
   }
 
-  /// Le a primeira pagina ou, com [mais], a seguinte. Resposta de um pedido antigo e' jogada fora.
-  Future<void> _ler({bool mais = false}) async {
+  /// Le a pagina seguinte (com [mais]), a primeira (com [doComeco]: o filtro mudou) ou, sem nenhum, de novo tudo o que ja'
+  /// estava na lista: so' com a primeira pagina, quem altera um lancamento la' embaixo voltava ao topo. Resposta de um pedido
+  /// antigo e' jogada fora.
+  Future<void> _ler({bool mais = false, bool doComeco = false}) async {
     if (mais && (_lendo || _fim)) return;
     final pedido = ++_pedido;
-    final ultimo = mais ? _itens.lastOrNull : null;
+    var ultimo = mais ? _itens.lastOrNull : null;
+    final quantos = mais || doComeco
+        ? movimentosPorPagina
+        : max(movimentosPorPagina, _itens.length);
     final (de, ate) = _dias();
     final texto = _busca.text.trim();
     setState(() {
@@ -126,24 +135,32 @@ class _EstadoDoInicio extends State<TelaInicio> with UmaDeCadaVez, LeAVista {
       _erro = null;
     });
     try {
-      final pagina = await _sessao.nucleo.movimentos(
-        _sessao.espaco,
-        FiltroDeMovimentos(
-          de: de,
-          ate: ate,
-          conta: _conta,
-          categoria: _categoria,
-          sentido: _sentido,
-          texto: texto.isEmpty ? null : texto,
-          depoisDaData: ultimo?.data,
-          depoisDoId: ultimo?.id,
-          limite: movimentosPorPagina,
-        ),
-      );
-      if (!mounted || pedido != _pedido) return;
+      final lidos = <Movimento>[];
+      var acabou = false;
+      while (!acabou && lidos.length < quantos) {
+        final limite = min(quantos - lidos.length, _maximoPorPedido);
+        final pagina = await _sessao.nucleo.movimentos(
+          _sessao.espaco,
+          FiltroDeMovimentos(
+            de: de,
+            ate: ate,
+            conta: _conta,
+            categoria: _categoria,
+            sentido: _sentido,
+            texto: texto.isEmpty ? null : texto,
+            depoisDaData: ultimo?.data,
+            depoisDoId: ultimo?.id,
+            limite: limite,
+          ),
+        );
+        if (!mounted || pedido != _pedido) return;
+        lidos.addAll(pagina);
+        ultimo = pagina.lastOrNull;
+        acabou = pagina.length < limite;
+      }
       setState(() {
-        _itens = mais ? [..._itens, ...pagina] : pagina;
-        _fim = pagina.length < movimentosPorPagina;
+        _itens = mais ? [..._itens, ...lidos] : lidos;
+        _fim = acabou;
         _lendo = false;
       });
     } on Object catch (erro) {
@@ -159,7 +176,7 @@ class _EstadoDoInicio extends State<TelaInicio> with UmaDeCadaVez, LeAVista {
   void _filtrar(VoidCallback mudanca) {
     setState(mudanca);
     if (_rolagem.hasClients) _rolagem.jumpTo(0);
-    _ler();
+    _ler(doComeco: true);
   }
 
   void _aoBuscar(String _) {

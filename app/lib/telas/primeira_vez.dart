@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import '../nucleo.dart';
 import '../pecas.dart';
 import '../sessao.dart';
+import '../textos.dart';
 import '../uma_vez.dart';
 import 'backup.dart';
 import 'frase.dart';
@@ -35,6 +36,8 @@ class _EstadoDaPrimeiraVez extends State<PrimeiraVez>
     with UmaDeCadaVez, SemVoltar {
   _Passo _passo = .boasVindas;
   String _frase = '';
+  TipoDeSegredo _tipo = .pin;
+  final _passoAtras = PassoAtras();
 
   Sessao get _sessao => widget.sessao;
 
@@ -44,6 +47,7 @@ class _EstadoDaPrimeiraVez extends State<PrimeiraVez>
     if (!mounted) return;
     setState(() {
       _frase = frase;
+      _tipo = tipo;
       _passo = .frase;
     });
   }
@@ -87,7 +91,10 @@ class _EstadoDaPrimeiraVez extends State<PrimeiraVez>
     final voltar = switch (_passo) {
       _ when preso || ocupado => () {},
       _Passo.frase => _sairDaFrase,
-      _Passo.segredo => () => setState(() => _passo = .boasVindas),
+      _Passo.segredo => () {
+        if (_passoAtras.tentar()) return;
+        setState(() => _passo = .boasVindas);
+      },
       _Passo.conferir => () => setState(() => _passo = .frase),
       _ => null,
     };
@@ -129,7 +136,7 @@ class _EstadoDaPrimeiraVez extends State<PrimeiraVez>
             ),
             _Passo.segredo => EscolherSegredo(
               nucleo: _sessao.nucleo,
-              titulo: 'Crie um PIN',
+              passoAtras: _passoAtras,
               aoEscolher: _criar,
             ),
             _Passo.frase => MostrarFrase(
@@ -143,6 +150,7 @@ class _EstadoDaPrimeiraVez extends State<PrimeiraVez>
               aoVerDeNovo: () => setState(() => _passo = .frase),
             ),
             _Passo.biometria => _Biometria(
+              tipo: _tipo,
               ocupado: ocupado,
               aoLigar: () => _concluir(comBiometria: true),
               aoPular: _concluir,
@@ -230,7 +238,7 @@ class _BoasVindas extends StatelessWidget {
             promessa(
               Icons.key_outlined,
               'A chave é sua',
-              'Uma frase de recuperação, que só você anota, abre tudo se o PIN for esquecido.',
+              'Uma frase de recuperação, que só você anota, abre tudo se você esquecer o PIN ou a senha.',
             ),
             const Spacer(),
             SizedBox(
@@ -272,11 +280,14 @@ class _BoasVindas extends StatelessWidget {
 
 class _Biometria extends StatelessWidget {
   const _Biometria({
+    required this.tipo,
     required this.ocupado,
     required this.aoLigar,
     required this.aoPular,
   });
 
+  /// O segredo que acabou de ser criado: continua valendo ao lado da biometria.
+  final TipoDeSegredo tipo;
   final bool ocupado;
   final VoidCallback aoLigar;
   final VoidCallback aoPular;
@@ -301,7 +312,7 @@ class _Biometria extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             Text(
-              'O dedo ou o rosto que já destrava este aparelho passa a abrir o aplicativo. O PIN continua valendo.',
+              'O dedo ou o rosto que já destrava este aparelho passa a abrir o aplicativo. ${comMaiuscula(oSegredo(tipo))} continua valendo.',
               style: tema.textTheme.bodyMedium?.copyWith(
                 color: tema.colorScheme.onSurfaceVariant,
               ),
