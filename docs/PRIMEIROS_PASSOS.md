@@ -13,7 +13,8 @@ O aplicativo pede algumas palavras para conferir a anotação. A frase é o úni
 esquecido (**Esqueci o PIN** na tela de bloqueio) e abre os backups. Não há servidor nem "esqueci a senha" por
 e-mail: sem o PIN e sem a frase, os dados não abrem.
 
-No Android, dá para ligar a biometria (digital ou rosto). O PIN continua valendo.
+No Android, dá para ligar a biometria (digital ou rosto). O PIN continua valendo. Se uma digital nova for cadastrada no
+aparelho, a biometria se desliga: entre com o PIN e ligue de novo em Ajustes.
 
 Errar o PIN cinco vezes faz o aplicativo esperar 30 segundos antes da próxima tentativa, e a espera dobra a cada
 erro, até uma hora.
@@ -71,8 +72,8 @@ planilha CSV). Na planilha, o aplicativo tenta reconhecer as colunas e pede para
 
 O que chega vai para a caixa **A confirmar**: nada entra no saldo antes de você olhar. Lançamentos que já existem
 não são duplicados. Uma linha do extrato pode virar lançamento, transferência entre suas contas ou pagamento de
-fatura. Com as **Regras de categoria** (em Ajustes) ("tem 'padaria' → Alimentação"), as próximas importações já chegam com a
-categoria escolhida.
+fatura. Em **Ajustes > Regras de categoria**, uma regra como "tem 'padaria' → Alimentação" faz as próximas importações já
+chegarem com a categoria escolhida.
 
 No Windows também dá para arrastar o arquivo do Explorador de Arquivos para a janela.
 
