@@ -111,7 +111,8 @@ class _EstadoDoBloqueio extends State<TelaBloqueio> with UmaDeCadaVez {
         // comecar vazio pede o segredo
         'banco.sumiu' =>
           '${textoDaFalha(erro)} Entre com o PIN ou a senha para continuar.',
-        'banco.chave_errada' => 'A biometria não abre mais estes dados. Entre com o PIN ou a senha e ligue a biometria de novo nos Ajustes.',
+        // a chave e' de outro banco ou o arquivo se estragou, e o codigo nao diz qual: nao promete que o PIN abre
+        'banco.chave_errada' => 'A biometria não abriu estes dados. Tente o PIN ou a senha: se abrir, ligue a biometria de novo nos Ajustes.',
         _ => textoDaFalha(erro),
       };
       if (codigo == 'cofre.invalidado' || codigo == 'banco.chave_errada') {

@@ -728,7 +728,10 @@ void main() {
     await banca.sessao.bloquear();
     await tester.pumpAndSettle();
     expect(banca.sessao.fase, Fase.bloqueada);
-    expect(find.textContaining('ligue a biometria de novo'), findsOneWidget);
+    expect(
+      find.textContaining('se abrir, ligue a biometria de novo'),
+      findsOneWidget,
+    );
     expect(banca.preferencias.biometria, isFalse);
     expect(await banca.sessao.podeAbrirComBiometria(), isFalse);
   });
