@@ -322,6 +322,10 @@ class Preferencias extends ChangeNotifier {
   /// A falha ao gravar volta a quem pediu: a `Sessao` desfaz o cofre.
   Future<void> usarBiometria(bool usar) => _mudar(() => _biometria = usar);
 
+  /// O cofre nao tem mais a chave. Nao lanca: o aviso de quem usa e' o da biometria, e nao o do disco.
+  Future<void> biometriaPerdida() =>
+      _mudarGosto(() => _biometria = false, 'da biometria perdida');
+
   Future<void> dispensar(String sugestao) => _mudarGosto(
     () => _dispensadas = {..._dispensadas, sugestao},
     'da sugestao dispensada',

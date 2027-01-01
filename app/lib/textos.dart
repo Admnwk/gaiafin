@@ -95,8 +95,7 @@ const Map<String, String> _erros = {
   'importar.moeda': 'Esse extrato não está em reais. Toque na conta dele e diga se os valores entram como reais.',
   'cofre.cancelado': 'A biometria foi cancelada.',
   'cofre.indisponivel': 'Este aparelho não tem biometria pronta para usar.',
-  'cofre.invalidado':
-      'A biometria do aparelho mudou. Entre com o seu segredo e ligue de novo.',
+  'cofre.invalidado': 'A biometria do aparelho mudou. Entre com o PIN ou a senha e ligue de novo nos Ajustes.',
   'cofre.falha': 'A biometria não funcionou.',
   'avisos.falha': 'O aparelho não respondeu sobre os avisos do banco.',
   'avisos.sem_conta': 'Cadastre antes uma conta para os avisos caírem nela.',

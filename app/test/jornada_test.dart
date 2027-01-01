@@ -673,6 +673,48 @@ void main() {
     expect(find.byKey(const Key('biometria')), findsNothing);
     await digitar(tester, pin);
     expect(banca.sessao.fase, Fase.aberta);
+
+    // o aviso manda ligar de novo: nos Ajustes ela esta' desligada, e um toque liga
+    bool ligada() =>
+        tester.widget<SwitchListTile>(find.byKey(const Key('biometria'))).value;
+    await tocar(tester, find.text('Ajustes'));
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('biometria')),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(ligada(), isFalse);
+    await tocar(tester, find.byKey(const Key('biometria')));
+    expect(ligada(), isTrue);
+    expect(banca.cofre.chave, isNotNull);
+
+    // a chave que ja' nao esta' no cofre (perdida numa versao anterior) tambem aparece desligada
+    banca.cofre.chave = null;
+    await banca.sessao.bloquear();
+    await tester.pumpAndSettle();
+    expect(banca.sessao.fase, Fase.bloqueada);
+    expect(find.byKey(const Key('biometria')), findsNothing);
+    expect(banca.preferencias.biometria, isFalse);
+  });
+
+  testWidgets('a biometria perdida com o disco recusando: vale o aviso dela', (
+    tester,
+  ) async {
+    final banca = await montar(tester, biometria: true);
+    await primeiraAbertura(tester);
+    await tocar(tester, find.text('Ligar a biometria'));
+    banca.cofre.falhaAoLer = 'cofre.cancelado';
+    await banca.sessao.bloquear();
+    await tester.pumpAndSettle();
+    banca.cofre.falhaAoLer = 'cofre.invalidado';
+    banca.armazem.recusasAoGravar = 1;
+    await tocar(tester, find.byKey(const Key('biometria')));
+    expect(tester.takeException(), isNotNull);
+    expect(
+      find.textContaining('A biometria do aparelho mudou'),
+      findsOneWidget,
+    );
+    expect(banca.preferencias.biometria, isFalse);
   });
 
   testWidgets('sem biometria no aparelho a primeira abertura nao oferece', (
