@@ -717,6 +717,22 @@ void main() {
     expect(banca.preferencias.biometria, isFalse);
   });
 
+  testWidgets('a chave de outro banco no cofre: a biometria se desliga', (
+    tester,
+  ) async {
+    final banca = await montar(tester, biometria: true);
+    await primeiraAbertura(tester);
+    await tocar(tester, find.text('Ligar a biometria'));
+    // a restauracao interrompida: o banco ja' e' outro, e no cofre ficou a chave do que saiu
+    banca.nucleo.chaveDoBanco = 9;
+    await banca.sessao.bloquear();
+    await tester.pumpAndSettle();
+    expect(banca.sessao.fase, Fase.bloqueada);
+    expect(find.textContaining('ligue a biometria de novo'), findsOneWidget);
+    expect(banca.preferencias.biometria, isFalse);
+    expect(await banca.sessao.podeAbrirComBiometria(), isFalse);
+  });
+
   testWidgets('sem biometria no aparelho a primeira abertura nao oferece', (
     tester,
   ) async {

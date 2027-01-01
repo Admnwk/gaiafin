@@ -406,20 +406,20 @@ class Sessao extends ChangeNotifier {
 
   /// Abre com a chave que o cofre do aparelho devolve depois da biometria.
   Future<void> abrirComBiometria() async {
-    final Uint8List chave;
     try {
-      chave = await cofre.ler();
+      final chave = await cofre.ler();
+      try {
+        await nucleo.abrirComChave(chave);
+      } finally {
+        chave.fillRange(0, chave.length, 0);
+      }
     } on Falha catch (falha) {
-      // a biometria do aparelho mudou e a chave saiu do cofre: fica desligada ate' quem usa ligar de novo
-      if (falha.codigo == 'cofre.invalidado') {
+      // a biometria do aparelho mudou (a chave saiu do cofre) ou a chave de la' e' de outro banco: nenhuma volta a
+      // abrir, e a biometria fica desligada ate' quem usa ligar de novo
+      if (falha.codigo case 'cofre.invalidado' || 'banco.chave_errada') {
         await preferencias.biometriaPerdida();
       }
       rethrow;
-    }
-    try {
-      await nucleo.abrirComChave(chave);
-    } finally {
-      chave.fillRange(0, chave.length, 0);
     }
     await _abrirListas(demonstracao: false);
   }
