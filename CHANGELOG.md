@@ -2,6 +2,23 @@
 
 O formato segue a ideia de um registro por versão, do mais novo para o mais antigo.
 
+## 0.1.0-alpha.7
+
+Abrir com a biometria funciona no celular, e o aplicativo tem ícone próprio. Atualize por cima da versão anterior; faça antes
+um backup.
+
+### Corrigido
+
+- No Android, abrir com a biometria não funcionava em nenhuma versão anterior: a digital era aceita e o aplicativo voltava a
+  pedir o PIN. Quem já tinha ligado a biometria não precisa ligar de novo.
+- Quando a biometria do aparelho muda (uma digital nova, por exemplo), ela aparece desligada em Ajustes, e o aviso diz onde
+  ligar de novo.
+
+### Mudou
+
+- O aplicativo tem ícone próprio no Windows e no Android, também na forma de uma cor só dos ícones com o tema do Android.
+- No Android, a tela que aparece enquanto o aplicativo abre tem a cor de fundo do tema.
+
 ## 0.1.0-alpha.6
 
 O programa do Windows: janela protegida da captura de tela, tudo pelo teclado e duas colunas na janela larga. No Android
