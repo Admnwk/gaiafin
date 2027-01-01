@@ -333,10 +333,20 @@ class _EstadoDeNovaFrase extends State<TelaNovaFrase> {
   String? _frase;
   bool _conferindo = false;
 
+  /// A frase nova ja' vale: nao ha' mais o que perder.
+  bool _valendo = false;
+
   Sessao get _sessao => widget.sessao;
 
   @override
+  void initState() {
+    super.initState();
+    NaoPerdeODigitado.vigiar(this, () => _frase != null && !_valendo);
+  }
+
+  @override
   void dispose() {
+    NaoPerdeODigitado.largar(this);
     _sessao.anotandoFrase = false;
     super.dispose();
   }
@@ -366,6 +376,7 @@ class _EstadoDeNovaFrase extends State<TelaNovaFrase> {
     try {
       // uma vez: ConferirFrase._conferir
       await _sessao.trocarFrase(_segredo, frase);
+      _valendo = true;
     } finally {
       _trocando = false;
     }

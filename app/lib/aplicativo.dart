@@ -16,9 +16,9 @@ import 'telas/bloqueio.dart';
 import 'telas/casca.dart';
 import 'telas/importar.dart';
 import 'telas/primeira_vez.dart';
+import 'telas/saida.dart';
 import 'tema.dart';
 import 'textos.dart';
-import 'uma_vez.dart';
 
 /// Quanto tempo fora da tela faz o aplicativo fechar o banco sozinho.
 const Duration tempoParaBloquear = Duration(seconds: 60);
@@ -385,11 +385,9 @@ class _EstadoDoAplicativo extends State<Aplicativo>
       _fechando ??= _fechar().whenComplete(() => _fechando = null);
 
   Future<AppExitResponse> _fechar() async {
-    await _sessao.terminarTrocas();
-    await UmaDeCadaVez.terminarAcoes(esperaDoBackupAoSair);
-    if (!await _podeDescartar()) return .cancel;
-    // a troca pedida durante as esperas de cima
-    await _sessao.terminarTrocas();
+    if (!await nadaSePerde(_sessao, () => _navegador.currentContext)) {
+      return .cancel;
+    }
     await _sessao.preferencias.regravarSeFaltou();
     // no meio de um bloqueio (carregando), espera por ele: o backup do dia pode estar gravando
     if (_sessao.fase == .aberta || _sessao.fase == .carregando) {
@@ -397,13 +395,6 @@ class _EstadoDoAplicativo extends State<Aplicativo>
     }
     await _sessao.janela.guardarLugar();
     return .exit;
-  }
-
-  /// Nada digitado se perde, ou quem usa disse que pode.
-  Future<bool> _podeDescartar() async {
-    final tela = _navegador.currentContext;
-    if (!NaoPerdeODigitado.haDigitado || tela == null) return true;
-    return querDescartar(tela);
   }
 
   /// Fora da tela tempo demais, por qualquer dos dois relogios. O do aparelho para tras (diferenca negativa) foi

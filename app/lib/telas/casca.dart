@@ -10,7 +10,6 @@ import 'package:material_ui/material_ui.dart';
 import '../comandos.dart';
 import '../pecas.dart';
 import '../sessao.dart';
-import '../uma_vez.dart';
 import 'agenda.dart';
 import 'ajustes.dart';
 import 'avisos.dart';
@@ -24,6 +23,7 @@ import 'lancar.dart';
 import 'paleta.dart';
 import 'plano.dart';
 import 'regras.dart';
+import 'saida.dart';
 
 const List<(String, IconData, IconData)> _destinos = [
   ('Início', Icons.home_outlined, Icons.home),
@@ -79,13 +79,14 @@ class _EstadoDaCasca extends State<Casca> {
     _busca.pedir(texto);
   }
 
-  /// Bloquear pelo teclado vale de qualquer tela: com algo digitado nela, pergunta antes.
+  /// Bloquear pelo teclado vale de qualquer tela: espera o que ela esta' gravando e, com algo digitado, pergunta antes.
   Future<void> _bloquear() async {
     if (_bloqueando) return;
     _bloqueando = true;
     try {
-      if (NaoPerdeODigitado.haDigitado && !await querDescartar(context)) return;
-      await _sessao.bloquear();
+      final pode = await nadaSePerde(_sessao, () => mounted ? context : null);
+      // trancou sozinho durante a espera
+      if (pode && mounted && _sessao.fase == .aberta) await _sessao.bloquear();
     } finally {
       _bloqueando = false;
     }

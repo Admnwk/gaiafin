@@ -119,7 +119,9 @@ class _EstadoDaPaleta extends State<_Paleta> {
     final tema = Theme.of(context);
     return Dialog(
       key: const Key('paleta'),
-      alignment: const Alignment(0, -0.6),
+      // presa no alto: o campo nao anda quando a lista encolhe
+      alignment: .topCenter,
+      insetPadding: const .fromLTRB(24, 64, 24, 24),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 560, maxHeight: 480),
         child: Focus(

@@ -5,11 +5,14 @@
 /// O teclado no computador: os atalhos, a paleta de comandos e o Esc.
 library;
 
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gaiafin/comandos.dart';
 import 'package:gaiafin/janela.dart';
 import 'package:gaiafin/sessao.dart';
+import 'package:gaiafin/telas/ajustes.dart';
 import 'package:gaiafin/telas/paleta.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -154,6 +157,93 @@ void main() {
     expect(banca.sessao.fase, Fase.bloqueada);
   });
 
+  testWidgets('bloquear com a gravacao em curso espera por ela', (
+    tester,
+  ) async {
+    final banca = await _noComputador(tester);
+    for (final falha in [null, 'banco.falha']) {
+      if (banca.sessao.fase == Fase.bloqueada) await digitar(tester, pin);
+      await _ctrl(tester, LogicalKeyboardKey.keyN);
+      await escrever(tester, const Key('linha'), 'padaria 10,00');
+      final trava = Completer<void>();
+      banca.hostil.segurar = trava.future;
+      banca.nucleo.falhaAoGravar = falha;
+      await tester.tap(find.byKey(const Key('salvar')));
+      await tester.pump();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyL);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump(const Duration(milliseconds: 500));
+      // nem tranca nem diz que nada foi salvo antes de saber
+      expect(banca.sessao.fase, Fase.aberta);
+      expect(find.byKey(const Key('descartar_digitado')), findsNothing);
+      trava.complete();
+      await tester.pumpAndSettle();
+      if (falha == null) {
+        expect(banca.sessao.fase, Fase.bloqueada);
+      } else {
+        // a que falhou nao tranca por cima do erro: pergunta
+        expect(banca.sessao.fase, Fase.aberta);
+        await tocar(tester, find.byKey(const Key('continuar_digitando')));
+        expect(find.byKey(const Key('aviso_do_lancar')), findsOneWidget);
+      }
+    }
+  });
+
+  testWidgets(
+    'bloquear com a frase nova ou a senha do backup por definir pergunta',
+    (tester) async {
+      final banca = await _noComputador(tester);
+      await _ctrl(tester, LogicalKeyboardKey.digit5);
+      // na janela larga a primeira rolagem da tela e' a do trilho
+      Future<void> tocarNosAjustes(String chave) async {
+        await tester.scrollUntilVisible(
+          find.byKey(Key(chave)),
+          120,
+          scrollable: find
+              .descendant(
+                of: find.byType(TelaAjustes),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
+        await tocar(tester, find.byKey(Key(chave)));
+      }
+
+      await tocarNosAjustes('nova_frase');
+      await tester.enterText(find.byKey(const Key('segredo_atual')), pin);
+      await tocar(tester, find.byKey(const Key('confirmar_segredo')));
+      expect(banca.sessao.anotandoFrase, isTrue);
+      await _ctrl(tester, LogicalKeyboardKey.keyL);
+      await tocar(tester, find.byKey(const Key('continuar_digitando')));
+      expect(banca.sessao.fase, Fase.aberta);
+      expect(banca.sessao.anotandoFrase, isTrue);
+      await _ctrl(tester, LogicalKeyboardKey.keyL);
+      await tocar(tester, find.byKey(const Key('descartar_digitado')));
+      expect(banca.sessao.fase, Fase.bloqueada);
+      // a senha do backup escrita e ainda nao definida
+      await digitar(tester, pin);
+      await _ctrl(tester, LogicalKeyboardKey.digit5);
+      await tocarNosAjustes('abrir_backup');
+      await tocar(tester, find.byKey(const Key('senha_do_backup')));
+      await tester.enterText(find.byKey(const Key('segredo_atual')), pin);
+      await tocar(tester, find.byKey(const Key('confirmar_segredo')));
+      final senha = find.byKey(const Key('senha_nova_do_backup'));
+      await tester.enterText(senha, 'doze letras ou mais');
+      await _ctrl(tester, LogicalKeyboardKey.keyL);
+      await tocar(tester, find.byKey(const Key('continuar_digitando')));
+      expect(banca.sessao.fase, Fase.aberta);
+      await tester.enterText(
+        find.byKey(const Key('senha_repetida_do_backup')),
+        'doze letras ou mais',
+      );
+      await tocar(tester, find.byKey(const Key('definir_senha_do_backup')));
+      // definida, nao ha' mais o que perder
+      await _ctrl(tester, LogicalKeyboardKey.keyL);
+      expect(banca.sessao.fase, Fase.bloqueada);
+    },
+  );
+
   testWidgets('a paleta acha, anda com as setas e faz com o Enter', (
     tester,
   ) async {
@@ -208,6 +298,19 @@ void main() {
     await tester.pump();
     await _tecla(tester, LogicalKeyboardKey.enter);
     expect(find.text('mercado 84,90'), findsOneWidget);
+    expect(textoDe(tester, 'valor'), contains('84,90'));
+  });
+
+  testWidgets('o gasto escrito entra mesmo com defeito nos habitos', (
+    tester,
+  ) async {
+    final banca = await _noComputador(tester);
+    banca.nucleo.erroNosHabitos = StateError('defeito');
+    await _ctrl(tester, teclaDaPaleta);
+    await tester.enterText(_textoDaPaleta, 'mercado 84,90');
+    await tester.pump();
+    await _tecla(tester, LogicalKeyboardKey.enter);
+    expect(tester.takeException(), isStateError);
     expect(textoDe(tester, 'valor'), contains('84,90'));
   });
 

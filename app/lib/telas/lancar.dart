@@ -220,8 +220,9 @@ class _EstadoDeLancar extends State<TelaLancar>
           _conta = conta.id;
         }
       });
-    } on Falha {
-      // sem habitos a tela funciona igual, so' nao sugere
+    } on Object catch (erro, pilha) {
+      // sem habitos a tela funciona igual, so' nao sugere; o defeito vai para o registro, e a linha que veio pronta entra
+      relatarSeNaoFalha(erro, pilha);
     }
   }
 
