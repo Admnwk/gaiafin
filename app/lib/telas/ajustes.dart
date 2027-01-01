@@ -375,8 +375,12 @@ class _EstadoDeNovaFrase extends State<TelaNovaFrase> {
     _trocando = true;
     try {
       // uma vez: ConferirFrase._conferir
-      await _sessao.trocarFrase(_segredo, frase);
-      _valendo = true;
+      // vale antes de o backup terminar: dali em diante ninguem pode ouvir que nada foi salvo
+      await _sessao.trocarFrase(
+        _segredo,
+        frase,
+        aoValer: () => _valendo = true,
+      );
     } finally {
       _trocando = false;
     }

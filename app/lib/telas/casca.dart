@@ -83,11 +83,36 @@ class _EstadoDaCasca extends State<Casca> {
   Future<void> _bloquear() async {
     if (_bloqueando) return;
     _bloqueando = true;
+    final avisos = ScaffoldMessenger.of(context);
+    var avisou = false;
+    // a espera que se nota diz o que esta' havendo, senao o atalho parece que nao fez nada
+    final aviso = Timer(const Duration(milliseconds: 300), () {
+      if (!mounted) return;
+      avisou = true;
+      avisos
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('Terminando de gravar para bloquear.'),
+            duration: Duration(minutes: 1),
+          ),
+        );
+    });
+    void terminou() {
+      aviso.cancel();
+      if (avisou) avisos.hideCurrentSnackBar();
+      avisou = false;
+    }
+
     try {
-      final pode = await nadaSePerde(_sessao, () => mounted ? context : null);
+      final pode = await nadaSePerde(_sessao, () {
+        terminou();
+        return mounted ? context : null;
+      });
       // trancou sozinho durante a espera
       if (pode && mounted && _sessao.fase == .aberta) await _sessao.bloquear();
     } finally {
+      terminou();
       _bloqueando = false;
     }
   }

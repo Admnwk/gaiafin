@@ -177,6 +177,8 @@ void main() {
       // nem tranca nem diz que nada foi salvo antes de saber
       expect(banca.sessao.fase, Fase.aberta);
       expect(find.byKey(const Key('descartar_digitado')), findsNothing);
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.text('Terminando de gravar para bloquear.'), findsOneWidget);
       trava.complete();
       await tester.pumpAndSettle();
       if (falha == null) {
@@ -184,6 +186,7 @@ void main() {
       } else {
         // a que falhou nao tranca por cima do erro: pergunta
         expect(banca.sessao.fase, Fase.aberta);
+        expect(find.text('Terminando de gravar para bloquear.'), findsNothing);
         await tocar(tester, find.byKey(const Key('continuar_digitando')));
         expect(find.byKey(const Key('aviso_do_lancar')), findsOneWidget);
       }

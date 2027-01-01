@@ -409,6 +409,9 @@ class NucleoDeMentira
   /// A troca da frase so' responde quando completar.
   Completer<void>? seguraTrocaDaFrase;
 
+  /// O [fazerBackup] so' responde quando isto completar.
+  Completer<void>? seguraBackup;
+
   @override
   Future<void> trocarFrase(String segredo, String frase) async {
     // o de verdade confere tambem a soma da frase; aqui bastam as 24 palavras da lista
@@ -1886,6 +1889,7 @@ class NucleoDeMentira
   @override
   Future<Uint8List> fazerBackup() async {
     _soDeQuemUsa();
+    await seguraBackup?.future;
     final falha = falhaAoFazerBackup;
     if (falha != null) {
       falhaAoFazerBackup = null;
