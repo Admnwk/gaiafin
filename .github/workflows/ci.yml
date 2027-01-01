@@ -78,13 +78,25 @@ jobs:
           # com a variavel, a biblioteca que falta reprova o contrato em vez de deixa-lo de fora
           GAIAFIN_BIBLIOTECA: ${{ github.workspace }}/target/release/libfin_ffi.so
         run: flutter test
+      # sem guardar, todo run baixa as bibliotecas do zero, e o repositorio delas recusa quem pede demais (429)
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+            ~/.m2/repository/org/robolectric
+          key: android-${{ hashFiles('app/pubspec.lock', 'app/android/**/*.gradle.kts', 'app/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: android-
       - name: Testes do Kotlin (Android)
         # o `--config-only` gera o gradlew, que o Flutter nao versiona
         working-directory: app
         run: |
           flutter build apk --debug --config-only
           cd android
-          ./gradlew :app:testDebugUnitTest
+          # o padrao tenta 3 vezes em 3 s; aqui, 7 vezes em 2 min (so' o download se repete, nunca o teste)
+          ./gradlew :app:testDebugUnitTest \
+            -Dorg.gradle.internal.repository.max.tentatives=7 \
+            -Dorg.gradle.internal.repository.initial.backoff=2000
 
   segredos:
     # Varre o historico inteiro procurando chave, senha ou token. O binario oficial e' conferido pelo SHA-256 da
