@@ -49,7 +49,7 @@ jobs:
           $cargo = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE '.cargo' }
           "RUSTFLAGS=--remap-path-prefix=$env:GITHUB_WORKSPACE=/gaiafin --remap-path-prefix=$cargo=/cargo" >> $env:GITHUB_ENV
       - name: Nucleo
-        run: cargo build --release -p fin-ffi
+        run: cargo build --locked --release -p fin-ffi
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
           channel: stable
@@ -99,6 +99,14 @@ jobs:
     env:
       NDK_VERSAO: 28.2.13676358
       CARGO_NDK_VERSAO: 4.1.2
+      # a digital (publica) do certificado do projeto: APK com outra nao atualiza o que esta' instalado
+      CERTIFICADO_SHA256: b6e972cc2e3695dc701422d10a414de6168039733120147b0522b931cd246413
+      # tudo o que o APK pode pedir ao aparelho. Sem INTERNET: o aplicativo nao tem como mandar nada para fora
+      PERMISSOES: >-
+        android.permission.CAMERA
+        android.permission.USE_BIOMETRIC
+        android.permission.USE_FINGERPRINT
+        io.github.admnwk.gaiafin.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
@@ -120,7 +128,7 @@ jobs:
       - name: Nucleo
         run: |
           export RUSTFLAGS="--remap-path-prefix=$GITHUB_WORKSPACE=/gaiafin --remap-path-prefix=$HOME/.cargo=/cargo"
-          cargo ndk -t arm64-v8a -o app/android/app/src/main/jniLibs build -p fin-ffi --release
+          cargo ndk -t arm64-v8a -o app/android/app/src/main/jniLibs build --locked -p fin-ffi --release
       - name: Chave de assinatura
         env:
           ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
@@ -144,12 +152,28 @@ jobs:
         run: |
           flutter pub get --enforce-lockfile
           flutter build apk --release --target-platform android-arm64
-      - name: Conferir assinatura e alinhamento, empacotar
+      - name: Conferir assinatura, permissoes, versao e alinhamento, empacotar
         run: |
           rm -f "$RUNNER_TEMP/gaiafin.jks"
           ferramentas="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)"
           apk=app/build/app/outputs/flutter-apk/app-release.apk
-          "$ferramentas/apksigner" verify --print-certs "$apk"
+          certificados="$("$ferramentas/apksigner" verify --print-certs "$apk")"
+          echo "$certificados"
+          # o ensaio sem a chave do projeto sai com a de depuracao, e com o nome marcado
+          if [ -z "${SUFIXO:-}" ] && ! grep -q "certificate SHA-256 digest: ${CERTIFICADO_SHA256}$" <<< "$certificados"; then
+            echo "o APK nao esta' assinado com o certificado do projeto"; exit 1
+          fi
+          resumo="$("$ferramentas/aapt2" dump badging "$apk")"
+          pedidas="$(sed -n "s/^uses-permission[^:]*: name='\([^']*\)'.*/\1/p" <<< "$resumo" | sort -u)"
+          aceitas="$(tr ' ' '\n' <<< "$PERMISSOES" | sort -u)"
+          if [ "$pedidas" != "$aceitas" ]; then
+            echo "as permissoes do APK nao sao as esperadas:"; diff <(echo "$aceitas") <(echo "$pedidas") || true; exit 1
+          fi
+          versao="$(sed -n 's/^version: *//p' app/pubspec.yaml | tr -d '\r ')"
+          esperada="versionCode='${versao#*+}' versionName='${versao%%+*}'"
+          if ! grep -qF "$esperada" <<< "$resumo"; then
+            echo "a versao do APK nao e' a do pubspec ($versao)"; exit 1
+          fi
           "$ferramentas/zipalign" -c -P 16 4 "$apk"
           cp "$apk" "gaiafin-${{ needs.versao.outputs.nome }}-android-arm64${SUFIXO:-}.apk"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
