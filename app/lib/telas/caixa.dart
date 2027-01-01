@@ -62,7 +62,7 @@ class _EstadoDaCaixa extends State<TelaCaixa> with UmaDeCadaVez {
 
   /// O extrato solto na janela com a caixa na frente abre a importacao por cima dela.
   bool _receber(String caminho) {
-    if (ocupado || !(ModalRoute.of(context)?.isCurrent ?? false)) return false;
+    if (ocupado || ModalRoute.of(context)?.isCurrent != true) return false;
     unawaited(abrirImportar(context, _sessao, daCaixa: true, solto: caminho));
     return true;
   }

@@ -62,8 +62,11 @@ class Janela {
 
   /// A foto da tela, a gravacao e o acesso remoto veem a janela preta. A janela ja' nasce assim. Devolve se o sistema
   /// atendeu.
-  Future<bool> proteger({required bool ligada}) async =>
-      !existe || (await canal.invokeMethod<bool>('proteger', ligada) ?? false);
+  Future<bool> proteger({required bool ligada}) async {
+    if (!existe) return true;
+    // CALADO-OK: sem resposta vale como recusa, e o aplicativo avisa quem usa
+    return await canal.invokeMethod<bool>('proteger', ligada) ?? false;
+  }
 
   /// A barra de titulo nas cores da tela.
   Future<void> pintarBarra({

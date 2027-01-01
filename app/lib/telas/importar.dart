@@ -83,7 +83,7 @@ class _EstadoDaImportacao extends State<TelaImportar> with UmaDeCadaVez {
 
   /// Outro arquivo solto com a importacao aberta: vale como escolher outro.
   bool _receber(String caminho) {
-    if (ocupado || !(ModalRoute.of(context)?.isCurrent ?? false)) return false;
+    if (ocupado || ModalRoute.of(context)?.isCurrent != true) return false;
     unawaited(_lerSolto(caminho));
     return true;
   }
