@@ -1,3 +1,5 @@
+<img src="docs/imagens/icone.svg" width="96" alt="Ícone do gaiafin">
+
 # gaiafin
 
 Gerenciador de finanças pessoais para o celular e para o Windows, com os dados no próprio aparelho.
