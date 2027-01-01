@@ -30,7 +30,9 @@ class _JanelaDeMentira {
     _mensageiro.setMockMethodCallHandler(Janela.canal, (pedido) async {
       pedidos.add((pedido.method, pedido.arguments));
       return switch (pedido.method) {
-        'proteger' => atende,
+        'proteger' => await (segura?.future ?? Future.value()).then(
+          (_) => atende,
+        ),
         'posicao' => lugar,
         'posicionar' => true,
         _ => null,
@@ -44,6 +46,9 @@ class _JanelaDeMentira {
 
   final pedidos = <(String, Object?)>[];
   bool atende = true;
+
+  /// O sistema demora a responder ate' completar.
+  Completer<void>? segura;
   List<int>? lugar = [10, 20, 900, 700, 1];
 
   List<Object?> de(String metodo) => [
@@ -147,6 +152,32 @@ void main() {
       120,
       scrollable: primeiraLista(),
     );
+    expect(
+      find.text('O Windows não deixou: a janela aparece na foto da tela.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('os Ajustes so dizem que o sistema recusou depois da resposta', (
+    tester,
+  ) async {
+    final (_, janela) = await _noComputador(tester);
+    final promessa = find.text(
+      'Foto da tela, gravação e acesso remoto veem a janela preta.',
+    );
+    await tester.tap(find.text('Ajustes').last);
+    await tester.pumpAndSettle();
+    final chave = find.byKey(const Key('proteger_da_captura'));
+    await tocar(tester, chave);
+    janela.segura = Completer();
+    await tocar(tester, chave);
+    expect(promessa, findsOneWidget);
+    janela.segura!.complete();
+    await tester.pumpAndSettle();
+    expect(promessa, findsOneWidget);
+    await tocar(tester, chave);
+    janela.atende = false;
+    await tocar(tester, chave);
     expect(
       find.text('O Windows não deixou: a janela aparece na foto da tela.'),
       findsOneWidget,

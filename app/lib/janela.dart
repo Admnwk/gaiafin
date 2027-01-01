@@ -82,16 +82,20 @@ class Janela {
   }
 
   /// A protecao foi pedida e o sistema nao a deu: os Ajustes dizem, em vez de prometer o que nao ha'.
-  bool semProtecao = false;
+  /// So' muda com a resposta dele: enquanto ela nao vem, nada se diz.
+  final ValueNotifier<bool> semProtecao = ValueNotifier(false);
 
   /// A foto da tela, a gravacao e o acesso remoto veem a janela preta. A janela ja' nasce assim. Devolve se o sistema
   /// atendeu.
   Future<bool> proteger({required bool ligada}) async {
     if (!existe) return true;
-    semProtecao = ligada;
-    // CALADO-OK: sem resposta vale como recusa, e o aplicativo avisa quem usa
-    final atendeu = await canal.invokeMethod<bool>('proteger', ligada) ?? false;
-    semProtecao = ligada && !atendeu;
+    var atendeu = false;
+    try {
+      // CALADO-OK: sem resposta vale como recusa, e o aplicativo avisa quem usa
+      atendeu = await canal.invokeMethod<bool>('proteger', ligada) ?? false;
+    } finally {
+      semProtecao.value = ligada && !atendeu;
+    }
     return atendeu;
   }
 
