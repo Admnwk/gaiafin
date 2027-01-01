@@ -104,6 +104,12 @@ fn no_mes_curto_a_fatura_nao_vence_no_dia_em_que_fecha() {
             "{fecha}/{vence} {mes}"
         );
     }
+    // vence so' no mes seguinte: fecha no ultimo dia, sem antecipar
+    let longo = ciclo(31, 30);
+    assert_eq!(longo.fechamento(m("2026-05")), Ok(d("2026-04-30")));
+    assert_eq!(longo.vencimento(m("2026-05")), d("2026-05-30"));
+    assert_eq!(longo.fatura_da_compra(d("2026-04-29")), Ok(m("2026-05")));
+    assert_eq!(ciclo(30, 29).fechamento(m("2026-03")), Ok(d("2026-02-28")));
     let c = ciclo(30, 31);
     assert_eq!(c.fatura_da_compra(d("2026-02-26")), Ok(m("2026-02")));
     assert_eq!(c.fatura_da_compra(d("2026-02-27")), Ok(m("2026-03")));

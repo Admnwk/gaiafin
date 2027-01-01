@@ -255,6 +255,22 @@ final casosDosRegistros = <Caso>[
       ].join(' ');
     },
   ),
+  Caso(
+    'a que vence no mes seguinte fecha no ultimo dia do mes curto',
+    '2026-05 2026-04-30 2026-05-30',
+    (c) async {
+      final visa = await c.n.salvarConta(
+        c.espaco,
+        null,
+        c.dadosDaConta('Visa', tipo: .cartao, fecha: 31, vence: 30),
+      );
+      await c.lancar(visa.id, data: '2026-04-29');
+      return [
+        for (final f in (await c.n.cartao(visa.id, '2026-04-29')).faturas)
+          if (f.valor == 1000) '${f.mes} ${f.fechamento} ${f.vencimento}',
+      ].join(' ');
+    },
+  ),
   Caso('parcelar em uma vez', 'lancamento.parcela', (c) async {
     await c.n.parcelar(c.espaco, await _compra(c), 1);
   }),

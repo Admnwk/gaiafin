@@ -97,6 +97,49 @@ void main() {
     expect(arquivo.readAsStringSync(), '[]');
   });
 
+  test('a que chega enquanto se le ou se apaga nao se perde', () async {
+    final antes = RegistroDeFalhas();
+    await antes.ligar(arquivo);
+    antes.anotar(StateError('x'), null, onde: 'antiga');
+    await antes.gravacao;
+
+    final registro = RegistroDeFalhas();
+    final ligando = registro.ligar(arquivo);
+    registro.anotar(StateError('x'), null, onde: 'durante');
+    await ligando;
+    expect(registro.falhas.map((f) => f.onde), ['durante', 'antiga']);
+
+    final apagando = registro.apagar();
+    registro.anotar(StateError('x'), null, onde: 'depois');
+    await apagando;
+    await registro.gravacao;
+    expect(registro.falhas.map((f) => f.onde), ['depois']);
+    final relido = RegistroDeFalhas();
+    await relido.ligar(arquivo);
+    expect(relido.falhas.map((f) => f.onde), ['depois']);
+  });
+
+  test('o disco que recusa: o que havia fica, e o apagar diz', () async {
+    // uma pasta no lugar do arquivo: nao se le nem se troca
+    Directory(arquivo.path).createSync();
+    final preso = RegistroDeFalhas();
+    await preso.ligar(arquivo);
+    expect(preso.falhas.single.onde, 'ao abrir o registro de falhas');
+    expect(Directory(arquivo.path).existsSync(), isTrue);
+    Directory(arquivo.path).deleteSync();
+
+    final registro = RegistroDeFalhas();
+    await registro.ligar(arquivo);
+    registro.anotar(StateError('x'), null, onde: 'fica');
+    await registro.gravacao;
+    final trava = Directory('${arquivo.path}.tmp')..createSync();
+    await expectLater(registro.apagar(), throwsA(isA<IOException>()));
+    expect(registro.falhas.single.onde, 'fica');
+    trava.deleteSync();
+    await registro.apagar();
+    expect(arquivo.readAsStringSync(), '[]');
+  });
+
   testWidgets(
     'a falha que ninguem tratou entra; o texto que o Flutter citaria, nao',
     (tester) async {

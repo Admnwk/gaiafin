@@ -92,6 +92,10 @@ class RegistroDeFalhas extends ChangeNotifier {
   final List<FalhaAnotada> _falhas = [];
   File? _arquivo;
   Future<void>? _gravando;
+  bool _ligando = false;
+
+  /// O disco recusou a ultima gravacao.
+  IOException? _recusa;
   bool _mudou = false;
 
   /// Da mais nova para a mais antiga.
@@ -99,22 +103,33 @@ class RegistroDeFalhas extends ChangeNotifier {
 
   /// Passa a guardar em [arquivo], com o que ja' estava nele. Nao lanca: sem registro o aplicativo abre do mesmo jeito.
   Future<void> ligar(File arquivo) async {
-    if (_arquivo != null) return;
-    _arquivo = arquivo;
+    if (_arquivo != null || _ligando) return;
+    _ligando = true;
+    final antigas = <FalhaAnotada>[];
     try {
       final lidas = jsonDecode(utf8.decode(await arquivo.readAsBytes()));
       if (lidas is List) {
-        _falhas.insertAll(0, [for (final l in lidas) ?FalhaAnotada._deJson(l)]);
+        antigas.addAll([for (final l in lidas) ?FalhaAnotada._deJson(l)]);
       }
     } on PathNotFoundException {
       // CALADO-OK: nenhuma falha anotada ainda
-    } on Object catch (erro) {
-      // CALADO-OK: o registro ilegivel recomeca vazio, e este e' o primeiro anotado nele
-      anotar(erro, StackTrace.current, onde: 'ao ler o registro de falhas');
+    } on FormatException catch (erro, pilha) {
+      // CALADO-OK: o registro ilegivel recomeca vazio, e esta e' a primeira anotada nele
+      anotar(erro, pilha, onde: 'ao ler o registro de falhas');
+    } on IOException catch (erro, pilha) {
+      // CALADO-OK: o que esta' la' pode estar bom, e gravar por cima o perderia. As falhas desta vez ficam so' na memoria, e a
+      // tela dos Ajustes as mostra com esta
+      _ligando = false;
+      anotar(erro, pilha, onde: 'ao abrir o registro de falhas');
+      return;
     }
+    // so' agora: o que se anotou durante a leitura ficou na memoria, e entra depois das antigas
+    _arquivo = arquivo;
+    _ligando = false;
+    _falhas.insertAll(0, antigas);
     _aparar();
     notifyListeners();
-    if (_mudou) await _gravar();
+    await _gravar();
   }
 
   /// Anota a falha. Nao lanca nem espera o disco.
@@ -151,12 +166,20 @@ class RegistroDeFalhas extends ChangeNotifier {
   @visibleForTesting
   Future<void> get gravacao => _gravando ?? Future<void>.value();
 
-  /// Apaga tudo, tambem do arquivo. A falha do disco volta a quem pediu.
+  /// Apaga tudo, tambem do arquivo, pela mesma fila das gravacoes: a falha que chegar no meio fica. A recusa do disco volta a
+  /// quem pediu, com o registro como estava.
   Future<void> apagar() async {
-    await _gravando;
-    await _arquivo?.writeAsString('[]', flush: true);
+    final antes = List.of(_falhas);
     _falhas.clear();
-    _mudou = false;
+    _mudou = true;
+    await _gravar();
+    final recusa = _recusa;
+    if (recusa != null) {
+      _falhas.insertAll(0, antes);
+      _aparar();
+      notifyListeners();
+      throw recusa;
+    }
     notifyListeners();
   }
 
@@ -167,28 +190,32 @@ class RegistroDeFalhas extends ChangeNotifier {
   }
 
   /// Uma gravacao de cada vez; o que chega no meio vai junto na seguinte.
-  Future<void> _gravar() => _gravando ??= _gravarTudo().whenComplete(() {
-    _gravando = null;
-  });
-
-  Future<void> _gravarTudo() async {
+  Future<void> _gravar() {
     final arquivo = _arquivo;
-    if (arquivo == null) return;
-    while (_mudou) {
-      _mudou = false;
-      try {
+    if (arquivo == null || !_mudou) return gravacao;
+    return _gravando ??= _gravarTudo(arquivo);
+  }
+
+  /// So' com [_mudou]: a primeira volta tem um `await`, e o `finally` roda depois de [_gravando] receber este futuro.
+  Future<void> _gravarTudo(File arquivo) async {
+    try {
+      while (_mudou) {
+        _mudou = false;
+        _recusa = null;
         final temporario = File('${arquivo.path}.tmp');
         await temporario.writeAsString(
           jsonEncode([for (final f in _falhas) f._paraJson()]),
           flush: true,
         );
         await temporario.rename(arquivo.path);
-      } on IOException {
-        // CALADO-OK: anotar a falha de anotar nao teria fim; a falha de origem ja' apareceu na tela dela, e esta fica na
-        // memoria ate' fechar (a tela dos Ajustes a mostra); a proxima que chegar leva as duas
-        _mudou = true;
-        return;
       }
+    } on IOException catch (erro) {
+      // CALADO-OK: anotar a falha de anotar nao teria fim; a falha de origem ja' apareceu na tela dela, e esta fica na
+      // memoria ate' fechar (a tela dos Ajustes a mostra). A proxima que chegar leva as duas; o [apagar] repassa a recusa
+      _mudou = true;
+      _recusa = erro;
+    } finally {
+      _gravando = null;
     }
   }
 }

@@ -43,6 +43,9 @@ class MainActivity : FlutterFragmentActivity() {
     /** Quem espera a biometria: o sistema pode trocar um pedido por outro sem responder ao primeiro. */
     private var esperandoBiometria: RespostaUnica? = null
 
+    /** O pedido de biometria na tela, para poder tira-lo. */
+    private var pedidoAberto: BiometricPrompt? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Fora da versao de depuracao a tela nao sai em captura nem na lista de aplicativos recentes.
@@ -79,6 +82,10 @@ class MainActivity : FlutterFragmentActivity() {
                     if (chave == null) resposta.error(FALHA, null, null) else guardar(chave, resposta)
                 }
                 "ler" -> ler(resposta)
+                "cancelar" -> {
+                    desistirDaBiometria()
+                    resposta.success(null)
+                }
                 else -> resposta.notImplemented()
             }
         } catch (e: KeyPermanentlyInvalidatedException) {
@@ -172,6 +179,14 @@ class MainActivity : FlutterFragmentActivity() {
             null // CALADO-OK: quem usa ve que a biometria foi desligada e entra pelo PIN ou pela senha
         }
 
+    /** Ninguem mais espera o pedido aberto: ele sai da tela, e o dedo que chegar depois nao grava nem entrega nada. */
+    private fun desistirDaBiometria() {
+        esperandoBiometria?.error(CANCELADO, null, null)
+        esperandoBiometria = null
+        pedidoAberto?.cancelAuthentication()
+        pedidoAberto = null
+    }
+
     /** Pede a biometria e, se ela for aceita, entrega a cifra liberada. Responde o erro pelo codigo. */
     private fun pedirBiometria(
         titulo: String,
@@ -179,7 +194,7 @@ class MainActivity : FlutterFragmentActivity() {
         quemPediu: MethodChannel.Result,
         aoLiberar: (MethodChannel.Result, Cipher) -> Unit,
     ) {
-        esperandoBiometria?.error(CANCELADO, null, null)
+        desistirDaBiometria()
         val resposta = RespostaUnica(quemPediu)
         esperandoBiometria = resposta
         // com o estado da tela ja' salvo (ela esta' indo embora), o pedido do sistema nao abre nem responde, e quem
@@ -190,6 +205,7 @@ class MainActivity : FlutterFragmentActivity() {
         }
         val retorno = object : BiometricPrompt.AuthenticationCallback() {
             override fun onAuthenticationSucceeded(resultado: BiometricPrompt.AuthenticationResult) {
+                if (resposta.respondida) return
                 val liberada = resultado.cryptoObject?.cipher
                 if (liberada == null) {
                     resposta.error(FALHA, null, null)
@@ -227,8 +243,8 @@ class MainActivity : FlutterFragmentActivity() {
             .setNegativeButtonText("Cancelar")
             .setAllowedAuthenticators(BIOMETRIC_STRONG)
             .build()
-        BiometricPrompt(this, ContextCompat.getMainExecutor(this), retorno)
-            .authenticate(pedido, BiometricPrompt.CryptoObject(cifra))
+        pedidoAberto = BiometricPrompt(this, ContextCompat.getMainExecutor(this), retorno)
+            .apply { authenticate(pedido, BiometricPrompt.CryptoObject(cifra)) }
     }
 
     private companion object {

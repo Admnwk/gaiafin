@@ -67,7 +67,7 @@ mixin _Rascunhos on _Regras {
   ];
 
   static _Parecido? _parecido(String palavra, String nome) {
-    final dobrado = paraBusca(nome);
+    final dobrado = paraBusca(nome).split(RegExp(r'\s+')).join(' ');
     if (palavra == dobrado) return _Parecido.nome;
     if (_ligacoes.contains(palavra)) return null;
     final partes = dobrado.split(RegExp(r'\s+'));

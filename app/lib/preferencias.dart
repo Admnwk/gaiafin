@@ -42,10 +42,12 @@ class ArquivoDePreferencias implements ArmazemDePreferencias {
     return _estragado();
   }
 
-  /// O conteudo nao se le: o arquivo vai para o lado (para quem quiser olhar) e o aplicativo abre com os padroes. O backup
+  /// O conteudo nao se le: uma copia fica ao lado (para quem quiser olhar) e o aplicativo abre com os padroes. O backup
   /// automatico ficaria desligado sem ninguem saber: a falha dele, gravada aqui, diz o que fazer.
   Future<Map<String, Object?>> _estragado() async {
-    await File(caminho).rename('$caminho.estragado');
+    // uma copia, e nao o rename: se a gravacao dos padroes falhar, o estragado continua no lugar e a proxima abertura passa
+    // por aqui de novo; sem ele, ela acharia que nunca houve preferencias e calaria o aviso
+    await File(caminho).copy('$caminho.estragado');
     final padroes = <String, Object?>{
       'falha_do_backup': 'backup.preferencias',
       'falha_do_backup_ms': DateTime.now().millisecondsSinceEpoch,

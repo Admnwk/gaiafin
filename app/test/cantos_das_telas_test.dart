@@ -369,6 +369,15 @@ void main() {
       }
     });
 
+    test('estragado que nao se deixa trocar avisa na vez seguinte', () async {
+      File(armazem.caminho).writeAsStringSync('{');
+      // uma pasta no lugar do temporario: a gravacao dos padroes e' recusada
+      final trava = Directory('${armazem.caminho}.tmp')..createSync();
+      await expectLater(armazem.ler(), throwsA(isA<FileSystemException>()));
+      trava.deleteSync();
+      expect((await armazem.ler())['falha_do_backup'], 'backup.preferencias');
+    });
+
     test(
       'que o sistema nao deixa ler sobe, e nada e gravado por cima',
       () async {

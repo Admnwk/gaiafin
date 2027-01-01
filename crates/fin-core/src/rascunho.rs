@@ -102,7 +102,11 @@ const LIGACOES: [&str; 20] = [
 
 /// O quanto a palavra (ja' dobrada) se parece com o nome; `None` se nao se parece.
 fn parecido(palavra: &str, nome: &str) -> Option<Parecido> {
-    let nome = para_busca(nome);
+    // o nome digitado com dois espacos e' o mesmo: a linha chega aqui com um so'
+    let nome = para_busca(nome)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
     if palavra == nome {
         return Some(Parecido::Nome);
     }

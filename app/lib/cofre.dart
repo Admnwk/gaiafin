@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -30,19 +31,30 @@ abstract class CofreDoAparelho {
 /// O cofre pelo canal do aparelho. No Android a chave fica cifrada por uma chave do cofre de chaves do sistema que
 /// so' funciona depois da biometria. Onde o canal nao existe, o cofre se declara indisponivel.
 class CofreDoCanal implements CofreDoAparelho {
-  const CofreDoCanal();
+  const CofreDoCanal({this.existe});
+
+  /// O aparelho tem o canal; `null`, so' no Android (o teste diz que sim).
+  final bool? existe;
 
   /// Quanto se espera a biometria. Sem resposta (a atividade que a mostrava morreu), a tela do bloqueio ficaria com o
   /// teclado do PIN apagado para sempre. O sistema desiste sozinho antes disto (o leitor, em uns 30 s).
   static const prazoDaBiometria = Duration(seconds: 90);
 
-  static Never _semResposta() =>
+  /// Espera o [pedido] ate' o prazo. Passado ele, cancela no aparelho antes de dizer que falhou: aceita depois, a biometria
+  /// ainda gravaria a chave no cofre, com a tela ja' tendo dito que nao ligou.
+  Future<T> _comPrazo<T>(Future<T> pedido) async {
+    try {
+      return await pedido.timeout(prazoDaBiometria);
+    } on TimeoutException {
+      await _chamar<void>('cancelar', null);
       throw const Falha(codigo: 'cofre.falha', esperaS: 0);
+    }
+  }
 
   static const MethodChannel _canal = MethodChannel('gaiafin/cofre');
 
   Future<T> _chamar<T>(String metodo, T seFaltar, [Object? argumento]) async {
-    if (!Platform.isAndroid) return seFaltar;
+    if (!(existe ?? Platform.isAndroid)) return seFaltar;
     try {
       return await _canal.invokeMethod<T>(metodo, argumento) ?? seFaltar;
     } on MissingPluginException {
@@ -60,18 +72,12 @@ class CofreDoCanal implements CofreDoAparelho {
   Future<bool> temChave() => _chamar('temChave', false);
 
   @override
-  Future<void> guardar(Uint8List chave) => _chamar<void>(
-    'guardar',
-    null,
-    chave,
-  ).timeout(prazoDaBiometria, onTimeout: _semResposta);
+  Future<void> guardar(Uint8List chave) =>
+      _comPrazo(_chamar<void>('guardar', null, chave));
 
   @override
   Future<Uint8List> ler() async {
-    final chave = await _chamar<Uint8List?>(
-      'ler',
-      null,
-    ).timeout(prazoDaBiometria, onTimeout: _semResposta);
+    final chave = await _comPrazo(_chamar<Uint8List?>('ler', null));
     if (chave == null) throw const Falha(codigo: 'cofre.falha', esperaS: 0);
     return chave;
   }

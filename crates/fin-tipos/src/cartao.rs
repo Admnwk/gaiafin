@@ -6,8 +6,8 @@
 //!
 //! A fatura e' chamada pelo mes em que vence. A compra feita antes do dia do fechamento entra na fatura que fecha
 //! naquele mes; a feita no dia do fechamento ou depois entra na seguinte. Por isso o dia do fechamento e' o melhor
-//! dia de compra: e' o que da' mais tempo ate' pagar. Dia que o mes nao tem cai no ultimo dia dele; se com isso os dois
-//! caem no mesmo dia, a fatura fecha na vespera: nenhuma vence no dia em que fecha.
+//! dia de compra: e' o que da' mais tempo ate' pagar. Dia que o mes nao tem cai no ultimo dia dele; se com isso ela
+//! venceria no proprio dia em que fecha, fecha na vespera.
 
 use crate::{Data, Invalido, Mes};
 
@@ -56,7 +56,8 @@ impl Ciclo {
     /// O dia em que o cartao fecha no mes.
     fn fecha_no(self, mes: Mes) -> Data {
         let (fecha, vence) = (mes.dia(self.fechamento), mes.dia(self.vencimento));
-        if fecha == vence {
+        // a que vence no mes seguinte tem um mes inteiro: os dois dias cairem no mesmo numero nao muda nada nela
+        if fecha == vence && !self.vence_no_mes_seguinte() {
             // so' acontece no ultimo dia do mes, com os dois dias no fim dele: a vespera e' sempre do mesmo mes
             mes.dia(fecha.dia() - 1)
         } else {

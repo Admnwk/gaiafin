@@ -118,7 +118,7 @@ class _Ciclo {
   /// Os dois dias no fim do mes curto: fecha na vespera do vencimento.
   DateTime _fechaNo(int meses) {
     final dia = _diaDoMes(meses, fecha);
-    return dia == _diaDoMes(meses, vence)
+    return _seguinte == 0 && dia == _diaDoMes(meses, vence)
         ? DateTime.utc(dia.year, dia.month, dia.day - 1)
         : dia;
   }

@@ -802,7 +802,7 @@ fn o_nome_de_varias_palavras_escolhe_a_conta_certa_e_sai_inteiro() {
     let mut b = bancada();
     let k = casa(&mut b.banco);
     let verde = conta(&mut b.banco, k.id, "Conta verde").id;
-    let da_casa = conta(&mut b.banco, k.id, "Cartão da casa").id;
+    let da_casa = conta(&mut b.banco, k.id, "Cartão  da\u{a0}casa").id;
     lancar(&mut b.banco, k.id, verde, None, "padaria");
     for (linha, conta, descricao) in [
         ("cinema 30 conta azul", k.conta_azul, "cinema"),
