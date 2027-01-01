@@ -55,6 +55,11 @@ android {
         }
     }
 
+    testOptions {
+        // o Robolectric le os recursos do aplicativo
+        unitTests.isIncludeAndroidResources = true
+    }
+
     buildTypes {
         release {
             signingConfig = signingConfigs.getByName(if (chave != null) "projeto" else "debug")
@@ -76,4 +81,6 @@ dependencies {
     // O pedido de biometria do sistema, para abrir o aplicativo com a digital ou o rosto.
     implementation("androidx.biometric:biometric:1.1.0")
     testImplementation("junit:junit:4.13.2")
+    // as classes do Android nos testes de unidade, sem emulador
+    testImplementation("org.robolectric:robolectric:4.18.1")
 }

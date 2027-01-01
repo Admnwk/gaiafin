@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../a_vista.dart';
 import '../formatos.dart';
+import '../limites.dart';
 import '../nucleo.dart';
 import '../pecas.dart';
 import '../sessao.dart';
@@ -303,17 +304,24 @@ class _EstadoDaCaixa extends State<TelaCaixa> with UmaDeCadaVez {
       }
       for (final item in itens) {
         linhas.add(
-          _LinhaDaCaixa(
+          // com o lote em curso a linha so' se olha (e a lista rola): decidir uma que esta' sendo confirmada falharia
+          AbsorbPointer(
             key: ValueKey(item.id),
-            sessao: _sessao,
-            item: item,
-            aoConfirmar: () => _confirmar(item),
-            aoDescartar: () => _descartar(item),
-            aoCasar: () => _casar(item),
-            aoJuntarAoExtrato: () => _juntarAoExtrato(item),
-            aoCasarTransferencia: () => _casarTransferencia(item),
-            aoParear: () => _parear(item),
-            aoAjustar: () => _ajustar(item),
+            absorbing: ocupado,
+            child: ExcludeFocus(
+              excluding: ocupado,
+              child: _LinhaDaCaixa(
+                sessao: _sessao,
+                item: item,
+                aoConfirmar: () => _confirmar(item),
+                aoDescartar: () => _descartar(item),
+                aoCasar: () => _casar(item),
+                aoJuntarAoExtrato: () => _juntarAoExtrato(item),
+                aoCasarTransferencia: () => _casarTransferencia(item),
+                aoParear: () => _parear(item),
+                aoAjustar: () => _ajustar(item),
+              ),
+            ),
           ),
         );
       }
@@ -326,7 +334,9 @@ class _EstadoDaCaixa extends State<TelaCaixa> with UmaDeCadaVez {
             key: const Key('importar_da_caixa'),
             tooltip: 'Importar extrato',
             icon: const Icon(Icons.upload_file),
-            onPressed: () => abrirImportar(context, _sessao, daCaixa: true),
+            onPressed: ocupado
+                ? null
+                : () => abrirImportar(context, _sessao, daCaixa: true),
           ),
         ],
       ),
@@ -403,7 +413,6 @@ class _Pergunta {
 
 class _LinhaDaCaixa extends StatelessWidget {
   const _LinhaDaCaixa({
-    super.key,
     required this.sessao,
     required this.item,
     required this.aoConfirmar,
@@ -744,7 +753,7 @@ class _EstadoDoAjuste extends State<TelaAjusteDoItem>
               TextField(
                 key: const Key('descricao'),
                 controller: _descricao,
-                maxLength: 120,
+                maxLength: descricaoMaxima,
                 decoration: const InputDecoration(
                   labelText: 'Descrição',
                   counterText: '',
@@ -885,7 +894,7 @@ class _EstadoDoAjuste extends State<TelaAjusteDoItem>
 }
 
 /// Quantas letras, no maximo, o nucleo aceita no texto de uma regra.
-const int letrasDaRegra = 60;
+const int letrasDaRegra = nomeMaximo;
 
 /// O comeco da [descricao] que cabe numa regra, cortado entre palavras: a do extrato costuma passar do limite, e a regra
 /// inteira era recusada.

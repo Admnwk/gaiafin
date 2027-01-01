@@ -5,6 +5,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../formatos.dart';
+import '../limites.dart';
 import '../nucleo.dart';
 import '../pecas.dart';
 import '../sessao.dart';
@@ -367,15 +368,7 @@ bool mudaASequencia(DadosDaContaFixa antes, DadosDaContaFixa depois) {
   }
   final (de, para) = (deIso(antes.inicio), deIso(depois.inicio));
   final (distancia, passo) = switch (antes.frequencia) {
-    // em UTC: com horario de verao no meio o dia local teria 23 horas
-    Frequencia.semanal => (
-      DateTime.utc(
-        para.year,
-        para.month,
-        para.day,
-      ).difference(DateTime.utc(de.year, de.month, de.day)).inDays,
-      7 * antes.intervalo,
-    ),
+    Frequencia.semanal => (diasEntreDatas(de, para), 7 * antes.intervalo),
     Frequencia.mensal => (
       (para.year - de.year) * 12 + para.month - de.month,
       antes.intervalo,
@@ -643,7 +636,7 @@ class _EstadoDaFixa extends State<TelaFixa>
                 controller: _descricao,
                 autofocus: nova && widget.rascunho == null,
                 textCapitalization: .sentences,
-                maxLength: 200,
+                maxLength: descricaoMaxima,
                 decoration: const InputDecoration(
                   counterText: '',
                   labelText: 'O que é (aluguel, salário, academia)',

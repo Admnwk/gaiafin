@@ -344,6 +344,22 @@ void main() {
     expect(achadas, isEmpty);
   });
 
+  test("a conta de dias e' so' a do calendario (`diasEntreDatas`)", () {
+    final fora = [
+      for (final f in Directory('lib').listSync(recursive: true))
+        if (f is File &&
+            f.path.endsWith('.dart') &&
+            !f.path.endsWith('formatos.dart') &&
+            f.readAsStringSync().contains('.inDays'))
+          f.path,
+    ];
+    expect(
+      fora,
+      isEmpty,
+      reason: 'com horario de verao, a diferenca entre dois dias locais perde um dia',
+    );
+  });
+
   test('a varredura pega a trava tirada de uma tela de verdade', () {
     final contas = File('lib/telas/contas.dart').readAsStringSync();
     const trava = '_fazer(Future<void> Function() acao) => umaVez(';

@@ -6,7 +6,8 @@
 //!
 //! A fatura e' chamada pelo mes em que vence. A compra feita antes do dia do fechamento entra na fatura que fecha
 //! naquele mes; a feita no dia do fechamento ou depois entra na seguinte. Por isso o dia do fechamento e' o melhor
-//! dia de compra: e' o que da' mais tempo ate' pagar. Dia que o mes nao tem cai no ultimo dia dele.
+//! dia de compra: e' o que da' mais tempo ate' pagar. Dia que o mes nao tem cai no ultimo dia dele; se com isso ela
+//! venceria no proprio dia em que fecha, fecha na vespera.
 
 use crate::{Data, Invalido, Mes};
 
@@ -52,13 +53,25 @@ impl Ciclo {
         self.vencimento < self.fechamento
     }
 
+    /// O dia em que o cartao fecha no mes.
+    fn fecha_no(self, mes: Mes) -> Data {
+        let (fecha, vence) = (mes.dia(self.fechamento), mes.dia(self.vencimento));
+        // a que vence no mes seguinte tem um mes inteiro: os dois dias cairem no mesmo numero nao muda nada nela
+        if fecha == vence && !self.vence_no_mes_seguinte() {
+            // so' acontece no ultimo dia do mes, com os dois dias no fim dele: a vespera e' sempre do mesmo mes
+            mes.dia(fecha.dia() - 1)
+        } else {
+            fecha
+        }
+    }
+
     /// A fatura em que entra uma compra feita no dia informado.
     ///
     /// # Errors
     /// [`Invalido::Data`] se a fatura cair fora dos anos aceitos.
     pub fn fatura_da_compra(self, compra: Data) -> Result<Mes, Invalido> {
         let mes = compra.mes_inteiro();
-        let fecha_em = if compra < mes.dia(self.fechamento) {
+        let fecha_em = if compra < self.fecha_no(mes) {
             mes
         } else {
             mes.somar(1)?
@@ -72,7 +85,7 @@ impl Ciclo {
     /// [`Invalido::Data`] se o dia cair fora dos anos aceitos.
     pub fn fechamento(self, fatura: Mes) -> Result<Data, Invalido> {
         let fecha_em = fatura.somar(-i32::from(self.vence_no_mes_seguinte()))?;
-        Ok(fecha_em.dia(self.fechamento))
+        Ok(self.fecha_no(fecha_em))
     }
 
     /// O dia em que a fatura vence.

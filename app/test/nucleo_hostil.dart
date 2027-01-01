@@ -18,8 +18,12 @@ class NucleoHostil implements Nucleo {
   final Nucleo _n;
   int _chamadas = 0;
 
+  /// Enquanto nao completa, nenhuma chamada nova chega ao nucleo.
+  Future<void>? segurar;
+
   Future<T> _vez<T>(Future<T> Function() chamada) async {
     final voltas = _chamadas++ % 4;
+    await segurar;
     for (var i = 0; i < voltas; i++) {
       await Future<void>.value();
     }

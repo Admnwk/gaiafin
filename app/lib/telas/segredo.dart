@@ -13,20 +13,38 @@ import '../uma_vez.dart';
 /// que a guarda anotou: o de antes desse minimo tem 6.
 const int digitosDoPin = 8;
 
+/// Liga o Voltar de quem hospeda o [EscolherSegredo] ao passo de dentro dele: no "Repita o PIN", o Voltar volta a' escolha do
+/// PIN, e nao para fora.
+class PassoAtras {
+  bool Function()? _passo;
+
+  /// Voltou um passo la' dentro; `false`: nao ha' passo, quem hospeda volta o seu.
+  // CALADO-OK: sem a tela do segredo aberta nao ha' passo de dentro, e o Voltar e' o de quem hospeda
+  bool tentar() => _passo?.call() ?? false;
+}
+
 /// Escolher o PIN (ou a senha) e repetir para conferir. Serve a primeira abertura, a recuperacao pela frase e a
 /// troca de segredo.
 class EscolherSegredo extends StatefulWidget {
   const EscolherSegredo({
     super.key,
     required this.nucleo,
-    required this.titulo,
     required this.aoEscolher,
-    this.explicacao,
+    this.novo = false,
+    this.paraEsteAparelho = false,
+    this.passoAtras,
   });
 
   final Nucleo nucleo;
-  final String titulo;
-  final String? explicacao;
+
+  /// Troca um que ja' existia: o titulo diz "novo".
+  final bool novo;
+
+  /// Os dados vieram de outro lugar: o titulo diz que o segredo e' deste aparelho.
+  final bool paraEsteAparelho;
+
+  /// Quem tem o proprio Voltar passa este; sem ele, a tela cuida do Voltar sozinha.
+  final PassoAtras? passoAtras;
 
   /// Recebe o segredo conferido. Enquanto ela trabalha a tela mostra a espera; se ela falhar, o erro aparece.
   final Future<void> Function(String segredo, TipoDeSegredo tipo) aoEscolher;
@@ -48,10 +66,35 @@ class _EstadoDeEscolherSegredo extends State<EscolherSegredo>
   bool get _repetindo => _primeiro.isNotEmpty;
 
   @override
+  void initState() {
+    super.initState();
+    widget.passoAtras?._passo = _umPassoAtras;
+  }
+
+  @override
   void dispose() {
+    widget.passoAtras?._passo = null;
     _senha.dispose();
     _repetida.dispose();
     super.dispose();
+  }
+
+  bool _umPassoAtras() {
+    if (!_repetindo) return false;
+    if (!ocupado) {
+      setState(() {
+        _primeiro = '';
+        _digitado = '';
+        _erro = null;
+      });
+    }
+    return true;
+  }
+
+  String get _titulo {
+    final pin = _tipo == .pin;
+    final novo = widget.novo ? (pin ? ' novo' : ' nova') : '';
+    return 'Crie ${pin ? 'um PIN' : 'uma senha'}$novo${widget.paraEsteAparelho ? ' para este aparelho' : ''}';
   }
 
   Future<void> _entregar(String segredo) => umaVez(
@@ -126,7 +169,14 @@ class _EstadoDeEscolherSegredo extends State<EscolherSegredo>
   @override
   Widget build(BuildContext context) {
     // o Voltar no meio da troca tirava daqui a resposta: trocou sem dizer nada, ou falhou sem dizer
-    return PopScope(canPop: !ocupado, child: _conteudo(context));
+    return PopScope(
+      canPop: !ocupado && !_repetindo,
+      onPopInvokedWithResult: (saiu, _) {
+        // com quem hospeda cuidando do Voltar, e' ele que chama
+        if (!saiu && widget.passoAtras == null) _umPassoAtras();
+      },
+      child: _conteudo(context),
+    );
   }
 
   Widget _conteudo(BuildContext context) {
@@ -135,16 +185,15 @@ class _EstadoDeEscolherSegredo extends State<EscolherSegredo>
     final deitada = pin && telaDeitada(context);
     final pedido = <Widget>[
       Text(
-        pin && _repetindo ? 'Repita o PIN' : widget.titulo,
+        pin && _repetindo ? 'Repita o PIN' : _titulo,
         style: tema.textTheme.headlineSmall,
         textAlign: .center,
       ),
       const SizedBox(height: 8),
       Text(
-        widget.explicacao ??
-            (pin
-                ? '$digitosDoPin dígitos que só você sabe. Ele abre o aplicativo neste aparelho.'
-                : 'Pelo menos 8 caracteres. Ela abre o aplicativo neste aparelho.'),
+        pin
+            ? '$digitosDoPin dígitos que só você sabe. Ele abre o aplicativo neste aparelho.'
+            : 'Pelo menos 8 caracteres. Ela abre o aplicativo neste aparelho.',
         style: tema.textTheme.bodyMedium?.copyWith(
           color: tema.colorScheme.onSurfaceVariant,
         ),

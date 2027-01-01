@@ -37,7 +37,11 @@ import javax.crypto.spec.GCMParameterSpec
  * O arquivo fica na pasta que o sistema nunca leva para backup. Cheia, a fila nao aceita mais, e o leitor conta os que
  * se perderam: quem usa e' avisado, nada some calado.
  */
-class Fila private constructor(private val arquivo: File) {
+class Fila internal constructor(
+    private val arquivo: File,
+    private val chave: () -> SecretKey = ::chaveDoAparelho,
+    private val trocar: (File, File) -> Boolean = File::renameTo,
+) {
     /** Um aviso guardado. */
     data class Aviso(
         val numero: Long,
@@ -165,7 +169,7 @@ class Fila private constructor(private val arquivo: File) {
             saida.write(cifrado)
             saida.fd.sync()
         }
-        if (!temporario.renameTo(arquivo)) {
+        if (!trocar(temporario, arquivo)) {
             temporario.delete()
             throw IOException("fila: troca do arquivo")
         }
@@ -201,7 +205,7 @@ class Fila private constructor(private val arquivo: File) {
         }
 
         /** A chave da fila: criada na primeira vez, sem pedir autenticacao. */
-        private fun chave(): SecretKey {
+        private fun chaveDoAparelho(): SecretKey {
             val cofre = KeyStore.getInstance(COFRE_DO_SISTEMA).apply { load(null) }
             (cofre.getKey(APELIDO, null) as? SecretKey)?.let { return it }
             val pedido = KeyGenParameterSpec.Builder(

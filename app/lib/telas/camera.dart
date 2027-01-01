@@ -188,13 +188,16 @@ class _EstadoDaCamera extends State<TelaCamera> with WidgetsBindingObserver {
     );
   }
 
+  /// Fecha esta tela, uma vez so': o QR lido com ela ja' de saida fecharia a de baixo, com o que foi digitado nela.
+  void _fechar([SaidaDaCamera? saida]) {
+    if (_saiu) return;
+    _saiu = true;
+    Navigator.pop(context, saida);
+  }
+
   void _leu(LeituraDoQr? leitura) {
     if (leitura == null || _saiu || !mounted) return;
-    if (leitura.lido != null) {
-      _saiu = true;
-      Navigator.pop(context, SaidaDaCamera.lido(leitura));
-      return;
-    }
+    if (leitura.lido != null) return _fechar(SaidaDaCamera.lido(leitura));
     if (leitura.aviso != _aviso) setState(() => _aviso = leitura.aviso);
   }
 
@@ -208,12 +211,12 @@ class _EstadoDaCamera extends State<TelaCamera> with WidgetsBindingObserver {
     final camera = _camera;
     final falha = _falha;
     final cores = Theme.of(context).colorScheme;
-    return Scaffold(
+    final tela = Scaffold(
       appBar: AppBar(
         leading: IconButton(
           tooltip: 'Fechar',
           icon: const Icon(Icons.close),
-          onPressed: () => Navigator.pop(context),
+          onPressed: _fechar,
         ),
         title: const Text('Ler QR Code'),
       ),
@@ -252,15 +255,19 @@ class _EstadoDaCamera extends State<TelaCamera> with WidgetsBindingObserver {
                 key: const Key('escolher_imagem'),
                 icon: const Icon(Icons.image_outlined),
                 label: const Text('Escolher uma imagem'),
-                onPressed: () {
-                  _saiu = true;
-                  Navigator.pop(context, const SaidaDaCamera.imagem());
-                },
+                onPressed: () => _fechar(const SaidaDaCamera.imagem()),
               ),
             ),
           ],
         ),
       ),
+    );
+    return PopScope(
+      // o Voltar do sistema tambem deixa a tela de saida
+      onPopInvokedWithResult: (saiu, _) {
+        if (saiu) _saiu = true;
+      },
+      child: tela,
     );
   }
 }

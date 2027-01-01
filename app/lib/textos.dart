@@ -22,6 +22,7 @@ const Map<String, String> _erros = {
       'O arquivo com os seus dados não está mais no lugar dele neste aparelho.',
   'banco.falha': 'O banco recusou a operação.',
   'arquivo.falha': 'Não foi possível ler ou gravar o arquivo.',
+  'arquivo.grande': 'Esse arquivo é grande demais.',
   'sistema.sem_sorteio': 'O aparelho não entregou números aleatórios.',
   'guarda.segredo_errado': 'Não é esse. Tente de novo.',
   'guarda.frase_errada': 'Essa não é a frase de recuperação deste aparelho.',
@@ -108,6 +109,7 @@ const Map<String, String> _erros = {
   'backup.senha_errada': 'Essa não é a senha deste backup.',
   'backup.pasta_perdida': 'A pasta do backup sumiu ou não aceita mais gravar. Escolha a pasta de novo.',
   'backup.sem_resposta': 'A pasta do backup não respondeu. Confira se ela está ligada ou conectada e tente de novo.',
+  'backup.preferencias': 'Os ajustes deste aparelho estavam danificados e voltaram ao padrão. Escolha de novo a pasta do backup.',
   'backup.sem_pasta': 'Escolha antes a pasta do backup.',
   'backup.sem_copia_do_atual':
       'Nada mudou: sem guardar antes os dados atuais, o backup não entra.',
@@ -132,10 +134,15 @@ String textoDaEspera(int segundos) {
   return '${(segundos / 3600).ceil()} h';
 }
 
-String nomeDoSegredo(TipoDeSegredo tipo) => switch (tipo) {
-  TipoDeSegredo.pin => 'PIN',
-  TipoDeSegredo.senha => 'senha',
+/// `o PIN`, `a senha`.
+String oSegredo(TipoDeSegredo tipo) => switch (tipo) {
+  TipoDeSegredo.pin => 'o PIN',
+  TipoDeSegredo.senha => 'a senha',
 };
+
+/// A frase que comeca pelo segredo.
+String comMaiuscula(String texto) =>
+    texto.isEmpty ? texto : texto[0].toUpperCase() + texto.substring(1);
 
 String nomeDoTipoDeConta(TipoDeConta tipo) => switch (tipo) {
   TipoDeConta.corrente => 'Conta corrente',

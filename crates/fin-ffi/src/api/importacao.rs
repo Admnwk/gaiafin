@@ -12,7 +12,7 @@ use super::{
     Movimento,
 };
 use fin_core::tipos::{self, Dinheiro};
-use fin_core::{Erro, Formato};
+use fin_core::{ContaDoArquivo, Erro, Formato};
 use fin_importa as leitor;
 
 // ---------------------------------------------------------------- o arquivo lido
@@ -525,37 +525,30 @@ pub fn importar_arquivo(
         if escolhidas.is_empty() {
             return Err(Falha::da_ponte("importar.destino"));
         }
-        let nao_lidas = lido.leitura.nao_lidas;
-        let mut resumos = Vec::with_capacity(escolhidas.len());
-        for (vez, (indice, conta)) in escolhidas.into_iter().enumerate() {
-            let do_arquivo = &lido.leitura.contas[indice];
-            let feita = banco.importar(
-                espaco,
-                conta,
-                lido.formato.into(),
-                &bytes,
-                &do_arquivo.linhas,
-                if vez == 0 { &nao_lidas } else { &[] },
-            )?;
-            if let Some(numero) = do_arquivo.conta.as_deref().filter(|n| !n.trim().is_empty()) {
-                let lembrada = banco.conta_do_banco(espaco, numero)?;
-                if lembrada.map(|c| c.id) != Some(conta) {
-                    banco.lembrar_conta(conta, numero)?;
+        let contas: Vec<ContaDoArquivo<'_>> = escolhidas
+            .into_iter()
+            .map(|(indice, conta)| {
+                let do_arquivo = &lido.leitura.contas[indice];
+                ContaDoArquivo {
+                    conta,
+                    numero: do_arquivo.conta.as_deref(),
+                    linhas: &do_arquivo.linhas,
                 }
-            }
-            resumos.push(feita.into());
-        }
-        if let Some(planilha) = lido.planilha {
-            let molde = leitor::Molde::try_from(planilha.molde)?;
-            if banco
-                .molde_da_planilha(espaco, &planilha.assinatura)?
-                .as_ref()
-                != Some(&molde)
-            {
-                banco.guardar_molde(espaco, &planilha.assinatura, &molde)?;
-            }
-        }
-        Ok(resumos)
+            })
+            .collect();
+        let planilha = lido
+            .planilha
+            .map(|p| leitor::Molde::try_from(p.molde).map(|molde| (p.assinatura, molde)))
+            .transpose()?;
+        let feitas = banco.importar_arquivo(
+            espaco,
+            lido.formato.into(),
+            &bytes,
+            &contas,
+            &lido.leitura.nao_lidas,
+            planilha.as_ref().map(|(a, m)| (a.as_str(), m)),
+        )?;
+        Ok(feitas.into_iter().map(Into::into).collect())
     })
 }
 

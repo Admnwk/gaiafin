@@ -61,6 +61,17 @@ Rode `cargo` com poucos núcleos se a máquina for compartilhada (`CARGO_BUILD_J
 * O núcleo devolve um código de erro (`banco.chave_errada`); o texto de tela fica no aplicativo (`app/lib/textos.dart`).
 * Mensagem de erro e registro não levam caminho de arquivo, chave, senha nem dado de quem usa.
 
+## Palavras com mais de um sentido
+
+O código usa a palavra da tela, e algumas têm dois sentidos. Em nome novo, escolha o que não deixa dúvida.
+
+| Palavra | Sentido | Não confundir com |
+|---|---|---|
+| Caixa | a lista "A confirmar": linhas de extrato e avisos esperando decisão (`caixa`, `ItemDaCaixa`) | dinheiro vivo, que é conta do tipo `dinheiro` |
+| Regra (de categoria) | o texto que sugere a categoria de uma linha importada (`Regra`, `RegraDeCategoria`) | a repetição de uma conta fixa (`recorrencia::Regra`) |
+| Aviso (do banco) | a notificação do aplicativo do banco, no Android (`AvisoDoAparelho`) | a mensagem no pé da tela e a observação da leitura do arquivo (`AvisoDaLeitura`) |
+| Meta | o nome na tela e na ponte (`Meta`) do que o núcleo e a tabela chamam de `Objetivo` | o teto de gasto do mês (`Teto`) |
+
 ## Contrato para mudar uma regra
 
 Regra que vem de norma (formato de arquivo de banco, código do Pix, dígito verificador) não se muda por opinião nem

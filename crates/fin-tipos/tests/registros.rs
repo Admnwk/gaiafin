@@ -64,8 +64,8 @@ fn o_texto_gravado_de_cada_opcao() {
 #[test]
 fn nome_sem_espaco_nas_pontas_e_nunca_vazio() {
     assert_eq!(nome("  Conta do banco  "), Ok("Conta do banco".to_string()));
-    assert_eq!(nome(""), Err(Invalido::Texto));
-    assert_eq!(nome("   "), Err(Invalido::Texto));
+    assert_eq!(nome(""), Err(Invalido::Incompleto));
+    assert_eq!(nome("   "), Err(Invalido::Incompleto));
     assert_eq!(nome("a\tb"), Err(Invalido::Texto));
     assert_eq!(nome("a\nb"), Err(Invalido::Texto));
     assert_eq!(nome("a\u{7}b"), Err(Invalido::Texto));
@@ -706,7 +706,7 @@ fn normalizar_apara_os_textos_e_recusa_os_ruins() {
             ..Default::default()
         }
         .normalizar(),
-        Err(Invalido::Texto)
+        Err(Invalido::Incompleto)
     );
     assert_eq!(
         CamposConta {
@@ -714,7 +714,7 @@ fn normalizar_apara_os_textos_e_recusa_os_ruins() {
             ..Default::default()
         }
         .normalizar(),
-        Err(Invalido::Texto)
+        Err(Invalido::Incompleto)
     );
     assert_eq!(
         CamposCategoria {
@@ -722,7 +722,7 @@ fn normalizar_apara_os_textos_e_recusa_os_ruins() {
             ..Default::default()
         }
         .normalizar(),
-        Err(Invalido::Texto)
+        Err(Invalido::Incompleto)
     );
     assert_eq!(
         CamposLancamento {
@@ -981,7 +981,7 @@ fn o_caractere_invisivel_colado_nao_e_gravado_nem_atrapalha_a_busca() {
     // o dobrado e' gravado (chave da linha, molde): a regra dele nao muda
     assert_eq!(dobrar("Pag\u{200B}to"), "pag\u{200B}to");
     // so' invisivel e' vazio, e o espaco que estava protegido por ele tambem sai da ponta
-    assert_eq!(nome("\u{200B}\u{2060}"), Err(Invalido::Texto));
+    assert_eq!(nome("\u{200B}\u{2060}"), Err(Invalido::Incompleto));
     assert_eq!(descricao("\u{200B} Sol \u{200B}"), Ok("Sol".into()));
     // o limite conta o que fica
     let cheio = format!("{}\u{200B}", "x".repeat(NOME_MAXIMO));
@@ -1970,7 +1970,7 @@ fn meta_cria_confere_altera_e_marca() {
             ..campos.clone()
         }
         .normalizar(),
-        Err(Invalido::Texto)
+        Err(Invalido::Incompleto)
     );
     assert!(CamposObjetivo {
         icone: Some(Some("com espaco".to_string())),
@@ -2150,7 +2150,7 @@ fn conta_lembra_e_esquece_o_numero_do_banco() {
             ..Default::default()
         }
         .normalizar(),
-        Err(Invalido::Texto)
+        Err(Invalido::Incompleto)
     );
 }
 

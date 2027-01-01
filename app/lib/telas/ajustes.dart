@@ -4,6 +4,7 @@
 
 import 'package:material_ui/material_ui.dart';
 
+import '../falhas.dart';
 import '../nucleo.dart';
 import '../pecas.dart';
 import '../sessao.dart';
@@ -12,6 +13,7 @@ import '../uma_vez.dart';
 import 'avisos.dart';
 import 'backup.dart';
 import 'categorias.dart';
+import 'falhas.dart';
 import 'frase.dart';
 import 'regras.dart';
 import 'segredo.dart';
@@ -45,7 +47,7 @@ class TelaAjustes extends StatelessWidget {
     final tema = Theme.of(context);
     final preferencias = sessao.preferencias;
     final exemplo = sessao.demonstracao;
-    final segredo = nomeDoSegredo(sessao.guarda?.tipo ?? .pin);
+    final segredo = oSegredo(sessao.guarda?.tipo ?? .pin);
     Widget titulo(String texto) => Padding(
       padding: const .fromLTRB(20, 24, 20, 8),
       child: Text(
@@ -146,7 +148,7 @@ class TelaAjustes extends StatelessWidget {
                 key: const Key('biometria'),
                 contentPadding: const .symmetric(horizontal: 20),
                 title: const Text('Abrir com a biometria'),
-                subtitle: Text('O $segredo continua valendo.'),
+                subtitle: Text('${comMaiuscula(segredo)} continua valendo.'),
                 value: preferencias.biometria,
                 onChanged: (ligar) => _tentar(
                   context,
@@ -158,7 +160,7 @@ class TelaAjustes extends StatelessWidget {
               key: const Key('trocar_segredo'),
               contentPadding: const .symmetric(horizontal: 20),
               leading: const Icon(Icons.password),
-              title: Text('Trocar o $segredo'),
+              title: Text('Trocar $segredo'),
               onTap: () => _abrir(context, _TrocarSegredo(sessao: sessao)),
             ),
             ListTile(
@@ -196,7 +198,7 @@ class TelaAjustes extends StatelessWidget {
               leading: const Icon(Icons.science_outlined),
               title: const Text('Ver com dados de exemplo'),
               subtitle: Text(
-                'Fecha os seus dados e abre uma casa inventada. Para voltar, o $segredo.',
+                'Fecha os seus dados e abre uma casa inventada. Para voltar, $segredo.',
               ),
               onTap: () =>
                   _tentar(context, 'fase', sessao.entrarNaDemonstracao),
@@ -214,6 +216,17 @@ class TelaAjustes extends StatelessWidget {
               context,
               TelaAutoteste(executar: sessao.nucleo.autoteste),
             ),
+          ),
+          ListTile(
+            key: const Key('abrir_falhas'),
+            contentPadding: const .symmetric(horizontal: 20),
+            leading: const Icon(Icons.bug_report_outlined),
+            title: const Text('Registro de falhas'),
+            subtitle: const Text(
+              'O que deu errado neste aparelho. Nada é enviado.',
+            ),
+            onTap: () =>
+                _abrir(context, TelaDeFalhas(registro: registroDeFalhas)),
           ),
           const ListTile(
             contentPadding: .symmetric(horizontal: 20),
@@ -271,7 +284,9 @@ class _EstadoDeTrocarSegredo extends State<_TrocarSegredo> {
     avisos
       ..hideCurrentSnackBar()
       ..showSnackBar(
-        SnackBar(content: Text('${nomeDoSegredo(tipo)} trocado.')),
+        SnackBar(
+          content: Text(tipo == .pin ? 'PIN trocado.' : 'Senha trocada.'),
+        ),
       );
   }
 
@@ -279,7 +294,7 @@ class _EstadoDeTrocarSegredo extends State<_TrocarSegredo> {
   Widget build(BuildContext context) {
     final tipo = _sessao.guarda?.tipo ?? TipoDeSegredo.pin;
     return Scaffold(
-      appBar: AppBar(title: Text('Trocar o ${nomeDoSegredo(tipo)}')),
+      appBar: AppBar(title: Text('Trocar ${oSegredo(tipo)}')),
       body: SafeArea(
         child: _atual == null
             ? PedirSegredo(
@@ -290,7 +305,7 @@ class _EstadoDeTrocarSegredo extends State<_TrocarSegredo> {
               )
             : EscolherSegredo(
                 nucleo: _sessao.nucleo,
-                titulo: 'Crie um PIN novo',
+                novo: true,
                 aoEscolher: _trocar,
               ),
       ),

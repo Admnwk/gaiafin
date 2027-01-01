@@ -53,7 +53,14 @@ final casosDosCantos = <Caso>[
     ('   ', '-;-;Reserva;-;'),
     ('30', '-3000;-;Reserva;-;'),
     ('presente de natal 80', '-8000;-;Reserva;-;presente de natal'),
-    ('cinema 30 com carteira', '-3000;-;Carteira;-;cinema com'),
+    ('cinema 30 com carteira', '-3000;-;Carteira;-;cinema'),
+    ('cinema na carteira 30', '-3000;-;Carteira;-;cinema'),
+    ('com carteira 30', '-3000;-;Carteira;-;'),
+    ('presente de natal 30 carteira', '-3000;-;Carteira;-;presente de natal'),
+    ('cinema 30 conta azul', '-3000;-;Conta azul;-;cinema'),
+    ('conta azul cinema 30', '-3000;-;Conta azul;-;cinema'),
+    ('cinema 30 na CONTA AZUL', '-3000;-;Conta azul;-;cinema'),
+    ('azul conta 30', '-3000;-;Reserva;-;azul conta'),
   ])
     Caso('escrever "$linha"', espera, (c) => c.escrever(linha)),
   Caso('escrever com o valor ja escolhido', '-;-;Carteira;-;loja 24', (c) {
@@ -179,7 +186,7 @@ final casosDosCantos = <Caso>[
   }),
   Caso(
     'duas contas no arquivo, a segunda nao existe',
-    'registro.referencia 1',
+    'registro.referencia 0',
     (c) async {
       final conta = await c.conta();
       final bytes = c.arquivoCom([

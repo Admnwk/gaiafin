@@ -148,7 +148,8 @@ impl Data {
         outra.dias_corridos() - self.dias_corridos()
     }
 
-    /// O dia da semana: 0 e' domingo, 6 e' sabado.
+    /// O dia da semana: 0 e' domingo, 6 e' sabado. As telas usam o calendario do aparelho; este e' o do nucleo, conferido
+    /// dia a dia, para regra que dependa dele.
     #[must_use]
     pub fn dia_da_semana(self) -> u8 {
         // 1970-01-01 foi uma quinta-feira; o resto fica entre 0 e 6

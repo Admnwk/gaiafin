@@ -40,6 +40,12 @@ class MainActivity : FlutterFragmentActivity() {
     /** A pasta dos backups e o arquivo exportado (os seletores se registram aqui, antes de a tela abrir). */
     private val arquivos = Arquivos(this)
 
+    /** Quem espera a biometria: o sistema pode trocar um pedido por outro sem responder ao primeiro. */
+    private var esperandoBiometria: RespostaUnica? = null
+
+    /** O pedido de biometria na tela, para poder tira-lo. */
+    private var pedidoAberto: BiometricPrompt? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Fora da versao de depuracao a tela nao sai em captura nem na lista de aplicativos recentes.
@@ -76,6 +82,10 @@ class MainActivity : FlutterFragmentActivity() {
                     if (chave == null) resposta.error(FALHA, null, null) else guardar(chave, resposta)
                 }
                 "ler" -> ler(resposta)
+                "cancelar" -> {
+                    desistirDaBiometria()
+                    resposta.success(null)
+                }
                 else -> resposta.notImplemented()
             }
         } catch (e: KeyPermanentlyInvalidatedException) {
@@ -130,13 +140,13 @@ class MainActivity : FlutterFragmentActivity() {
         }
         apagar()
         val cifra = Cipher.getInstance(TRANSFORMACAO).apply { init(Cipher.ENCRYPT_MODE, novaChave()) }
-        pedirBiometria("Ligar a biometria", cifra, resposta) { liberada ->
+        pedirBiometria("Ligar a biometria", cifra, resposta) { responder, liberada ->
             val cifrado = liberada.doFinal(chave)
             gavetas().edit()
                 .putString(VETOR, Base64.encodeToString(liberada.iv, Base64.NO_WRAP))
                 .putString(DADO, Base64.encodeToString(cifrado, Base64.NO_WRAP))
                 .apply()
-            resposta.success(null)
+            responder.success(null)
         }
     }
 
@@ -156,8 +166,8 @@ class MainActivity : FlutterFragmentActivity() {
                 GCMParameterSpec(128, vetor),
             )
         }
-        pedirBiometria("Abrir o gaiafin", cifra, resposta) { liberada ->
-            resposta.success(liberada.doFinal(dado))
+        pedirBiometria("Abrir o gaiafin", cifra, resposta) { responder, liberada ->
+            responder.success(liberada.doFinal(dado))
         }
     }
 
@@ -169,22 +179,40 @@ class MainActivity : FlutterFragmentActivity() {
             null // CALADO-OK: quem usa ve que a biometria foi desligada e entra pelo PIN ou pela senha
         }
 
+    /** Ninguem mais espera o pedido aberto: ele sai da tela, e o dedo que chegar depois nao grava nem entrega nada. */
+    private fun desistirDaBiometria() {
+        esperandoBiometria?.error(CANCELADO, null, null)
+        esperandoBiometria = null
+        pedidoAberto?.cancelAuthentication()
+        pedidoAberto = null
+    }
+
     /** Pede a biometria e, se ela for aceita, entrega a cifra liberada. Responde o erro pelo codigo. */
     private fun pedirBiometria(
         titulo: String,
         cifra: Cipher,
-        resposta: MethodChannel.Result,
-        aoLiberar: (Cipher) -> Unit,
+        quemPediu: MethodChannel.Result,
+        aoLiberar: (MethodChannel.Result, Cipher) -> Unit,
     ) {
+        desistirDaBiometria()
+        val resposta = RespostaUnica(quemPediu)
+        esperandoBiometria = resposta
+        // com o estado da tela ja' salvo (ela esta' indo embora), o pedido do sistema nao abre nem responde, e quem
+        // pediu esperaria para sempre com o teclado do PIN apagado
+        if (supportFragmentManager.isStateSaved) {
+            resposta.error(CANCELADO, null, null)
+            return
+        }
         val retorno = object : BiometricPrompt.AuthenticationCallback() {
             override fun onAuthenticationSucceeded(resultado: BiometricPrompt.AuthenticationResult) {
+                if (resposta.respondida) return
                 val liberada = resultado.cryptoObject?.cipher
                 if (liberada == null) {
                     resposta.error(FALHA, null, null)
                     return
                 }
                 try {
-                    aoLiberar(liberada)
+                    aoLiberar(resposta, liberada)
                 } catch (e: GeneralSecurityException) {
                     resposta.error(FALHA, null, null)
                 }
@@ -215,8 +243,8 @@ class MainActivity : FlutterFragmentActivity() {
             .setNegativeButtonText("Cancelar")
             .setAllowedAuthenticators(BIOMETRIC_STRONG)
             .build()
-        BiometricPrompt(this, ContextCompat.getMainExecutor(this), retorno)
-            .authenticate(pedido, BiometricPrompt.CryptoObject(cifra))
+        pedidoAberto = BiometricPrompt(this, ContextCompat.getMainExecutor(this), retorno)
+            .apply { authenticate(pedido, BiometricPrompt.CryptoObject(cifra)) }
     }
 
     private companion object {

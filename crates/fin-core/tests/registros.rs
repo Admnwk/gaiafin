@@ -118,7 +118,7 @@ fn criar_pede_os_campos_obrigatorios_e_textos_que_podem_ser_gravados() {
             tipo: Some(TipoEspaco::Pessoal),
             excluido: None
         }),
-        Err(Erro::Invalido(Invalido::Texto))
+        Err(Erro::Invalido(Invalido::Incompleto))
     );
     let casa = espaco(banco, "Casa");
     assert_eq!(
@@ -320,7 +320,7 @@ fn alterar_o_que_nao_existe_e_nao_encontrado() {
                 ..Default::default()
             }
         ),
-        Err(Erro::Invalido(Invalido::Texto))
+        Err(Erro::Invalido(Invalido::Incompleto))
     );
     assert_eq!(banco.obter::<Conta>(carteira.id), Ok(carteira));
 }

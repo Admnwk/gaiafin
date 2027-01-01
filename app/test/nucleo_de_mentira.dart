@@ -115,14 +115,22 @@ class _Ciclo {
 
   int get _seguinte => vence < fecha ? 1 : 0;
 
+  /// Os dois dias no fim do mes curto: fecha na vespera do vencimento.
+  DateTime _fechaNo(int meses) {
+    final dia = _diaDoMes(meses, fecha);
+    return _seguinte == 0 && dia == _diaDoMes(meses, vence)
+        ? DateTime.utc(dia.year, dia.month, dia.day - 1)
+        : dia;
+  }
+
   String faturaDaCompra(String compra) {
     final m = _meses(compra.substring(0, 7));
-    final fechaEm = _data(compra).isBefore(_diaDoMes(m, fecha)) ? m : m + 1;
+    final fechaEm = _data(compra).isBefore(_fechaNo(m)) ? m : m + 1;
     return _mes(fechaEm + _seguinte);
   }
 
   String fechamento(String fatura) =>
-      _iso(_diaDoMes(_meses(fatura) - _seguinte, fecha));
+      _iso(_fechaNo(_meses(fatura) - _seguinte));
 
   String vencimento(String fatura) => _iso(_diaDoMes(_meses(fatura), vence));
 }

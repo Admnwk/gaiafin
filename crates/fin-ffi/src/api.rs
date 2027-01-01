@@ -9,6 +9,8 @@
 //! dinheiro como centavos inteiros e data como `AAAA-MM-DD`. Erro volta so' como codigo.
 
 use fin_core::banco::{agora_ms, Banco, Chave};
+#[cfg(debug_assertions)]
+use fin_core::guarda::Custo;
 use fin_core::guarda::{self, Guarda};
 use fin_core::tipos::{self, Data, Dinheiro, Id};
 use fin_core::Erro;
@@ -131,7 +133,20 @@ fn com_a_sessao<T>(usar: impl FnOnce(&mut Banco) -> Result<T, Falha>) -> Result<
 }
 
 fn guarda_da(pasta: &str) -> Guarda {
-    Guarda::do_banco(&Path::new(pasta).join(BANCO))
+    let guarda = Guarda::do_banco(&Path::new(pasta).join(BANCO));
+    #[cfg(debug_assertions)]
+    let guarda = no_piso_do_teste(guarda);
+    guarda
+}
+
+/// So' na compilacao de teste, e so' com a variavel que o `.cargo/config.toml` poe: a guarda no piso do Argon2id.
+#[cfg(debug_assertions)]
+fn no_piso_do_teste(guarda: Guarda) -> Guarda {
+    let piso = Custo::novo(Custo::MEMORIA_MINIMA_KIB, Custo::VOLTAS_MINIMAS);
+    match piso {
+        Ok(piso) if std::env::var_os("GAIAFIN_TESTE_NO_PISO").is_some() => guarda.com_custo(piso),
+        _ => guarda,
+    }
 }
 
 /// A guarda da pasta para abrir o banco, com a restauracao que ficou no meio ja' terminada (ou desfeita): antes disso
@@ -442,7 +457,7 @@ pub enum EstadoDaSessao {
     Demonstracao,
 }
 
-/// Como a sessao esta'.
+/// Como a sessao esta'. As telas guardam a propria fase; os testes da ponte perguntam aqui o que o nucleo acha.
 #[flutter_rust_bridge::frb(sync)]
 #[must_use]
 pub fn estado_da_sessao() -> EstadoDaSessao {

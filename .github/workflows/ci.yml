@@ -25,16 +25,16 @@ jobs:
       - name: Formatacao
         run: cargo fmt --all --check
       - name: Clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - name: Testes
         env:
           # bancos novos abertos juntos no primeiro instante do programa (tests/abrir_junto.rs): 32 de uma vez
           GAIAFIN_ABRIR_JUNTO: "32"
-        run: cargo test --workspace
+        run: cargo test --locked --workspace
       - name: Documentacao (aviso vira erro)
         env:
           RUSTDOCFLAGS: -D warnings
-        run: cargo doc --workspace --no-deps
+        run: cargo doc --locked --workspace --no-deps
 
   versao-minima:
     # O `rust-version` declarado no Cargo.toml: o workspace tem de compilar nele, nao so' no Rust estavel.
@@ -46,7 +46,7 @@ jobs:
           toolchain: "1.89"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: Compilar na versao minima
-        run: cargo check --workspace --all-targets
+        run: cargo check --locked --workspace --all-targets
 
   aplicativo:
     # As telas: analise e testes contra um nucleo de mentira, e o contrato que prova que ele responde como o de verdade.
@@ -71,7 +71,7 @@ jobs:
           toolchain: stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: Nucleo de verdade, para o contrato
-        run: cargo build --release -p fin-ffi
+        run: cargo build --locked --release -p fin-ffi
       - name: Testes das telas
         working-directory: app
         env:

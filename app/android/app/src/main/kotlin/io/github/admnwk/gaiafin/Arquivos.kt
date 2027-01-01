@@ -4,6 +4,7 @@
 
 package io.github.admnwk.gaiafin
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.os.Handler
@@ -12,6 +13,7 @@ import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import androidx.activity.ComponentActivity
 import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
@@ -20,7 +22,8 @@ import java.io.IOException
 import kotlin.concurrent.thread
 
 /**
- * A pasta dos backups e o arquivo exportado, pelo seletor do sistema: sem pedir acesso aos arquivos do aparelho.
+ * A pasta dos backups, o arquivo exportado e o escolhido para ler, pelo seletor do sistema: sem pedir acesso aos arquivos
+ * do aparelho, e sem deixar copia do que se leu (o extrato e a foto ficariam em claro na pasta temporaria).
  *
  * A pasta escolhida fica com permissao guardada (sobrevive a reiniciar o aparelho; cai se a pasta for movida ou
  * apagada). A "pasta" que o aplicativo guarda e' o endereco dela no seletor.
@@ -31,6 +34,9 @@ class Arquivos(private val tela: ComponentActivity) {
     private var esperandoPasta: MethodChannel.Result? = null
     private var esperandoExportar: Pair<MethodChannel.Result, ByteArray>? = null
 
+    /** Quem pediu um arquivo para ler, e o maior que aceita. */
+    private var esperandoLeitura: Pair<MethodChannel.Result, Int>? = null
+
     private val seletorDePasta: ActivityResultLauncher<Uri?> =
         tela.registerForActivityResult(ActivityResultContracts.OpenDocumentTree(), ::pastaEscolhida)
 
@@ -39,6 +45,12 @@ class Arquivos(private val tela: ComponentActivity) {
             ActivityResultContracts.CreateDocument(TIPO),
             ::destinoEscolhido,
         )
+
+    private val seletorDeArquivo: ActivityResultLauncher<Array<String>> =
+        tela.registerForActivityResult(ActivityResultContracts.OpenDocument(), ::leituraEscolhida)
+
+    private val seletorDeImagem: ActivityResultLauncher<PickVisualMediaRequest> =
+        tela.registerForActivityResult(ActivityResultContracts.PickVisualMedia(), ::leituraEscolhida)
 
     fun atender(chamada: MethodCall, resposta: MethodChannel.Result) {
         when (chamada.method) {
@@ -57,6 +69,11 @@ class Arquivos(private val tela: ComponentActivity) {
                 apagar(pasta(chamada), nome(chamada))
                 null
             }
+            // sem filtro: o extrato `.ofx` e o backup nao tem tipo conhecido, e sairiam apagados na lista
+            "escolherArquivo" -> escolherLeitura(chamada, resposta) { seletorDeArquivo.launch(arrayOf("*/*")) }
+            "escolherImagem" -> escolherLeitura(chamada, resposta) {
+                seletorDeImagem.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            }
             "exportar" -> try {
                 exportar(nome(chamada), bytes(chamada), resposta)
             } catch (e: IOException) {
@@ -68,10 +85,15 @@ class Arquivos(private val tela: ComponentActivity) {
 
     /**
      * Faz [trabalho] fora da linha da tela e responde nela: a pasta pode ser de um servico na nuvem que demora. O que nao
-     * responde em [PRAZO_MS] vira falha, para o aplicativo nao esperar para sempre. O que terminar depois disso ja' foi dito
+     * responde em [prazoMs] vira falha, para o aplicativo nao esperar para sempre. O que terminar depois disso ja' foi dito
      * como falha: [desfazer] tira o que ele deixou.
      */
-    private fun <T> foraDaTela(resposta: MethodChannel.Result, desfazer: (T) -> Unit = {}, trabalho: () -> T) {
+    private fun <T> foraDaTela(
+        resposta: MethodChannel.Result,
+        desfazer: (T) -> Unit = {},
+        prazoMs: Long = PRAZO_MS,
+        trabalho: () -> T,
+    ) {
         val linhaDaTela = Handler(Looper.getMainLooper())
         // so' a linha da tela mexe nisto
         var respondido = false
@@ -81,12 +103,17 @@ class Arquivos(private val tela: ComponentActivity) {
             entregar()
             return true
         }
-        linhaDaTela.postDelayed({ responder { resposta.error(FALHA, null, null) } }, PRAZO_MS)
+        linhaDaTela.postDelayed({ responder { resposta.error(FALHA, null, null) } }, prazoMs)
         thread(name = "arquivos") {
             var valor: Result<T>? = null
             val codigo = try {
                 valor = Result.success(trabalho())
                 null
+            } catch (e: ArquivoGrande) {
+                GRANDE
+            } catch (e: OutOfMemoryError) {
+                // cabe no teto, mas nao neste aparelho: nao e' Exception, e sem isto derrubaria o aplicativo
+                GRANDE
             } catch (e: IOException) {
                 // FileNotFoundException: a pasta ou o arquivo sumiu
                 if (e is FileNotFoundException) PASTA_PERDIDA else FALHA
@@ -122,7 +149,46 @@ class Arquivos(private val tela: ComponentActivity) {
         // um seletor por vez: o pedido anterior que ficou sem resposta recebe "desistiu"
         esperandoPasta?.success(null)
         esperandoPasta = resposta
-        seletorDePasta.launch(null)
+        abrirSeletor(resposta, { esperandoPasta = null }) { seletorDePasta.launch(null) }
+    }
+
+    /** O aparelho sem o seletor do sistema (raro): quem pediu recebe a falha, e nada fica esperando. */
+    private fun abrirSeletor(resposta: MethodChannel.Result, esquecer: () -> Unit, abrir: () -> Unit) {
+        try {
+            abrir()
+        } catch (e: ActivityNotFoundException) {
+            esquecer()
+            resposta.error(FALHA, null, null)
+        }
+    }
+
+    private fun escolherLeitura(chamada: MethodCall, resposta: MethodChannel.Result, abrir: () -> Unit) {
+        esperandoLeitura?.first?.success(null)
+        // CALADO-OK: sem o teto no pedido vale o do maior backup, e quem usa ve o arquivo grande ser recusado
+        esperandoLeitura = resposta to (chamada.argument<Int>("teto") ?: TETO)
+        abrirSeletor(resposta, { esperandoLeitura = null }, abrir)
+    }
+
+    private fun leituraEscolhida(escolhido: Uri?) {
+        // sem quem pediu, a tela renasceu com o seletor aberto: quem usa escolhe de novo
+        val (resposta, teto) = esperandoLeitura ?: return
+        esperandoLeitura = null
+        if (escolhido == null) {
+            resposta.success(null)
+            return
+        }
+        foraDaTela(resposta, prazoMs = PRAZO_DO_ESCOLHIDO_MS) {
+            try {
+                lerTudo(escolhido, teto)
+            } catch (e: ArquivoGrande) {
+                throw e
+            } catch (e: IOException) {
+                // nao ha' "pasta perdida" aqui: o arquivo foi escolhido agora
+                throw IOException(e.message)
+            } catch (e: RuntimeException) {
+                throw IOException(e.message)
+            }
+        }
     }
 
     private fun pastaEscolhida(pasta: Uri?) {
@@ -241,12 +307,12 @@ class Arquivos(private val tela: ComponentActivity) {
 
     private fun ler(pasta: Uri, nome: String): ByteArray {
         val documento = achar(pasta, nome) ?: throw FileNotFoundException()
-        return lerTudo(documento)
+        return lerTudo(documento, TETO)
     }
 
-    private fun lerTudo(documento: Uri): ByteArray {
+    private fun lerTudo(documento: Uri, teto: Int): ByteArray {
         val entrada = tela.contentResolver.openInputStream(documento) ?: throw IOException()
-        return entrada.use { it.readBytes() }
+        return entrada.use { lerAte(it, teto) }
     }
 
     private fun listar(pasta: Uri): List<Map<String, Any>> {
@@ -263,11 +329,17 @@ class Arquivos(private val tela: ComponentActivity) {
     private fun exportar(nome: String, bytes: ByteArray, resposta: MethodChannel.Result) {
         esperandoExportar?.first?.success(false)
         esperandoExportar = resposta to bytes
-        seletorDeDestino.launch(nome)
+        abrirSeletor(resposta, { esperandoExportar = null }) { seletorDeDestino.launch(nome) }
     }
 
     private fun destinoEscolhido(destino: Uri?) {
-        val (resposta, bytes) = esperandoExportar ?: return
+        val esperando = esperandoExportar
+        if (esperando == null) {
+            // a tela renasceu com o seletor aberto: o backup se foi com a anterior, e ficou o arquivo que o sistema criou
+            if (destino != null) thread(name = "desfazer") { semFalhar { apagarSeVazio(destino) } }
+            return
+        }
+        val (resposta, bytes) = esperando
         esperandoExportar = null
         if (destino == null) {
             resposta.success(false)
@@ -279,12 +351,18 @@ class Arquivos(private val tela: ComponentActivity) {
         }
     }
 
+    /** So' o vazio: quem usa pode ter escolhido um arquivo que ja' existia. */
+    private fun apagarSeVazio(destino: Uri) {
+        val entrada = tela.contentResolver.openInputStream(destino) ?: return
+        if (entrada.use { it.read() } < 0) DocumentsContract.deleteDocument(tela.contentResolver, destino)
+    }
+
     /** Escreve no destino escolhido, rele e compara; o que nao ficou inteiro sai. */
     private fun salvar(destino: Uri, bytes: ByteArray) {
         try {
             escrever(destino, bytes)
             // o destino pode aceitar a escrita e guardar so' um pedaco
-            if (!lerTudo(destino).contentEquals(bytes)) throw IOException()
+            if (!lerTudo(destino, bytes.size).contentEquals(bytes)) throw IOException()
         } catch (e: IOException) {
             apagarSemFalhar(destino)
             throw IOException(e.message)
@@ -300,8 +378,15 @@ class Arquivos(private val tela: ComponentActivity) {
         private const val TIPO = "application/octet-stream"
         private const val PASTA_PERDIDA = "backup.pasta_perdida"
         private const val FALHA = "arquivo.falha"
+        private const val GRANDE = "arquivo.grande"
+
+        /** O maior arquivo que se le: o do maior backup do nucleo (512 MiB) com o cabecalho. */
+        private const val TETO = 513 * 1024 * 1024
 
         /** Quanto se espera pela pasta ou pelo destino escolhido. */
         private const val PRAZO_MS = 120_000L
+
+        /** O arquivo escolhido para ler pode ter de descer inteiro de um servico na nuvem. */
+        private const val PRAZO_DO_ESCOLHIDO_MS = 600_000L
     }
 }

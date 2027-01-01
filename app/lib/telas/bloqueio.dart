@@ -405,9 +405,14 @@ class _EstadoDeRecuperar extends State<_Recuperar> with SemVoltar {
   bool get _temFrase => _frase.text.trim().isNotEmpty;
 
   /// Volta um passo; da frase para o bloqueio, pergunta antes de jogar fora o que foi digitado.
+  final _passoAtras = PassoAtras();
+
   Future<void> _voltar() async {
     if (preso) return;
-    if (_escolhendo) return setState(() => _escolhendo = false);
+    if (_escolhendo) {
+      if (_passoAtras.tentar()) return;
+      return setState(() => _escolhendo = false);
+    }
     if (_temFrase && !await querDescartar(context)) return;
     if (mounted) widget.aoVoltar();
   }
@@ -452,7 +457,8 @@ class _EstadoDeRecuperar extends State<_Recuperar> with SemVoltar {
           child: _escolhendo
               ? EscolherSegredo(
                   nucleo: widget.sessao.nucleo,
-                  titulo: 'Crie um PIN novo',
+                  novo: true,
+                  passoAtras: _passoAtras,
                   aoEscolher: _recuperar,
                 )
               : Coluna(

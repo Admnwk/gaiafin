@@ -210,8 +210,12 @@ class _EstadoDosAvisos extends State<TelaDosAvisos>
   }
 
   Future<void> _abrirAjuste() async {
-    final abriu = await _avisos.abrirAjuste();
-    if (abriu || !mounted) return;
+    var abriu = false;
+    final correu = await umaVezPor('ajuste', () async {
+      abriu = await _avisos.abrirAjuste();
+    });
+    // a falha ja' apareceu no aviso
+    if (!correu || abriu || !mounted) return;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(

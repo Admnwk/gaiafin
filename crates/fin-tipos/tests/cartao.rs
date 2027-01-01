@@ -81,10 +81,38 @@ fn fechamento_em_dia_que_o_mes_nao_tem_cai_no_ultimo() {
     assert_eq!(c.fatura_da_compra(d("2026-04-30")), Ok(m("2026-06")));
     assert_eq!(c.fechamento(m("2026-03")), Ok(d("2026-02-28")));
     assert_eq!(c.fechamento(m("2026-05")), Ok(d("2026-04-30")));
-    // os dois dias caem no ultimo de fevereiro: vencimento no proprio fechamento
-    let curto = ciclo(29, 30);
-    assert_eq!(curto.fechamento(m("2026-02")), Ok(d("2026-02-28")));
-    assert_eq!(curto.vencimento(m("2026-02")), d("2026-02-28"));
+}
+
+/// Os dois dias caem no ultimo do mes: a fatura fecha na vespera, para nao vencer no dia em que fecha. A compra da
+/// vespera ja' e' da seguinte.
+#[test]
+fn no_mes_curto_a_fatura_nao_vence_no_dia_em_que_fecha() {
+    for (fecha, vence, mes, fechamento, vencimento) in [
+        (30, 31, "2026-02", "2026-02-27", "2026-02-28"),
+        (29, 30, "2026-02", "2026-02-27", "2026-02-28"),
+        (28, 31, "2026-02", "2026-02-27", "2026-02-28"),
+        (30, 31, "2028-02", "2028-02-28", "2028-02-29"),
+        (30, 31, "2026-04", "2026-04-29", "2026-04-30"),
+        // cabe no mes: nada muda
+        (28, 31, "2028-02", "2028-02-28", "2028-02-29"),
+        (30, 31, "2026-03", "2026-03-30", "2026-03-31"),
+    ] {
+        let c = ciclo(fecha, vence);
+        assert_eq!(
+            (c.fechamento(m(mes)), c.vencimento(m(mes))),
+            (Ok(d(fechamento)), d(vencimento)),
+            "{fecha}/{vence} {mes}"
+        );
+    }
+    // vence so' no mes seguinte: fecha no ultimo dia, sem antecipar
+    let longo = ciclo(31, 30);
+    assert_eq!(longo.fechamento(m("2026-05")), Ok(d("2026-04-30")));
+    assert_eq!(longo.vencimento(m("2026-05")), d("2026-05-30"));
+    assert_eq!(longo.fatura_da_compra(d("2026-04-29")), Ok(m("2026-05")));
+    assert_eq!(ciclo(30, 29).fechamento(m("2026-03")), Ok(d("2026-02-28")));
+    let c = ciclo(30, 31);
+    assert_eq!(c.fatura_da_compra(d("2026-02-26")), Ok(m("2026-02")));
+    assert_eq!(c.fatura_da_compra(d("2026-02-27")), Ok(m("2026-03")));
 }
 
 #[test]
@@ -98,7 +126,7 @@ fn fora_dos_anos_aceitos_e_recusado() {
 }
 
 /// Em todo ciclo possivel e todo dia de tres anos, a compra cai entre o fechamento da fatura anterior (entra) e o
-/// da propria (nao entra), e a fatura vence no fechamento ou depois.
+/// da propria (nao entra), e a fatura vence depois de fechar.
 #[test]
 fn toda_compra_cai_dentro_do_periodo_da_sua_fatura() {
     for fechamento in 1..=31 {
@@ -117,7 +145,7 @@ fn toda_compra_cai_dentro_do_periodo_da_sua_fatura() {
                     "{fechamento}/{vencimento} {dia}"
                 );
                 let vence = c.vencimento(fatura);
-                assert!(vence >= fecha, "{fechamento}/{vencimento} {fatura}");
+                assert!(vence > fecha, "{fechamento}/{vencimento} {fatura}");
                 assert!(
                     fecha.dias_ate(vence) <= 31,
                     "{fechamento}/{vencimento} {fatura}"

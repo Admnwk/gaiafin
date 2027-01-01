@@ -2,6 +2,33 @@
 
 O formato segue a ideia de um registro por versão, do mais novo para o mais antigo.
 
+## Próxima versão
+
+### Mudou
+
+- Ajustes > Sobre tem o "Registro de falhas": o que deu errado por dentro do aplicativo, guardado só neste aparelho, sem
+  valor, nome nem descrição. Dá para copiar e apagar; nada é enviado.
+- Arquivo de extrato com várias contas entra inteiro ou não entra.
+- Cartão que fecha e vence no fim do mês: no mês curto, a fatura fecha na véspera do vencimento, e não mais no mesmo dia.
+- Compra parcelada vai até 120 vezes, e a descrição de uma linha importada, até 200 letras, como no resto do aplicativo.
+- No calendário da Agenda, entrada, saída e transferência têm formas diferentes, além da cor.
+
+### Corrigido
+
+- Escrever o nome inteiro da conta ("cinema 30 conta azul") podia escolher outra conta. Agora escolhe a certa, e o nome
+  sai da descrição, com a palavra que o ligava ("com", "na").
+- No Android, o extrato ou a imagem escolhidos não deixam mais cópia no aparelho, e arquivo grande demais é recusado com
+  aviso em vez de derrubar o aplicativo.
+- A fatura por pagar de um cartão arquivado continua na Agenda.
+- Os ajustes que não se deixam ler não são mais trocados pelos padrões em silêncio, o que desligava o backup automático.
+- Ao alterar ou excluir um lançamento no meio da lista do Início, ela fica onde estava.
+- Voltar no "Repita o PIN" volta a escolher o PIN, e não sai da tela.
+- Excluir o cartão, ou trocar o tipo da conta, fecha a tela da fatura dele.
+- Quem usa senha lê "senha", e não "PIN", nas telas e nos avisos.
+- Biometria que não responde libera o PIN depois de um minuto e meio.
+- Nome em branco diz que falta preencher.
+- Backup feito numa versão mais nova diz que falta atualizar o aplicativo, mesmo que o formato tenha mudado.
+
 ## 0.1.0-alpha.4
 
 Correções: telas que travavam ou perdiam o digitado, regras de conta, cartão e conta fixa, e resposta rápida com muitos

@@ -164,7 +164,8 @@ impl Banco {
         Ok(PlanoDoMes::calcular(&entrada)?)
     }
 
-    /// O teto que vale no mes para a categoria (`None` = o global); nada se nao houver.
+    /// O teto que vale no mes para a categoria (`None` = o global); nada se nao houver. As telas leem todos de uma vez, com o
+    /// plano; esta pergunta de um so' fica para quem usa o nucleo sem elas.
     ///
     /// # Errors
     /// [`Erro::Banco`] se a leitura falhar.

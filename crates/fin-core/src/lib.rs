@@ -52,7 +52,7 @@ pub use consultas::{Habitos, Posicao, Totais};
 pub use erro::Erro;
 pub use fixas::{Prevista, Sugestao};
 pub use futuro::{DiaProjetado, PROJECAO_MAXIMA_DIAS};
-pub use importacao::{identidade_do_arquivo, Formato, Importacao, ItemDaCaixa};
+pub use importacao::{identidade_do_arquivo, ContaDoArquivo, Formato, Importacao, ItemDaCaixa};
 pub use movimentos::{Filtro, Movimento, Sentido, PAGINA_MAXIMA};
 pub use notas::{Loja, NotaConhecida, CHAVE_DA_NOTA, CNPJ};
 pub use operacoes::TOLERANCIA_DO_RELOGIO_MS;
