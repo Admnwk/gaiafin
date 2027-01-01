@@ -14,6 +14,7 @@ import 'package:gaiafin/janela.dart';
 import 'package:gaiafin/sessao.dart';
 import 'package:gaiafin/telas/ajustes.dart';
 import 'package:gaiafin/telas/paleta.dart';
+import 'package:gaiafin/uma_vez.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'banca.dart';
@@ -246,6 +247,39 @@ void main() {
       expect(banca.sessao.fase, Fase.bloqueada);
     },
   );
+
+  testWidgets('o aviso da espera fica por cima da folha e nao tira o erro', (
+    tester,
+  ) async {
+    final banca = await _noComputador(tester);
+    final casca = tester.element(find.byType(NavigationRail));
+    unawaited(
+      showModalBottomSheet<void>(
+        context: casca,
+        builder: (_) => const SizedBox(height: 300, child: Text('folha')),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final trava = Completer<void>();
+    unawaited(UmaDeCadaVez.contar(() => trava.future));
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyL);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump();
+    final espera = find.text('Terminando de gravar para bloquear.');
+    expect(espera.hitTestable(), findsOneWidget);
+    // outra gravacao falha enquanto isso: as duas mensagens convivem
+    ScaffoldMessenger.of(casca)
+        .showSnackBar(const SnackBar(content: Text('falhou')));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('falhou'), findsOneWidget);
+    expect(espera, findsOneWidget);
+    trava.complete();
+    await tester.pumpAndSettle();
+    expect(espera, findsNothing);
+    expect(banca.sessao.fase, Fase.bloqueada);
+  });
 
   testWidgets('a paleta acha, anda com as setas e faz com o Enter', (
     tester,

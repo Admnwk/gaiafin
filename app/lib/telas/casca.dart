@@ -37,6 +37,36 @@ const List<(String, IconData, IconData)> _destinos = [
   ('Ajustes', Icons.settings_outlined, Icons.settings),
 ];
 
+/// O bloqueio foi pedido e espera a gravacao que esta' em curso.
+class _Espera extends StatelessWidget {
+  const _Espera();
+
+  @override
+  Widget build(BuildContext context) {
+    final cores = Theme.of(context).colorScheme;
+    return SafeArea(
+      child: Align(
+        alignment: .topCenter,
+        child: Padding(
+          padding: const .all(16),
+          child: Material(
+            color: cores.inverseSurface,
+            borderRadius: .circular(12),
+            elevation: 6,
+            child: Padding(
+              padding: const .symmetric(horizontal: 20, vertical: 14),
+              child: Text(
+                'Terminando de gravar para bloquear.',
+                style: TextStyle(color: cores.onInverseSurface),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// A moldura do aplicativo aberto: os cinco destinos, o botao de lancar e, nos dados de exemplo, a faixa que
 /// avisa. No bolso os destinos ficam embaixo; na janela larga, num trilho ao lado.
 class Casca extends StatefulWidget {
@@ -83,25 +113,20 @@ class _EstadoDaCasca extends State<Casca> {
   Future<void> _bloquear() async {
     if (_bloqueando) return;
     _bloqueando = true;
-    final avisos = ScaffoldMessenger.of(context);
-    var avisou = false;
-    // a espera que se nota diz o que esta' havendo, senao o atalho parece que nao fez nada
+    // a espera que se nota diz o que esta' havendo, senao o atalho parece que nao fez nada. Por cima de tudo, e nao no pe'
+    // da tela: la' ele ficaria atras de uma folha aberta, ou tiraria da vista o erro da gravacao que falhou
+    final porCima = Navigator.of(context).overlay;
+    OverlayEntry? espera;
     final aviso = Timer(const Duration(milliseconds: 300), () {
-      if (!mounted) return;
-      avisou = true;
-      avisos
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          const SnackBar(
-            content: Text('Terminando de gravar para bloquear.'),
-            duration: Duration(minutes: 1),
-          ),
-        );
+      if (!mounted || porCima == null) return;
+      porCima.insert(espera = OverlayEntry(builder: (_) => const _Espera()));
     });
     void terminou() {
       aviso.cancel();
-      if (avisou) avisos.hideCurrentSnackBar();
-      avisou = false;
+      espera
+        ?..remove()
+        ..dispose();
+      espera = null;
     }
 
     try {
