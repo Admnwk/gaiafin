@@ -14,6 +14,7 @@ import 'backup.dart';
 import 'cofre.dart';
 import 'demonstracao.dart';
 import 'formatos.dart';
+import 'janela.dart';
 import 'nucleo.dart';
 import 'preferencias.dart';
 import 'qr.dart';
@@ -68,8 +69,10 @@ class Sessao extends ChangeNotifier {
     Future<bool> Function(Uri endereco)? abrirEndereco,
     DestinoDoBackup? destino,
     AvisosDoAparelho? avisos,
+    Janela? janela,
     DateTime Function()? agora,
-  }) : comCamera = comCamera ?? Platform.isAndroid,
+  }) : janela = janela ?? Janela(existe: false),
+       comCamera = comCamera ?? Platform.isAndroid,
        abrirEndereco = abrirEndereco ?? _abrirNoNavegador,
        agora = agora ?? DateTime.now,
        destino = DestinoComPrazo(destino ?? _destinoDoSistema),
@@ -104,6 +107,9 @@ class Sessao extends ChangeNotifier {
 
   /// A fila dos avisos do banco que o aparelho guardou com o aplicativo trancado.
   final AvisosDoAparelho avisos;
+
+  /// A janela do computador.
+  final Janela janela;
 
   /// O relogio do aparelho: quem diz que dia e' hoje e' o aplicativo, nao o nucleo.
   final DateTime Function() agora;

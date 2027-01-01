@@ -132,6 +132,17 @@ class TelaAjustes extends StatelessWidget {
             value: preferencias.ocultarValores,
             onChanged: preferencias.ocultar,
           ),
+          if (sessao.janela.existe)
+            SwitchListTile(
+              key: const Key('proteger_da_captura'),
+              contentPadding: const .symmetric(horizontal: 20),
+              title: const Text('Proteger da captura de tela'),
+              subtitle: const Text(
+                'Foto da tela, gravação e acesso remoto veem a janela preta.',
+              ),
+              value: preferencias.protegerDaCaptura,
+              onChanged: preferencias.escolherProtecao,
+            ),
           if (!exemplo) ...[
             titulo('Backup'),
             ListTile(

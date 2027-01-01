@@ -98,6 +98,7 @@ class Preferencias extends ChangeNotifier {
 
   ThemeMode _modo = ThemeMode.system;
   bool _ocultarValores = false;
+  bool _protegerDaCaptura = true;
   bool _biometria = false;
   bool _fraseConferida = false;
   Set<String> _dispensadas = {};
@@ -122,6 +123,9 @@ class Preferencias extends ChangeNotifier {
 
   /// Os valores aparecem como bolinhas ate' quem usa pedir para ver.
   bool get ocultarValores => _ocultarValores;
+
+  /// No computador, a foto da tela e o compartilhamento veem a janela preta. Ligado ate' quem usa desligar.
+  bool get protegerDaCaptura => _protegerDaCaptura;
 
   /// Quem usa ligou a abertura por biometria.
   bool get biometria => _biometria;
@@ -170,6 +174,7 @@ class Preferencias extends ChangeNotifier {
       orElse: () => ThemeMode.system,
     );
     _ocultarValores = v['ocultar_valores'] == true;
+    _protegerDaCaptura = v['proteger_da_captura'] != false;
     _biometria = v['biometria'] == true;
     _fraseConferida = v['frase_conferida'] == true;
     final dispensadas = v['sugestoes_dispensadas'];
@@ -251,6 +256,7 @@ class Preferencias extends ChangeNotifier {
     final valores = {
       'modo': _modo.name,
       'ocultar_valores': _ocultarValores,
+      'proteger_da_captura': _protegerDaCaptura,
       'biometria': _biometria,
       'frase_conferida': _fraseConferida,
       'sugestoes_dispensadas': _dispensadas.toList(),
@@ -309,6 +315,9 @@ class Preferencias extends ChangeNotifier {
 
   Future<void> ocultar(bool ocultar) =>
       _mudarGosto(() => _ocultarValores = ocultar, 'dos valores a mostra');
+
+  Future<void> escolherProtecao(bool proteger) =>
+      _mudarGosto(() => _protegerDaCaptura = proteger, 'da captura de tela');
 
   /// A falha ao gravar volta a quem pediu: a `Sessao` desfaz o cofre.
   Future<void> usarBiometria(bool usar) => _mudar(() => _biometria = usar);

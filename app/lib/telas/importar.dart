@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
@@ -15,26 +16,37 @@ import '../uma_vez.dart';
 import 'caixa.dart';
 import 'escolhas.dart';
 
-/// Abre a importacao de um extrato. [daCaixa]: aberta de dentro da caixa, que esta' embaixo e se rele sozinha.
+/// Abre a importacao de um extrato. [daCaixa]: aberta de dentro da caixa, que esta' embaixo e se rele sozinha. [solto]: o
+/// arquivo que soltaram na janela, lido ao abrir.
 Future<void> abrirImportar(
   BuildContext context,
   Sessao sessao, {
   bool daCaixa = false,
+  String? solto,
 }) => Navigator.of(context).push<void>(
   MaterialPageRoute(
-    builder: (_) => TelaImportar(sessao: sessao, daCaixa: daCaixa),
+    builder: (_) =>
+        TelaImportar(sessao: sessao, daCaixa: daCaixa, solto: solto),
   ),
 );
 
 /// Importar um extrato do banco: escolher o arquivo, conferir as colunas da planilha, dizer em que conta entra
 /// cada conta do arquivo e ver o resumo. Nada e' lancado aqui: as linhas novas vao para a caixa "A confirmar".
 class TelaImportar extends StatefulWidget {
-  const TelaImportar({super.key, required this.sessao, this.daCaixa = false});
+  const TelaImportar({
+    super.key,
+    required this.sessao,
+    this.daCaixa = false,
+    this.solto,
+  });
 
   final Sessao sessao;
 
   /// A caixa esta' embaixo: "Ver o que chegou" so' volta para ela, em vez de abrir outra.
   final bool daCaixa;
+
+  /// O caminho do arquivo solto na janela, lido assim que a tela abre.
+  final String? solto;
 
   @override
   State<TelaImportar> createState() => _EstadoDaImportacao();
@@ -52,9 +64,38 @@ class _EstadoDaImportacao extends State<TelaImportar> with UmaDeCadaVez {
 
   Sessao get _sessao => widget.sessao;
 
-  Future<void> _escolher() => umaVez(() async {
+  @override
+  void initState() {
+    super.initState();
+    _sessao.janela.receber(this, _receber);
+    final solto = widget.solto;
+    if (solto == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_lerSolto(solto));
+    });
+  }
+
+  @override
+  void dispose() {
+    _sessao.janela.largar(this);
+    super.dispose();
+  }
+
+  /// Outro arquivo solto com a importacao aberta: vale como escolher outro.
+  bool _receber(String caminho) {
+    if (ocupado || !(ModalRoute.of(context)?.isCurrent ?? false)) return false;
+    unawaited(_lerSolto(caminho));
+    return true;
+  }
+
+  Future<void> _lerSolto(String caminho) =>
+      _lerDe(() => _sessao.arquivos.extratoSolto(caminho));
+
+  Future<void> _escolher() => _lerDe(_sessao.arquivos.extrato);
+
+  Future<void> _lerDe(Future<Uint8List?> Function() origem) => umaVez(() async {
     setState(() => _erro = null);
-    final bytes = await _sessao.arquivos.extrato();
+    final bytes = await origem();
     if (bytes == null) return;
     final lido = await _sessao.nucleo.lerArquivo(_sessao.espaco, bytes);
     if (!mounted) return;

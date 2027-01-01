@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:gaiafin/aplicativo.dart';
 import 'package:gaiafin/arquivo.dart';
 import 'package:gaiafin/backup.dart';
+import 'package:gaiafin/janela.dart';
 import 'package:gaiafin/nucleo.dart' show Falha;
 import 'package:gaiafin/preferencias.dart';
 import 'package:gaiafin/qr.dart';
@@ -30,6 +31,14 @@ const String pin = '13579024';
 class ArquivosDeMentira implements EscolherArquivo {
   Uint8List? proximo;
   int pedidos = 0;
+
+  /// O que os arquivos soltos na janela tem, pelo caminho; o que nao esta' aqui nao se deixa ler.
+  final soltos = <String, Uint8List>{};
+
+  @override
+  Future<Uint8List> extratoSolto(String caminho) async =>
+      soltos[caminho] ??
+      (throw const Falha(codigo: 'arquivo.falha', esperaS: 0));
 
   @override
   Future<Uint8List?> extrato() async {
@@ -168,7 +177,8 @@ class DestinoDeMentira implements DestinoDoBackup {
 
 /// O aplicativo montado sobre o nucleo de mentira, com o relogio na mao do teste.
 class Banca {
-  Banca({bool biometria = false}) : cofre = CofreDeMentira(pronto: biometria) {
+  Banca({bool biometria = false, this.janela})
+    : cofre = CofreDeMentira(pronto: biometria) {
     preferencias = Preferencias(armazem);
     // a sessao fala com o nucleo pelo hostil (respostas fora de ordem); o teste le o de mentira direto
     sessao = Sessao(
@@ -178,6 +188,7 @@ class Banca {
       arquivos: arquivos,
       destino: destino,
       avisos: avisos,
+      janela: janela,
       agora: () => agora,
       abrirFoto: (foto) => abrirFoto(foto),
       abrirEndereco: (endereco) async {
@@ -186,6 +197,9 @@ class Banca {
       },
     );
   }
+
+  /// A janela do computador; sem ela, como no telefone.
+  final Janela? janela;
 
   /// Os enderecos que o aplicativo mandou abrir no navegador, e se o navegador abre.
   final enderecosAbertos = <Uri>[];
@@ -217,11 +231,12 @@ Future<Banca> montar(
   bool comBanco = false,
   bool biometria = false,
   String? senha,
+  Janela? janela,
 }) async {
   tester.view.physicalSize = tamanho;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  final banca = Banca(biometria: biometria);
+  final banca = Banca(biometria: biometria, janela: janela);
   if (comBanco) {
     await banca.sessao.criar(senha ?? pin, senha == null ? .pin : .senha);
     await banca.nucleo.fechar();

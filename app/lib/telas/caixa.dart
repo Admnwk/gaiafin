@@ -2,6 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../a_vista.dart';
@@ -47,13 +49,22 @@ class _EstadoDaCaixa extends State<TelaCaixa> with UmaDeCadaVez {
   void initState() {
     super.initState();
     _sessao.addListener(_aoMudarASessao);
+    _sessao.janela.receber(this, _receber);
     _aoMudarASessao();
   }
 
   @override
   void dispose() {
     _sessao.removeListener(_aoMudarASessao);
+    _sessao.janela.largar(this);
     super.dispose();
+  }
+
+  /// O extrato solto na janela com a caixa na frente abre a importacao por cima dela.
+  bool _receber(String caminho) {
+    if (ocupado || !(ModalRoute.of(context)?.isCurrent ?? false)) return false;
+    unawaited(abrirImportar(context, _sessao, daCaixa: true, solto: caminho));
+    return true;
   }
 
   void _aoMudarASessao() {

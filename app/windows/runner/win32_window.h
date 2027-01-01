@@ -36,8 +36,9 @@ class Win32Window {
   // |Show| is called. Returns true if the window was created successfully.
   bool Create(const std::wstring& title, const Point& origin, const Size& size);
 
-  // Show the current window. Returns true if the window was successfully shown.
-  bool Show();
+  // Show the current window the way |show_command| says (SW_SHOWNORMAL,
+  // SW_SHOWMAXIMIZED). Returns true if the window was successfully shown.
+  bool Show(int show_command);
 
   // Release OS resources associated with window.
   void Destroy();
