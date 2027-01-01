@@ -562,7 +562,7 @@ fn a_jornada_de_lancar_e_achar_pela_ponte() {
             None,
             conta_de("  ", TipoDeConta::Corrente, 0)
         )),
-        "texto.invalido"
+        "registro.incompleto"
     );
     assert_eq!(
         codigo(salvar_conta(

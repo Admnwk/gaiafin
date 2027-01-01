@@ -1259,12 +1259,28 @@ fn a_troca_para_o_wal_espera_a_leitura_de_outra_conexao_acabar() {
     let pasta = pasta();
     let caminho = pasta.path().join("banco.db");
     banco_sem_wal(&caminho, [5u8; 32]);
+    // quanto esta maquina leva, agora, para abrir sem ninguem na frente: a espera abaixo e' bem maior que isso, senao a
+    // maquina ocupada soltaria a trava antes de a abertura chegar a ela
+    let inicio = std::time::Instant::now();
+    drop(Banco::abrir(&caminho, &Chave::de_bytes([5u8; 32])).expect("medir"));
+    let sozinha = inicio.elapsed();
+    banco_sem_wal(&caminho, [5u8; 32]);
     let leitor = leitor_com_a_trava(&caminho, [5u8; 32]);
+    let (comecou, espera) = std::sync::mpsc::channel();
     let abrindo = {
         let caminho = caminho.clone();
-        std::thread::spawn(move || Banco::abrir(&caminho, &Chave::de_bytes([5u8; 32])).map(drop))
+        std::thread::spawn(move || {
+            comecou.send(()).expect("avisar");
+            Banco::abrir(&caminho, &Chave::de_bytes([5u8; 32])).map(drop)
+        })
     };
-    std::thread::sleep(std::time::Duration::from_millis(300));
+    espera.recv().expect("a abertura comecou");
+    // o teto fica longe dos ~5 s em que a abertura desiste
+    std::thread::sleep((sozinha * 5).clamp(
+        std::time::Duration::from_millis(300),
+        std::time::Duration::from_secs(3),
+    ));
+    assert!(!abrindo.is_finished(), "abriu com a trava presa");
     leitor.execute_batch("COMMIT").expect("soltar a trava");
     assert_eq!(abrindo.join().expect("thread"), Ok(()));
     drop(leitor);

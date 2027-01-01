@@ -22,11 +22,12 @@ pub const SIMBOLO_MAXIMO: usize = 24;
 /// O nome pronto para gravar: sem espacos nas pontas nem caractere invisivel.
 ///
 /// # Errors
-/// [`Invalido::Texto`] se ficar vazio, passar de [`NOME_MAXIMO`] caracteres ou tiver caractere de controle.
+/// [`Invalido::Incompleto`] se ficar vazio; [`Invalido::Texto`] se passar de [`NOME_MAXIMO`] caracteres ou tiver
+/// caractere de controle.
 pub fn nome(texto: &str) -> Result<String, Invalido> {
     let limpo = limpar(texto, NOME_MAXIMO)?;
     if limpo.is_empty() {
-        return Err(Invalido::Texto);
+        return Err(Invalido::Incompleto);
     }
     Ok(limpo)
 }

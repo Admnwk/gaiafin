@@ -361,6 +361,27 @@ fn formato_mais_novo_e_teto_sao_recusados_no_cabecalho() {
     let bytes = backup(&origem, &chave);
     let mais_novo = com_cabecalho(&bytes, |c| c["versao"] = 2.into());
     assert_eq!(resumo(&mais_novo).map(|_| ()), Err(Erro::VersaoMaisNova));
+    // o formato novo pode ter trocado os campos: ainda assim quem le diz que falta atualizar, e nao que estragou
+    let outros_campos = com_cabecalho(&bytes, |c| {
+        *c = serde_json::json!({ "versao": 2, "tamanho": "em blocos" });
+    });
+    assert_eq!(
+        resumo(&outros_campos).map(|_| ()),
+        Err(Erro::VersaoMaisNova)
+    );
+    for sem_versao in [
+        serde_json::json!({}),
+        serde_json::json!({ "versao": "2" }),
+        serde_json::json!({ "versao": 0 }),
+        serde_json::json!({ "versao": 1 }),
+    ] {
+        let estragado = com_cabecalho(&bytes, |c| *c = sem_versao.clone());
+        assert_eq!(
+            resumo(&estragado).map(|_| ()),
+            Err(Erro::CopiaIlegivel),
+            "{sem_versao}"
+        );
+    }
     let antigo = com_cabecalho(&bytes, |c| c["versao"] = 0.into());
     assert_eq!(resumo(&antigo).map(|_| ()), Err(Erro::CopiaIlegivel));
     let grande = com_cabecalho(&bytes, |c| c["tamanho"] = (copia::TETO_BYTES + 1).into());

@@ -447,9 +447,11 @@ mixin _Importacao on _Regras {
     )) {
       throw const Falha(codigo: 'importar.moeda', esperaS: 0);
     }
-    for (final (vez, d) in destinos.indexed) {
-      // cada conta entra por si: se a segunda falha, a primeira ja' entrou
+    // o arquivo entra inteiro ou nao entra
+    for (final d in destinos) {
       _contaViva(espaco, d.conta);
+    }
+    for (final (vez, d) in destinos.indexed) {
       final linhas = lido.contas[d.indice].linhas;
       final plano = planejar(linhas, _vistas(d.conta));
       final importacao = _novoId();

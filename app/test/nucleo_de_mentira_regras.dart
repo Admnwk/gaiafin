@@ -46,7 +46,7 @@ mixin _Regras {
 
   static String _nome(String texto) {
     final limpo = _limpo(texto, 60);
-    if (limpo.isEmpty) throw _recusa('texto.invalido');
+    if (limpo.isEmpty) throw _recusa('registro.incompleto');
     return limpo;
   }
 

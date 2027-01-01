@@ -155,6 +155,28 @@ mixin _Rascunhos on _Regras {
     return melhor;
   }
 
+  /// Onde esta' inteiro na linha o nome de varias palavras de uma conta: o mais longo; no empate, o primeiro.
+  static (int, int)? _nomeDeVariasPalavras(
+    List<String> dobradas,
+    List<Conta> contas,
+  ) {
+    (int, int)? achado;
+    for (final c in contas) {
+      final partes = paraBusca(c.dados.nome).split(RegExp(r'\s+'));
+      final n = partes.length;
+      if (n < 2) continue;
+      for (var i = 0; i + n <= dobradas.length; i++) {
+        if (dobradas.sublist(i, i + n).join(' ') != partes.join(' ')) continue;
+        final tamanho = achado == null ? 0 : achado.$2 - achado.$1;
+        if (n > tamanho || (n == tamanho && i < achado!.$1)) {
+          achado = (i, i + n);
+        }
+        break;
+      }
+    }
+    return achado;
+  }
+
   Rascunho _interpretar(
     String espaco,
     String linha, {
@@ -198,10 +220,21 @@ mixin _Rascunhos on _Regras {
       }
     }
 
-    (_Parecido, int, String)? daConta;
+    final dobradas = palavras.map(paraBusca).toList();
+    // a faixa das palavras da conta: do primeiro numero ate' antes do segundo
+    (_Parecido, (int, int), String)? daConta;
     (_Parecido, String)? daCategoria;
-    for (final (n, inteira) in palavras.indexed) {
-      final palavra = paraBusca(inteira);
+    final inteiro = comConta ? null : _nomeDeVariasPalavras(dobradas, contas);
+    if (inteiro != null) {
+      final achada = _maisParecida(
+        dobradas.sublist(inteiro.$1, inteiro.$2).join(' '),
+        contas.map((c) => (c.id, c.dados.nome)),
+        (m) => m.conta,
+      )!;
+      daConta = (achada.$1, inteiro, achada.$2);
+    }
+    for (final (n, palavra) in dobradas.indexed) {
+      if (inteiro != null && n >= inteiro.$1 && n < inteiro.$2) continue;
       var conta = comConta
           ? null
           : _maisParecida(
@@ -220,7 +253,7 @@ mixin _Rascunhos on _Regras {
       if (conta != null &&
           (categoria == null || conta.$1.index > categoria.$1.index)) {
         if (daConta == null || conta.$1.index > daConta.$1.index) {
-          daConta = (conta.$1, n, conta.$2);
+          daConta = (conta.$1, (n, n + 1), conta.$2);
         }
       } else if (categoria != null &&
           (daCategoria == null || categoria.$1.index > daCategoria.$1.index)) {
@@ -230,10 +263,12 @@ mixin _Rascunhos on _Regras {
 
     var conta = daConta?.$3;
     var categoria = daCategoria?.$2;
-    final inteira = [
-      for (final (n, p) in palavras.indexed)
-        if (n != daConta?.$2) p,
-    ].join(' ');
+    var (de, ate) = daConta?.$2 ?? (0, 0);
+    // a palavra de ligacao colada antes da conta sai com ela
+    while (de > 0 && _ligacoes.contains(dobradas[de - 1])) {
+      de--;
+    }
+    final inteira = [...palavras.take(de), ...palavras.skip(ate)].join(' ');
     final descricao = String.fromCharCodes(inteira.runes.take(200));
     if (categoria == null && descricao.isNotEmpty) {
       final dobrada = paraBusca(descricao);

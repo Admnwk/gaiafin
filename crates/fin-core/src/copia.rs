@@ -77,6 +77,12 @@ struct Cabecalho {
     senha: Option<Embrulho>,
 }
 
+/// O unico campo que toda versao do cabecalho tem.
+#[derive(Deserialize)]
+struct SoAVersao {
+    versao: u32,
+}
+
 /// O que o cabecalho de um backup diz. Antes de abrir o backup, nada disso esta' conferido: serve para mostrar a
 /// quem escolhe o arquivo, nao para decidir.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -456,13 +462,15 @@ fn partes(bytes: &[u8]) -> Result<Partes<'_>, Erro> {
         return Err(Erro::CopiaIlegivel);
     }
     let (texto, cifrado) = resto.split_at(tamanho);
-    let cabecalho: Cabecalho = serde_json::from_slice(texto).map_err(|_| Erro::CopiaIlegivel)?;
-    if cabecalho.versao > VERSAO {
+    // a versao antes do resto: a mais nova pode ter outros campos, e o que falta e' atualizar o programa
+    let SoAVersao { versao } = serde_json::from_slice(texto).map_err(|_| Erro::CopiaIlegivel)?;
+    if versao > VERSAO {
         return Err(Erro::VersaoMaisNova);
     }
-    if cabecalho.versao != VERSAO {
+    if versao != VERSAO {
         return Err(Erro::CopiaIlegivel);
     }
+    let cabecalho: Cabecalho = serde_json::from_slice(texto).map_err(|_| Erro::CopiaIlegivel)?;
     if cabecalho.tamanho > TETO_BYTES {
         return Err(Erro::CopiaGrande);
     }

@@ -288,7 +288,7 @@ fn fonte_recusa_pacote_estranho_e_conta_que_nao_existe_e_troca_a_conta() {
     }
     assert_eq!(
         b.banco.guardar_fonte(PACOTE, corrente.id, " ", true),
-        Err(Erro::Invalido(Invalido::Texto))
+        Err(Erro::Invalido(Invalido::Incompleto))
     );
     assert_eq!(
         b.banco

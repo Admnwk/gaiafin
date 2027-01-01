@@ -22,7 +22,7 @@ Future<void> _trocarDeTipo(Cena c, String conta, TipoDeConta tipo) async {
 
 final casosDosRegistros = <Caso>[
   // ------------------------------------------------------------ contas e categorias
-  Caso('conta sem nome', 'texto.invalido', (c) => c.conta('  ')),
+  Caso('conta sem nome', 'registro.incompleto', (c) => c.conta('  ')),
   Caso(
     'conta com nome longo demais',
     'texto.invalido',
@@ -75,7 +75,7 @@ final casosDosRegistros = <Caso>[
     await c.n.excluir(.conta, conta.id);
     await c.n.salvarConta(c.espaco, conta, c.dadosDaConta('Outra'));
   }),
-  Caso('categoria sem nome', 'texto.invalido', (c) => c.categoria(' ')),
+  Caso('categoria sem nome', 'registro.incompleto', (c) => c.categoria(' ')),
   Caso('categoria com mae inexistente', 'registro.referencia', (c) {
     return c.categoria('Feira', pai: ninguem);
   }),
@@ -213,6 +213,48 @@ final casosDosRegistros = <Caso>[
   ) async {
     await c.transferir(await c.conta(), ninguem);
   }),
+  Caso('os limites das telas sao os do nucleo', 'ok ok ok ok', (c) async {
+    Future<String> noLimite(int maximo, Future<Object> Function(int) f) async {
+      await f(maximo);
+      try {
+        await f(maximo + 1);
+        return 'aceitou ${maximo + 1}';
+      } on Falha {
+        return 'ok';
+      }
+    }
+
+    final conta = await c.conta();
+    final compra = await _compra(c);
+    return [
+      await noLimite(nomeMaximo, (n) => c.conta('a' * n)),
+      await noLimite(nomeMaximo, (n) => c.categoria('b' * n)),
+      await noLimite(
+        descricaoMaxima,
+        (n) => c.lancar(conta, descricao: 'c' * n),
+      ),
+      await noLimite(parcelasMaximas, (n) => c.n.parcelar(c.espaco, compra, n)),
+    ].join(' ');
+  }),
+  Caso(
+    'no mes curto a fatura fecha na vespera do vencimento',
+    '2026-02-27 2026-02-28 2026-03-30 2026-03-31',
+    (c) async {
+      final visa = await c.n.salvarConta(
+        c.espaco,
+        null,
+        c.dadosDaConta('Visa', tipo: .cartao, fecha: 30, vence: 31),
+      );
+      await c.lancar(visa.id, data: '2026-02-26');
+      await c.lancar(visa.id, data: '2026-02-27');
+      final faturas = (await c.n.cartao(visa.id, '2026-02-27')).faturas;
+      return [
+        for (final mes in ['2026-02', '2026-03'])
+          for (final f in faturas.where((f) => f.mes == mes && f.valor == 1000))
+            '${f.fechamento} ${f.vencimento}',
+      ].join(' ');
+    },
+  ),
   Caso('parcelar em uma vez', 'lancamento.parcela', (c) async {
     await c.n.parcelar(c.espaco, await _compra(c), 1);
   }),
@@ -457,7 +499,7 @@ final casosDosRegistros = <Caso>[
     final filha = await c.categoria('Feira', pai: mae.id);
     await c.n.definirTeto(c.espaco, filha.id, 1000, '2026-12');
   }),
-  Caso('meta sem nome', 'texto.invalido', (c) async {
+  Caso('meta sem nome', 'registro.incompleto', (c) async {
     await c.meta(await c.conta(), nome: ' ');
   }),
   Caso('meta de alvo zero', 'meta.campos', (c) async {

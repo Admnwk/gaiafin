@@ -129,7 +129,7 @@ final casosDaGuarda = <CasoDaGuarda>[
   CasoDaGuarda('excluir com a sessao fechada', 'sessao.fechada', (n) async {
     await n.excluir(.conta, ninguem);
   }),
-  CasoDaGuarda('espaco sem nome', 'texto.invalido', (n) async {
+  CasoDaGuarda('espaco sem nome', 'registro.incompleto', (n) async {
     await n.criarGuarda(pin, .pin);
     await n.criarEspaco(' ', .pessoal);
   }),
@@ -300,7 +300,7 @@ final casosDaGuarda = <CasoDaGuarda>[
     final bytes = await n.fazerBackup();
     await n.restaurarNaPrimeiraVez(bytes, .frase, frase, '11111111', .pin);
   }),
-  CasoDaGuarda('comeco com o nome vazio', 'texto.invalido', (n) async {
+  CasoDaGuarda('comeco com o nome vazio', 'registro.incompleto', (n) async {
     await n.criarGuarda(pin, .pin);
     await n.garantirComeco(' ', _primeira, const []);
   }),
@@ -323,7 +323,7 @@ final casosDaGuarda = <CasoDaGuarda>[
   }),
   CasoDaGuarda(
     'comeco com a parte sem nome nao deixa nada',
-    'texto.invalido 0',
+    'registro.incompleto 0',
     (n) async {
       await n.criarGuarda(pin, .pin);
       const categoria = CategoriaDeComeco(

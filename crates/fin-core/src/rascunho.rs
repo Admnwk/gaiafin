@@ -13,8 +13,9 @@
 //! 2. cada outra palavra e' comparada com os nomes das contas e das categorias em uso no espaco; a mais parecida
 //!    com uma conta escolhe a conta e sai da descricao, a mais parecida com uma categoria escolhe a categoria e
 //!    fica na descricao. Antes do valor, a palavra so' escolhe a conta se for o nome inteiro dela (`conta de luz
-//!    120` nao escolhe a `Conta azul`); depois do valor basta uma palavra do nome ou o comeco dela. Palavra de
-//!    ligacao (`de`, `com`, `para`) nao escolhe nada;
+//!    120` nao escolhe a `Conta azul`); depois do valor basta uma palavra do nome ou o comeco dela. O nome de varias
+//!    palavras escrito inteiro (`conta azul`) ganha de todas. Palavra de ligacao (`de`, `com`, `para`) nao escolhe nada,
+//!    e a que esta' antes da conta sai com ela (`cinema 30 com carteira`);
 //! 3. o que sobra e' a descricao;
 //! 4. sem categoria, vale a do ultimo lancamento com a mesma descricao (e a conta dele, se faltar conta);
 //! 5. sem conta, vale a do ultimo lancamento criado.
@@ -27,6 +28,7 @@ use crate::Erro;
 use fin_tipos::texto::{para_busca, DESCRICAO_MAXIMA};
 use fin_tipos::{Categoria, Conta, Dinheiro, Id, Natureza};
 use rusqlite::OptionalExtension;
+use std::ops::Range;
 
 /// O menor trecho que vale como comeco do nome de uma conta ou de uma categoria.
 const COMECO_MINIMO: usize = 4;
@@ -175,14 +177,47 @@ fn e_dinheiro(palavras: &[&str], i: usize, e_nome: impl Fn(&str) -> bool) -> boo
 }
 
 /// As palavras que sobram, sem as das posicoes tiradas, no tamanho de uma descricao.
-fn juntar(palavras: &[&str], tiradas: &[Option<usize>]) -> String {
+fn juntar(palavras: &[&str], tiradas: &Range<usize>) -> String {
     let ficam: Vec<&str> = palavras
         .iter()
         .enumerate()
-        .filter(|(i, _)| !tiradas.contains(&Some(*i)))
+        .filter(|(i, _)| !tiradas.contains(i))
         .map(|(_, p)| *p)
         .collect();
     ficam.join(" ").chars().take(DESCRICAO_MAXIMA).collect()
+}
+
+/// Onde esta' escrito inteiro, palavra por palavra, o nome de mais de uma palavra de uma conta: o mais longo; de dois do
+/// mesmo tamanho, o primeiro da linha. `dobradas` sao as palavras da linha, ja' dobradas.
+fn nome_de_varias_palavras(dobradas: &[String], contas: &[Conta]) -> Option<Range<usize>> {
+    let mut achado: Option<Range<usize>> = None;
+    for conta in contas {
+        let nome = para_busca(&conta.nome);
+        let partes: Vec<&str> = nome.split_whitespace().collect();
+        if partes.len() < 2 {
+            continue;
+        }
+        let Some(i) = dobradas.windows(partes.len()).position(|w| w == partes) else {
+            continue;
+        };
+        if achado
+            .as_ref()
+            .is_none_or(|a| partes.len() > a.len() || (partes.len() == a.len() && i < a.start))
+        {
+            achado = Some(i..i + partes.len());
+        }
+    }
+    achado
+}
+
+/// As palavras da conta com as de ligacao coladas antes dela.
+fn com_a_ligacao(dobradas: &[String], conta: Range<usize>) -> Range<usize> {
+    let soltas = dobradas[..conta.start]
+        .iter()
+        .rev()
+        .take_while(|p| LIGACOES.contains(&p.as_str()))
+        .count();
+    conta.start - soltas..conta.end
 }
 
 /// A linha com `,00` no numero da posicao `i` (que so' tem digitos: o resto ja' e' dinheiro com certeza).
@@ -266,9 +301,24 @@ impl Banco {
         }
         let dobradas: Vec<String> = palavras.iter().map(|p| para_busca(p)).collect();
 
-        let mut da_conta: Option<(Parecido, usize, Id)> = None;
+        let mut da_conta: Option<(Parecido, Range<usize>, Id)> = None;
         let mut da_categoria: Option<(Parecido, Id)> = None;
+        if let Some(onde) = nome_de_varias_palavras(&dobradas, &contas).filter(|_| !escolhido.conta)
+        {
+            // mais de uma conta com o mesmo nome: a usada por ultimo, como nas outras
+            let nome = dobradas[onde.clone()].join(" ");
+            da_conta = self
+                .mais_parecida(&nome, &contas, |c| (c.id, c.nome.as_str()), "conta_id")?
+                .map(|(quanto, id)| (quanto, onde, id));
+        }
         for (i, palavra) in dobradas.iter().enumerate() {
+            // as palavras do nome da conta falam dela, e nao do que foi comprado
+            if da_conta
+                .as_ref()
+                .is_some_and(|(_, onde, _)| onde.len() > 1 && onde.contains(&i))
+            {
+                continue;
+            }
             // antes do valor a palavra fala do que foi comprado: so' escolhe a conta se for o nome inteiro dela
             let conta = self
                 .mais_parecida(palavra, &contas, |c| (c.id, c.nome.as_str()), "conta_id")?
@@ -288,8 +338,11 @@ impl Banco {
             };
             if e_conta {
                 if let Some((quanto, id)) = conta {
-                    if da_conta.is_none_or(|(melhor, _, _)| quanto > melhor) {
-                        da_conta = Some((quanto, i, id));
+                    if da_conta
+                        .as_ref()
+                        .is_none_or(|(melhor, _, _)| quanto > *melhor)
+                    {
+                        da_conta = Some((quanto, i..i + 1, id));
                     }
                 }
             } else if let Some((quanto, id)) = categoria {
@@ -299,9 +352,11 @@ impl Banco {
             }
         }
 
-        let mut conta = da_conta.map(|(_, _, id)| id);
+        let mut conta = da_conta.as_ref().map(|(_, _, id)| *id);
         let mut categoria = da_categoria.map(|(_, id)| id);
-        let descricao = juntar(&palavras, &[da_conta.map(|(_, i, _)| i)]);
+        // CALADO-OK: sem conta na linha nada sai da descricao
+        let da_linha = da_conta.map_or(0..0, |(_, onde, _)| com_a_ligacao(&dobradas, onde));
+        let descricao = juntar(&palavras, &da_linha);
 
         if categoria.is_none() && !descricao.is_empty() {
             if let Some((conta_antiga, categoria_antiga)) =

@@ -1,0 +1,5 @@
+# Os testes da ponte criam uma guarda cada um, e a derivacao padrao do PIN (64 MiB, tres voltas) somava minutos. Com isto os
+# testes usam o piso do Argon2id. So' vale para o que o cargo roda, e a compilacao de entrega nem tem esse desvio
+# (`fin-ffi`, `guarda_da`): o aplicativo nasce sempre no custo padrao.
+[env]
+GAIAFIN_TESTE_NO_PISO = "1"

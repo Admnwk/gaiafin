@@ -663,3 +663,31 @@ fn a_linha_mandada_de_novo_com_outro_valor_diz_o_valor_de_antes() {
     );
     assert!(confirmar_item(final_.id, sem_ajuste(None)).is_ok());
 }
+
+/// O arquivo de varias contas entra inteiro ou nao entra: se a segunda conta falha, a primeira nao fica.
+#[test]
+fn arquivo_de_varias_contas_entra_inteiro_ou_nao_entra() {
+    let (_b, espaco) = bancada();
+    let corrente = conta(&espaco, "Corrente", TipoDeConta::Corrente);
+    let visa = conta(&espaco, "Visa", TipoDeConta::Cartao);
+    excluir(TipoDeRegistro::Conta, visa.clone()).expect("excluir");
+    let importar = || {
+        importar_arquivo(
+            espaco.clone(),
+            DUAS_CONTAS.to_vec(),
+            None,
+            vec![destino(0, &corrente), destino(1, &visa)],
+        )
+    };
+    assert_eq!(codigo(importar()), "registro.referencia");
+    assert!(caixa(espaco.clone()).expect("caixa").is_empty());
+    let lido = ler_arquivo(espaco.clone(), DUAS_CONTAS.to_vec(), None).expect("ler");
+    assert!(lido.ja_importado.is_empty(), "nada foi importado");
+    assert_eq!(
+        lido.contas[0].conta_lembrada, None,
+        "nem a conta se lembra do que nao entrou"
+    );
+    restaurar(TipoDeRegistro::Conta, visa.clone()).expect("restaurar");
+    let feitas = importar().expect("importar");
+    assert_eq!(feitas.iter().map(|r| r.novas).collect::<Vec<_>>(), [2, 2]);
+}

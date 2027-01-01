@@ -632,7 +632,7 @@ fn numero_que_pode_ser_do_nome_vira_duvida_e_nao_valor() {
     }
     assert_eq!(
         le("feira 50 da carteira"),
-        Ok(r(-5000, Some(k.carteira), Some(k.feira), "feira da"))
+        Ok(r(-5000, Some(k.carteira), Some(k.feira), "feira"))
     );
     // a duvida leva o sinal da categoria, a conta pelo nome inteiro sai da descricao e fica na linha
     assert_eq!(
@@ -759,5 +759,84 @@ fn aceita_a_duvida_a_conta_escrita_depois_do_numero_continua_valendo() {
     assert_eq!(
         b.banco.interpretar(k.id, &duvida.linha),
         Ok(r(-3000, Some(k.conta_azul), None, "cinema shopping"))
+    );
+}
+
+/// `cinema 30 com carteira`: a palavra que ligava a conta ao resto sai com ela.
+#[test]
+fn a_palavra_de_ligacao_antes_da_conta_sai_com_ela() {
+    let mut b = bancada();
+    let k = casa(&mut b.banco);
+    for (linha, conta, categoria, descricao) in [
+        ("cinema 30 com carteira", k.carteira, None, "cinema"),
+        ("cinema 30 na carteira", k.carteira, None, "cinema"),
+        ("cinema na carteira 30", k.carteira, None, "cinema"),
+        ("cinema 30 com a carteira", k.carteira, None, "cinema"),
+        ("com carteira 30", k.carteira, None, ""),
+        // so' a que esta' colada na conta
+        (
+            "presente de natal 30 carteira",
+            k.carteira,
+            None,
+            "presente de natal",
+        ),
+        (
+            "mercado 30 com azul",
+            k.conta_azul,
+            Some(k.mercado),
+            "mercado",
+        ),
+    ] {
+        assert_eq!(
+            b.banco.interpretar(k.id, linha),
+            Ok(r(-3000, Some(conta), categoria, descricao)),
+            "{linha}"
+        );
+    }
+}
+
+/// O nome de varias palavras escrito inteiro escolhe a conta dele, e sai inteiro da descricao: palavra por palavra,
+/// `conta` servia a todas as contas e `azul` ficava no texto.
+#[test]
+fn o_nome_de_varias_palavras_escolhe_a_conta_certa_e_sai_inteiro() {
+    let mut b = bancada();
+    let k = casa(&mut b.banco);
+    let verde = conta(&mut b.banco, k.id, "Conta verde").id;
+    let da_casa = conta(&mut b.banco, k.id, "Cartão da casa").id;
+    lancar(&mut b.banco, k.id, verde, None, "padaria");
+    for (linha, conta, descricao) in [
+        ("cinema 30 conta azul", k.conta_azul, "cinema"),
+        ("cinema 30 CONTA AZUL", k.conta_azul, "cinema"),
+        ("cinema 30 na conta verde", verde, "cinema"),
+        ("conta azul cinema 30", k.conta_azul, "cinema"),
+        ("cinema 30 com cartao da casa", da_casa, "cinema"),
+        ("conta azul 30", k.conta_azul, ""),
+    ] {
+        assert_eq!(
+            b.banco.interpretar(k.id, linha),
+            Ok(r(-3000, Some(conta), None, descricao)),
+            "{linha}"
+        );
+    }
+    // fora de ordem nao e' o nome
+    assert_eq!(
+        b.banco
+            .interpretar(k.id, "azul conta 30")
+            .map(|r| r.descricao),
+        Ok("azul conta".to_string())
+    );
+    // a conta ja' escolhida na tela: o texto fica como foi escrito
+    assert_eq!(
+        b.banco
+            .interpretar_com(
+                k.id,
+                "cinema 30 conta azul",
+                Escolhido {
+                    valor: false,
+                    conta: true
+                }
+            )
+            .map(|r| r.descricao),
+        Ok("cinema conta azul".to_string())
     );
 }

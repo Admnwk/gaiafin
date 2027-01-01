@@ -790,6 +790,220 @@ fn itens_pendentes(con: &Connection, espaco: Id) -> Result<Vec<ItemDaCaixa>, Err
         .collect()
 }
 
+/// Uma conta do arquivo importado e a conta do aplicativo em que as linhas dela entram.
+#[derive(Debug, Clone, Copy)]
+pub struct ContaDoArquivo<'a> {
+    /// A conta do aplicativo.
+    pub conta: Id,
+    /// O numero da conta no banco, se o arquivo traz.
+    pub numero: Option<&'a str>,
+    /// As linhas dela.
+    pub linhas: &'a [Linha],
+}
+
+/// Grava as linhas novas de uma conta na caixa, dentro da transacao aberta ([`Banco::importar`]).
+#[allow(clippy::too_many_arguments)]
+fn importar_na(
+    con: &Connection,
+    agora: i64,
+    espaco: Id,
+    conta: Id,
+    formato: Formato,
+    arquivo: &[u8],
+    linhas: &[Linha],
+    nao_lidas: &[NaoLida],
+) -> Result<Importacao, Erro> {
+    let conta: Conta = vivo_no_espaco(con, conta, espaco)?;
+    let do_extrato: Vec<LinhaDoExtrato> = linhas
+        .iter()
+        .map(|l| LinhaDoExtrato {
+            data: l.data,
+            valor: l.valor,
+            descricao: l.descricao.clone(),
+            fitid: l.fitid.clone(),
+        })
+        .collect();
+    let plano = planejar(&do_extrato, &vistas(con, conta.id)?);
+    let conte = |d: Destino| contagem(plano.iter().filter(|p| p.destino == d).count());
+    let importacao = Importacao {
+        id: novo_id(Relogio::novo(agora, 0))?,
+        espaco,
+        conta: conta.id,
+        arquivo: identidade_do_arquivo(arquivo),
+        formato,
+        quando: Instante::de_ms(agora),
+        lidas: contagem(linhas.len()),
+        novas: conte(Destino::Nova),
+        repetidas: conte(Destino::Repetida),
+        instaveis: conte(Destino::Instavel),
+        nao_lidas: nao_lidas.to_vec(),
+        substituidas: 0,
+    };
+    con.execute(
+        "INSERT INTO importacao (id, espaco_id, conta_id, arquivo, formato, quando, lidas, novas,
+                                 repetidas, instaveis, nao_lidas)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+        (
+            importacao.id.to_string(),
+            espaco.to_string(),
+            conta.id.to_string(),
+            &importacao.arquivo,
+            formato.texto(),
+            agora,
+            importacao.lidas,
+            importacao.novas,
+            importacao.repetidas,
+            importacao.instaveis,
+            serde_json::to_string(&importacao.nao_lidas).map_err(|_| Erro::OperacaoIlegivel)?,
+        ),
+    )?;
+    let mut na_caixa: Vec<Id> = Vec::new();
+    for (linha, planejada) in do_extrato.iter().zip(&plano) {
+        if planejada.destino != Destino::Nova {
+            continue;
+        }
+        let descricao = fin_tipos::texto::descricao(&linha.descricao)?;
+        if linha.valor == Dinheiro::ZERO {
+            return Err(fin_tipos::Invalido::ValorZero.into());
+        }
+        let id = novo_id(Relogio::novo(agora, 0))?;
+        con.execute(
+            "INSERT INTO caixa (id, espaco_id, conta_id, importacao_id, valor, data, descricao, fitid,
+                                chave, candidatos, situacao, criado_em)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, '[]', 'pendente', ?10)",
+            (
+                id.to_string(),
+                espaco.to_string(),
+                conta.id.to_string(),
+                importacao.id.to_string(),
+                linha.valor.centavos(),
+                linha.data.to_string(),
+                descricao,
+                &planejada.fitid,
+                &planejada.chave,
+                agora,
+            ),
+        )?;
+        na_caixa.push(id);
+    }
+    let novas = novas_de_verdade(con, &na_caixa)?;
+    let substituidas = substituir_avisos(con, conta.id, &novas, agora)?;
+    con.execute(
+        "UPDATE importacao SET substituidas = ?2 WHERE id = ?1",
+        (importacao.id.to_string(), substituidas),
+    )?;
+    Ok(Importacao {
+        substituidas,
+        ..importacao
+    })
+}
+
+/// Ver [`Banco::molde_da_planilha`].
+fn molde_da_planilha(
+    con: &Connection,
+    espaco: Id,
+    assinatura: &str,
+) -> Result<Option<Molde>, Erro> {
+    let guardado: Option<MoldePlanilha> = listar(
+        con,
+        "espaco_id = ?1 AND assinatura = ?2 ORDER BY alterado_em DESC, id DESC",
+        (espaco.to_string(), assinatura),
+    )?
+    .into_iter()
+    .next();
+    guardado
+        .map(|g| serde_json::from_str(&g.molde).map_err(|_| Erro::MoldeInvalido))
+        .transpose()
+}
+
+/// Ver [`Banco::guardar_molde`].
+fn guardar_molde_na(
+    con: &Connection,
+    agora: i64,
+    espaco: Id,
+    assinatura: &str,
+    molde: &Molde,
+) -> Result<MoldePlanilha, Erro> {
+    let mut vivos: Vec<MoldePlanilha> = listar(
+        con,
+        "espaco_id = ?1 AND assinatura = ?2 ORDER BY alterado_em DESC, id DESC",
+        (espaco.to_string(), assinatura),
+    )?;
+    // dois aparelhos que guardaram o mesmo cabecalho antes de sincronizar: fica o mais novo, os outros saem
+    let ja = (!vivos.is_empty()).then(|| vivos.remove(0));
+    for velho in vivos {
+        mudar_na::<MoldePlanilha>(
+            con,
+            agora,
+            Some(velho.id),
+            None,
+            CamposMoldePlanilha::so_a_marca(true),
+        )?;
+    }
+    let campos = CamposMoldePlanilha {
+        assinatura: Some(assinatura.to_string()),
+        molde: Some(serde_json::to_string(molde).map_err(|_| Erro::MoldeInvalido)?),
+        excluido: None,
+    };
+    let guardado = match ja {
+        Some(ja) => mudar_na(con, agora, Some(ja.id), None, campos)?,
+        None => mudar_na(con, agora, None, Some(espaco), campos)?,
+    };
+    Ok(guardado)
+}
+
+/// Ver [`Banco::conta_do_banco`].
+fn conta_do_banco(con: &Connection, espaco: Id, ref_banco: &str) -> Result<Option<Conta>, Erro> {
+    Ok(listar(
+        con,
+        "espaco_id = ?1 AND ref_banco = ?2 ORDER BY alterado_em DESC, id",
+        (espaco.to_string(), ref_banco.trim()),
+    )?
+    .into_iter()
+    .next())
+}
+
+/// Ver [`Banco::lembrar_conta`].
+fn lembrar_conta_na(
+    con: &Connection,
+    agora: i64,
+    conta: Id,
+    ref_banco: &str,
+) -> Result<Conta, Erro> {
+    let ref_banco = fin_tipos::texto::nome(ref_banco)?;
+    let alvo: Conta = ler(con, conta)?
+        .filter(|c: &Conta| !c.excluido)
+        .ok_or(Erro::NaoEncontrado)?;
+    let outras: Vec<Conta> = listar(
+        con,
+        "espaco_id = ?1 AND ref_banco = ?2 AND id <> ?3",
+        (alvo.espaco.to_string(), &ref_banco, alvo.id.to_string()),
+    )?;
+    for outra in outras {
+        mudar_na::<Conta>(
+            con,
+            agora,
+            Some(outra.id),
+            None,
+            CamposConta {
+                ref_banco: Some(None),
+                ..CamposConta::default()
+            },
+        )?;
+    }
+    let lembrada = mudar_na(
+        con,
+        agora,
+        Some(alvo.id),
+        None,
+        CamposConta {
+            ref_banco: Some(Some(ref_banco)),
+            ..CamposConta::default()
+        },
+    )?;
+    Ok(lembrada)
+}
+
 impl Banco {
     /// As importacoes deste arquivo no espaco, da mais nova para a mais antiga: o aplicativo avisa que o arquivo
     /// ja' entrou e mostra o resumo antigo (importar de novo pode: o que ja' entrou so' conta como repetido).
@@ -833,90 +1047,60 @@ impl Banco {
         let tx = self
             .con
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let conta: Conta = vivo_no_espaco(&tx, conta, espaco)?;
-        let do_extrato: Vec<LinhaDoExtrato> = linhas
-            .iter()
-            .map(|l| LinhaDoExtrato {
-                data: l.data,
-                valor: l.valor,
-                descricao: l.descricao.clone(),
-                fitid: l.fitid.clone(),
-            })
-            .collect();
-        let plano = planejar(&do_extrato, &vistas(&tx, conta.id)?);
-        let conte = |d: Destino| contagem(plano.iter().filter(|p| p.destino == d).count());
-        let importacao = Importacao {
-            id: novo_id(Relogio::novo(agora, 0))?,
-            espaco,
-            conta: conta.id,
-            arquivo: identidade_do_arquivo(arquivo),
-            formato,
-            quando: Instante::de_ms(agora),
-            lidas: contagem(linhas.len()),
-            novas: conte(Destino::Nova),
-            repetidas: conte(Destino::Repetida),
-            instaveis: conte(Destino::Instavel),
-            nao_lidas: nao_lidas.to_vec(),
-            substituidas: 0,
-        };
-        tx.execute(
-            "INSERT INTO importacao (id, espaco_id, conta_id, arquivo, formato, quando, lidas, novas,
-                                     repetidas, instaveis, nao_lidas)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
-            (
-                importacao.id.to_string(),
-                espaco.to_string(),
-                conta.id.to_string(),
-                &importacao.arquivo,
-                formato.texto(),
-                agora,
-                importacao.lidas,
-                importacao.novas,
-                importacao.repetidas,
-                importacao.instaveis,
-                serde_json::to_string(&importacao.nao_lidas).map_err(|_| Erro::OperacaoIlegivel)?,
-            ),
-        )?;
-        let mut na_caixa: Vec<Id> = Vec::new();
-        for (linha, planejada) in do_extrato.iter().zip(&plano) {
-            if planejada.destino != Destino::Nova {
-                continue;
-            }
-            let descricao = fin_tipos::texto::descricao(&linha.descricao)?;
-            if linha.valor == Dinheiro::ZERO {
-                return Err(fin_tipos::Invalido::ValorZero.into());
-            }
-            let id = novo_id(Relogio::novo(agora, 0))?;
-            tx.execute(
-                "INSERT INTO caixa (id, espaco_id, conta_id, importacao_id, valor, data, descricao, fitid,
-                                    chave, candidatos, situacao, criado_em)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, '[]', 'pendente', ?10)",
-                (
-                    id.to_string(),
-                    espaco.to_string(),
-                    conta.id.to_string(),
-                    importacao.id.to_string(),
-                    linha.valor.centavos(),
-                    linha.data.to_string(),
-                    descricao,
-                    &planejada.fitid,
-                    &planejada.chave,
-                    agora,
-                ),
-            )?;
-            na_caixa.push(id);
-        }
-        let novas = novas_de_verdade(&tx, &na_caixa)?;
-        let substituidas = substituir_avisos(&tx, conta.id, &novas, agora)?;
-        tx.execute(
-            "UPDATE importacao SET substituidas = ?2 WHERE id = ?1",
-            (importacao.id.to_string(), substituidas),
+        let importacao = importar_na(
+            &tx, agora, espaco, conta, formato, arquivo, linhas, nao_lidas,
         )?;
         tx.commit()?;
-        Ok(Importacao {
-            substituidas,
-            ..importacao
-        })
+        Ok(importacao)
+    }
+
+    /// Importa um arquivo com uma conta ou mais, numa transacao so': entra inteiro ou nao entra. Cada conta com numero no
+    /// banco passa a lembrar dele, e o `molde` da planilha (com a assinatura dela) fica guardado. As linhas nao lidas
+    /// sao do arquivo, e ficam com a primeira importacao.
+    ///
+    /// # Errors
+    /// Os de [`Banco::importar`], [`Banco::lembrar_conta`] e [`Banco::guardar_molde`].
+    pub fn importar_arquivo(
+        &mut self,
+        espaco: Id,
+        formato: Formato,
+        arquivo: &[u8],
+        contas: &[ContaDoArquivo<'_>],
+        nao_lidas: &[NaoLida],
+        molde: Option<(&str, &Molde)>,
+    ) -> Result<Vec<Importacao>, Erro> {
+        let agora = (self.relogio)();
+        let tx = self
+            .con
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let mut feitas = Vec::with_capacity(contas.len());
+        for (vez, da_vez) in contas.iter().enumerate() {
+            let nao_lidas = if vez == 0 { nao_lidas } else { &[] };
+            feitas.push(importar_na(
+                &tx,
+                agora,
+                espaco,
+                da_vez.conta,
+                formato,
+                arquivo,
+                da_vez.linhas,
+                nao_lidas,
+            )?);
+            // o numero que nao serve de nome (vazio, comprido demais) nao se lembra: a tela pergunta a conta na proxima
+            let numero = da_vez.numero.filter(|n| fin_tipos::texto::nome(n).is_ok());
+            if let Some(numero) = numero {
+                if conta_do_banco(&tx, espaco, numero)?.map(|c| c.id) != Some(da_vez.conta) {
+                    lembrar_conta_na(&tx, agora, da_vez.conta, numero)?;
+                }
+            }
+        }
+        if let Some((assinatura, molde)) = molde {
+            if molde_da_planilha(&tx, espaco, assinatura)?.as_ref() != Some(molde) {
+                guardar_molde_na(&tx, agora, espaco, assinatura, molde)?;
+            }
+        }
+        tx.commit()?;
+        Ok(feitas)
     }
 
     /// Os itens pendentes da caixa do espaco, do dia mais novo para o mais antigo.
@@ -1244,7 +1428,8 @@ impl Banco {
         )
     }
 
-    /// A categoria que as regras do espaco sugerem para a descricao (so' regra e categoria vivas).
+    /// A categoria que as regras do espaco sugerem para a descricao (so' regra e categoria vivas). A caixa ja' traz a de cada
+    /// linha; esta pergunta de uma descricao so' fica para quem usa o nucleo sem as telas.
     ///
     /// # Errors
     /// [`Erro::Banco`] se a leitura falhar.
@@ -1261,16 +1446,7 @@ impl Banco {
     /// # Errors
     /// [`Erro::Banco`] se a leitura falhar; [`Erro::MoldeInvalido`] se o molde guardado nao puder ser lido.
     pub fn molde_da_planilha(&self, espaco: Id, assinatura: &str) -> Result<Option<Molde>, Erro> {
-        let guardado: Option<MoldePlanilha> = listar(
-            &self.con,
-            "espaco_id = ?1 AND assinatura = ?2 ORDER BY alterado_em DESC, id DESC",
-            (espaco.to_string(), assinatura),
-        )?
-        .into_iter()
-        .next();
-        guardado
-            .map(|g| serde_json::from_str(&g.molde).map_err(|_| Erro::MoldeInvalido))
-            .transpose()
+        molde_da_planilha(&self.con, espaco, assinatura)
     }
 
     /// Guarda o molde da planilha pela assinatura do cabecalho: cria, ou troca o que ja' havia para ela (o
@@ -1289,33 +1465,9 @@ impl Banco {
         let tx = self
             .con
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let mut vivos: Vec<MoldePlanilha> = listar(
-            &tx,
-            "espaco_id = ?1 AND assinatura = ?2 ORDER BY alterado_em DESC, id DESC",
-            (espaco.to_string(), assinatura),
-        )?;
-        // dois aparelhos que guardaram o mesmo cabecalho antes de sincronizar: fica o mais novo, os outros saem
-        let ja = (!vivos.is_empty()).then(|| vivos.remove(0));
-        for velho in vivos {
-            mudar_na::<MoldePlanilha>(
-                &tx,
-                agora,
-                Some(velho.id),
-                None,
-                CamposMoldePlanilha::so_a_marca(true),
-            )?;
-        }
-        let campos = CamposMoldePlanilha {
-            assinatura: Some(assinatura.to_string()),
-            molde: Some(serde_json::to_string(molde).map_err(|_| Erro::MoldeInvalido)?),
-            excluido: None,
-        };
-        let guardado = match ja {
-            Some(ja) => mudar_na(&tx, agora, Some(ja.id), None, campos)?,
-            None => mudar_na(&tx, agora, None, Some(espaco), campos)?,
-        };
+        let feito = guardar_molde_na(&tx, agora, espaco, assinatura, molde)?;
         tx.commit()?;
-        Ok(guardado)
+        Ok(feito)
     }
 
     /// A conta viva do espaco que lembra este numero de conta do banco.
@@ -1323,13 +1475,7 @@ impl Banco {
     /// # Errors
     /// [`Erro::Banco`] se a leitura falhar.
     pub fn conta_do_banco(&self, espaco: Id, ref_banco: &str) -> Result<Option<Conta>, Erro> {
-        Ok(listar(
-            &self.con,
-            "espaco_id = ?1 AND ref_banco = ?2 ORDER BY alterado_em DESC, id",
-            (espaco.to_string(), ref_banco.trim()),
-        )?
-        .into_iter()
-        .next())
+        conta_do_banco(&self.con, espaco, ref_banco)
     }
 
     /// A conta passa a lembrar o numero da conta no banco; outra conta do espaco que lembrava o mesmo numero o
@@ -1342,38 +1488,8 @@ impl Banco {
         let tx = self
             .con
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let ref_banco = fin_tipos::texto::nome(ref_banco)?;
-        let alvo: Conta = ler(&tx, conta)?
-            .filter(|c: &Conta| !c.excluido)
-            .ok_or(Erro::NaoEncontrado)?;
-        let outras: Vec<Conta> = listar(
-            &tx,
-            "espaco_id = ?1 AND ref_banco = ?2 AND id <> ?3",
-            (alvo.espaco.to_string(), &ref_banco, alvo.id.to_string()),
-        )?;
-        for outra in outras {
-            mudar_na::<Conta>(
-                &tx,
-                agora,
-                Some(outra.id),
-                None,
-                CamposConta {
-                    ref_banco: Some(None),
-                    ..CamposConta::default()
-                },
-            )?;
-        }
-        let lembrada = mudar_na(
-            &tx,
-            agora,
-            Some(alvo.id),
-            None,
-            CamposConta {
-                ref_banco: Some(Some(ref_banco)),
-                ..CamposConta::default()
-            },
-        )?;
+        let feito = lembrar_conta_na(&tx, agora, conta, ref_banco)?;
         tx.commit()?;
-        Ok(lembrada)
+        Ok(feito)
     }
 }

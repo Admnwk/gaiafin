@@ -9,6 +9,7 @@ library;
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:gaiafin/limites.dart';
 import 'package:gaiafin/nucleo.dart';
 
 import 'importar_de_mentira.dart';
