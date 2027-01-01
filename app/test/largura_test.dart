@@ -181,6 +181,36 @@ void main() {
     expect(semMenu, greaterThan(0));
   });
 
+  testWidgets('deitado e largo, o botao de lancar nao tapa o fim da coluna', (
+    tester,
+  ) async {
+    // baixa demais para o trilho: o botao flutua sobre as colunas
+    await _exemplo(tester, const Size(1100, 460));
+    for (final destino in ['Agenda', 'Plano', 'Contas']) {
+      await tocar(
+        tester,
+        find.descendant(
+          of: find.byType(NavigationBar),
+          matching: find.text(destino),
+        ),
+      );
+      final colunas = find.descendant(
+        of: find.byType(DuasColunas),
+        matching: find.byType(ListView),
+      );
+      expect(colunas, findsNWidgets(2), reason: destino);
+      for (final coluna in tester.widgetList<ListView>(colunas)) {
+        final botao = tester.getRect(find.byKey(const Key('lancar')));
+        final fim = tester.getRect(colunas.first).bottom;
+        expect(
+          (coluna.padding! as EdgeInsets).bottom,
+          greaterThanOrEqualTo(fim - botao.top),
+          reason: destino,
+        );
+      }
+    }
+  });
+
   testWidgets('letra grande na janela larga nao estoura', (tester) async {
     tester.platformDispatcher.textScaleFactorTestValue = 2;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);

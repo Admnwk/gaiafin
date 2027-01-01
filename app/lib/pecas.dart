@@ -569,7 +569,7 @@ class DuasColunas extends StatelessWidget {
       Widget coluna(List<Widget> filhos) => Expanded(
         child: ListView(
           primary: false,
-          padding: .only(top: titulo == null ? 8 : 0, bottom: 32),
+          padding: .only(top: titulo == null ? 8 : 0, bottom: pe),
           children: filhos,
         ),
       );
