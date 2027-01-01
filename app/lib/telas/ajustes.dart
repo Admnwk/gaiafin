@@ -137,8 +137,10 @@ class TelaAjustes extends StatelessWidget {
               key: const Key('proteger_da_captura'),
               contentPadding: const .symmetric(horizontal: 20),
               title: const Text('Proteger da captura de tela'),
-              subtitle: const Text(
-                'Foto da tela, gravação e acesso remoto veem a janela preta.',
+              subtitle: Text(
+                sessao.janela.semProtecao
+                    ? 'O Windows não deixou: a janela aparece na foto da tela.'
+                    : 'Foto da tela, gravação e acesso remoto veem a janela preta.',
               ),
               value: preferencias.protegerDaCaptura,
               onChanged: preferencias.escolherProtecao,

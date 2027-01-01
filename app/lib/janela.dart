@@ -6,14 +6,30 @@
 /// do Explorador. O outro lado e' `windows/runner/janela.cpp`. No telefone nada disto existe.
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
-/// Quem aceita um arquivo solto na janela: devolve `false` se agora nao pode (nao esta' na frente, esta' ocupado).
-typedef RecebeArquivo = bool Function(String caminho);
+/// O que uma tela fez com o arquivo solto na janela.
+enum RespostaAoSolto {
+  /// Ficou com ele.
+  aceitou,
+
+  /// Esta' na frente, mas no meio de outra coisa: quem usa espera e solta de novo.
+  ocupada,
+
+  /// Nao esta' na frente.
+  outraTela,
+}
+
+typedef RecebeArquivo = RespostaAoSolto Function(String caminho);
+
+/// Quanto se espera pelo arquivo com o lugar da janela: a pasta dos dados pode ser de rede e nao responder, e nem o abrir nem
+/// o X podem ficar presos por causa disto.
+const Duration esperaDoLugar = Duration(seconds: 2);
 
 class Janela {
   Janela({required this.existe, this.pasta});
@@ -40,9 +56,14 @@ class Janela {
 
   void largar(Object tela) => _recebedores.remove(tela);
 
-  /// Oferece o arquivo as telas abertas, da mais nova para a mais antiga. `false` se nenhuma ficou com ele.
-  bool oferecer(String caminho) =>
-      _recebedores.values.toList().reversed.any((recebe) => recebe(caminho));
+  /// Oferece o arquivo as telas abertas, da mais nova para a mais antiga; vale a resposta da que esta' na frente.
+  RespostaAoSolto oferecer(String caminho) {
+    for (final recebe in _recebedores.values.toList().reversed) {
+      final resposta = recebe(caminho);
+      if (resposta != .outraTela) return resposta;
+    }
+    return .outraTela;
+  }
 
   /// Passa a ouvir o que a janela conta.
   void ouvir() {
@@ -60,12 +81,18 @@ class Janela {
     });
   }
 
+  /// A protecao foi pedida e o sistema nao a deu: os Ajustes dizem, em vez de prometer o que nao ha'.
+  bool semProtecao = false;
+
   /// A foto da tela, a gravacao e o acesso remoto veem a janela preta. A janela ja' nasce assim. Devolve se o sistema
   /// atendeu.
   Future<bool> proteger({required bool ligada}) async {
     if (!existe) return true;
+    semProtecao = ligada;
     // CALADO-OK: sem resposta vale como recusa, e o aplicativo avisa quem usa
-    return await canal.invokeMethod<bool>('proteger', ligada) ?? false;
+    final atendeu = await canal.invokeMethod<bool>('proteger', ligada) ?? false;
+    semProtecao = ligada && !atendeu;
+    return atendeu;
   }
 
   /// A barra de titulo nas cores da tela.
@@ -99,9 +126,10 @@ class Janela {
   /// abre no lugar de sempre.
   Future<void> voltarAoLugar() async {
     try {
-      final arquivo = await _arquivo();
-      if (arquivo == null || !await arquivo.exists()) return;
-      final lugar = jsonDecode(await arquivo.readAsString());
+      // so' a leitura tem prazo: o pedido a' janela sai antes de ela aparecer, ou nao sai
+      final texto = await _lerLugar().timeout(esperaDoLugar);
+      if (texto == null) return;
+      final lugar = jsonDecode(texto);
       if (lugar case [int _, int _, int _, int _, int _]) {
         await canal.invokeMethod<bool>('posicionar', lugar);
       }
@@ -112,16 +140,27 @@ class Janela {
     }
   }
 
-  /// Guarda onde a janela esta'. Nao lanca: o fechar da janela nao pode parar por causa disto.
+  Future<String?> _lerLugar() async {
+    final arquivo = await _arquivo();
+    return arquivo == null || !await arquivo.exists()
+        ? null
+        : await arquivo.readAsString();
+  }
+
+  /// Guarda onde a janela esta'. Nao lanca nem passa de [esperaDoLugar]: o fechar da janela nao pode parar por causa disto.
   Future<void> guardarLugar() async {
     try {
-      final arquivo = await _arquivo();
-      if (arquivo == null) return;
-      final lugar = await canal.invokeListMethod<int>('posicao');
-      if (lugar != null) await arquivo.writeAsString(jsonEncode(lugar));
+      await _gravarLugar().timeout(esperaDoLugar);
     } on Object catch (erro, pilha) {
       _relatar(erro, pilha, 'ao guardar o lugar da janela');
     }
+  }
+
+  Future<void> _gravarLugar() async {
+    final arquivo = await _arquivo();
+    if (arquivo == null) return;
+    final lugar = await canal.invokeListMethod<int>('posicao');
+    if (lugar != null) await arquivo.writeAsString(jsonEncode(lugar));
   }
 
   static void _relatar(Object erro, StackTrace pilha, String oQue) =>

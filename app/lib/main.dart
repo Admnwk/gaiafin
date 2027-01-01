@@ -79,14 +79,11 @@ Future<Sessao> _ligar() async {
   );
 }
 
-/// Quanto a abertura espera pelo lugar guardado da janela: a pasta dos dados pode ser de rede e nao responder.
-const Duration _esperaDoLugar = Duration(seconds: 2);
-
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   vigiarFalhas(registroDeFalhas);
   _janela.ouvir();
   // antes do primeiro quadro, que e' quem mostra a janela: depois dele ela pularia de lugar na frente de quem usa
-  await _janela.voltarAoLugar().timeout(_esperaDoLugar, onTimeout: () {});
+  await _janela.voltarAoLugar();
   runApp(const Partida(ligar: _ligar));
 }

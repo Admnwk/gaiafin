@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../a_vista.dart';
 import '../formatos.dart';
+import '../janela.dart';
 import '../limites.dart';
 import '../nucleo.dart';
 import '../pecas.dart';
@@ -61,10 +62,11 @@ class _EstadoDaCaixa extends State<TelaCaixa> with UmaDeCadaVez {
   }
 
   /// O extrato solto na janela com a caixa na frente abre a importacao por cima dela.
-  bool _receber(String caminho) {
-    if (ocupado || ModalRoute.of(context)?.isCurrent != true) return false;
+  RespostaAoSolto _receber(String caminho) {
+    if (ModalRoute.of(context)?.isCurrent != true) return .outraTela;
+    if (ocupado) return .ocupada;
     unawaited(abrirImportar(context, _sessao, daCaixa: true, solto: caminho));
-    return true;
+    return .aceitou;
   }
 
   void _aoMudarASessao() {

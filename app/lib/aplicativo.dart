@@ -108,6 +108,7 @@ class _EstadoDoAplicativo extends State<Aplicativo>
         ?..clearSnackBars()
         ..removeCurrentSnackBar();
     }
+    _mostrarRecusa();
   }
 
   /// O que a janela ja' sabe: so' o que mudou vai a ela.
@@ -177,11 +178,21 @@ class _EstadoDoAplicativo extends State<Aplicativo>
       atendeu = await _sessao.janela.proteger(ligada: proteger);
     });
     if (chegou && atendeu || !mounted) return;
-    _avisar(
-      proteger
-          ? 'O Windows não deixou proteger a janela da captura de tela.'
-          : 'O Windows não deixou tirar a proteção da captura de tela.',
-    );
+    _recusa = proteger
+        ? 'O Windows não deixou proteger a janela da captura de tela.'
+        : 'O Windows não deixou tirar a proteção da captura de tela.';
+    _mostrarRecusa();
+  }
+
+  /// A recusa do sistema que ainda nao apareceu. O pedido sai com o aplicativo carregando, e a troca de fase apaga os avisos
+  /// da tela: ela espera a primeira tela de verdade.
+  String? _recusa;
+
+  void _mostrarRecusa() {
+    final recusa = _recusa;
+    if (recusa == null || _sessao.fase == .carregando) return;
+    _recusa = null;
+    _avisar(recusa);
   }
 
   /// O pedido de quadro vai junto: com a tela parada nenhum viria, e o aviso ficaria mudo.
@@ -200,9 +211,15 @@ class _EstadoDoAplicativo extends State<Aplicativo>
     final navegador = _navegador.currentState;
     if (_sessao.fase != .aberta || _telaDeAntes || navegador == null) return;
     if (caminhos.length != 1) return _avisar('Solte um arquivo de cada vez.');
-    if (_sessao.janela.oferecer(caminhos.single)) return;
-    if (navegador.canPop()) {
-      return _avisar('Feche esta tela e solte o arquivo de novo.');
+    switch (_sessao.janela.oferecer(caminhos.single)) {
+      case .aceitou:
+        return;
+      case .ocupada:
+        return _avisar('Espere terminar e solte o arquivo de novo.');
+      case .outraTela:
+        if (navegador.canPop()) {
+          return _avisar('Feche esta tela e solte o arquivo de novo.');
+        }
     }
     unawaited(
       abrirImportar(navegador.context, _sessao, solto: caminhos.single),

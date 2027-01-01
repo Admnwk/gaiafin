@@ -5,12 +5,16 @@
 /// A janela do computador vista do aplicativo: o que ele pede ao canal e o que faz com o arquivo solto do Explorador.
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gaiafin/aplicativo.dart';
 import 'package:gaiafin/janela.dart';
+import 'package:gaiafin/nucleo.dart';
 import 'package:gaiafin/tema.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -116,6 +120,58 @@ void main() {
     );
   });
 
+  testWidgets('a recusa ao abrir espera a primeira tela e fica nos Ajustes', (
+    tester,
+  ) async {
+    _JanelaDeMentira().atende = false;
+    const recusa = 'O Windows não deixou proteger a janela da captura de tela.';
+    final banca = Banca(janela: Janela(existe: true)..ouvir());
+    await banca.sessao.criar(pin, .pin);
+    await banca.nucleo.fechar();
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(Aplicativo(sessao: banca.sessao));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text(recusa), findsNothing);
+    await banca.sessao.iniciar();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text(recusa), findsOneWidget);
+    await tester.pumpAndSettle();
+    await digitar(tester, pin);
+    await tester.tap(find.text('Ajustes').last);
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('proteger_da_captura')),
+      120,
+      scrollable: primeiraLista(),
+    );
+    expect(
+      find.text('O Windows não deixou: a janela aparece na foto da tela.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('a pasta que nao responde nao prende o X', (tester) async {
+    final (_, janela) = await _noComputador(
+      tester,
+      pasta: () => Completer<String>().future,
+    );
+    AppExitResponse? saida;
+    unawaited(
+      tester.binding.handleRequestAppExit().then(
+        (resposta) => saida = resposta,
+      ),
+    );
+    await tester.pump();
+    await tester.pump(esperaDoLugar + const Duration(seconds: 1));
+    await tester.pump();
+    expect(saida, AppExitResponse.exit);
+    expect(janela.de('posicao'), isEmpty);
+    expect(tester.takeException(), isA<TimeoutException>());
+  });
+
   testWidgets('no telefone nada disto aparece nem se pede', (tester) async {
     final janela = _JanelaDeMentira();
     await montar(tester, comBanco: true);
@@ -171,6 +227,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('tela_importar')), findsOneWidget);
     expect(find.byKey(const Key('erro')), findsOneWidget);
+    // o de antes saiu: o Importar nao pode levar ele no lugar do que se soltou
+    expect(find.byKey(const Key('conta_no_arquivo_0')), findsNothing);
+    expect(find.byKey(const Key('importar')), findsNothing);
   });
 
   testWidgets('varios arquivos, ou um formulario na frente: avisa e nao abre', (
@@ -189,6 +248,61 @@ void main() {
       findsOneWidget,
     );
     expect(find.byKey(const Key('tela_importar')), findsNothing);
+  });
+
+  testWidgets('solto com a importacao lendo outro: pede para esperar', (
+    tester,
+  ) async {
+    final (banca, janela) = await _noComputador(tester);
+    banca.arquivos.soltos['a.ofx'] = _extrato;
+    final trava = Completer<void>();
+    banca.hostil.segurar = trava.future;
+    await janela.conta('arquivo.solto', ['a.ofx']);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await janela.conta('arquivo.solto', ['a.ofx']);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(
+      find.text('Espere terminar e solte o arquivo de novo.'),
+      findsOneWidget,
+    );
+    trava.complete();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('conta_no_arquivo_0')), findsOneWidget);
+  });
+
+  testWidgets('as colunas mudadas numa planilha nao passam para a seguinte', (
+    tester,
+  ) async {
+    final (banca, janela) = await _noComputador(tester);
+    Uint8List planilha(String coluna) => arquivoDeMentira(
+      campos: ['Data', coluna, 'Valor'],
+      contas: const [
+        ContaDeMentira(
+          tipo: TipoNoArquivo.desconhecida,
+          linhas: [
+            LinhaDoExtrato(
+              data: '2026-12-05',
+              valor: -2000,
+              descricao: 'PADARIA',
+            ),
+          ],
+        ),
+      ],
+    );
+    banca.arquivos.soltos['a.csv'] = planilha('Historico');
+    banca.arquivos.soltos['b.csv'] = planilha('Detalhe');
+    bool invertido() =>
+        tester.widget<SwitchListTile>(find.byKey(const Key('inverter'))).value;
+    await janela.conta('arquivo.solto', ['a.csv']);
+    await tester.pumpAndSettle();
+    await tocar(tester, find.byKey(const Key('inverter')));
+    expect(invertido(), isTrue);
+    await janela.conta('arquivo.solto', ['b.csv']);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('mapear')), findsOneWidget);
+    expect(invertido(), isFalse);
   });
 
   test('o lugar da janela vai e volta pelo arquivo', () async {

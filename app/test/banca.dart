@@ -182,7 +182,7 @@ class Banca {
     preferencias = Preferencias(armazem);
     // a sessao fala com o nucleo pelo hostil (respostas fora de ordem); o teste le o de mentira direto
     sessao = Sessao(
-      nucleo: NucleoHostil(nucleo),
+      nucleo: hostil,
       cofre: cofre,
       preferencias: preferencias,
       arquivos: arquivos,
@@ -215,6 +215,9 @@ class Banca {
   late final destino = DestinoDeMentira(() => agora);
 
   final nucleo = NucleoDeMentira();
+
+  /// Por onde a sessao fala com ele; o teste segura as respostas.
+  late final hostil = NucleoHostil(nucleo);
   final arquivos = ArquivosDeMentira();
   final CofreDeMentira cofre;
   final armazem = ArmazemDeMentira();

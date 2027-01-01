@@ -8,6 +8,7 @@ import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 
 import '../formatos.dart';
+import '../janela.dart';
 import '../nucleo.dart';
 import '../pecas.dart';
 import '../sessao.dart';
@@ -60,6 +61,9 @@ class _EstadoDaImportacao extends State<TelaImportar> with UmaDeCadaVez {
   final _destinos = <int, String>{};
   List<ResumoDaImportacao>? _resumo;
   bool _mapeando = false;
+
+  /// Conta os arquivos lidos: as colunas escolhidas para um nao passam para o seguinte.
+  int _arquivos = 0;
   String? _erro;
 
   Sessao get _sessao => widget.sessao;
@@ -82,10 +86,11 @@ class _EstadoDaImportacao extends State<TelaImportar> with UmaDeCadaVez {
   }
 
   /// Outro arquivo solto com a importacao aberta: vale como escolher outro.
-  bool _receber(String caminho) {
-    if (ocupado || ModalRoute.of(context)?.isCurrent != true) return false;
+  RespostaAoSolto _receber(String caminho) {
+    if (ModalRoute.of(context)?.isCurrent != true) return .outraTela;
+    if (ocupado) return .ocupada;
     unawaited(_lerSolto(caminho));
-    return true;
+    return .aceitou;
   }
 
   Future<void> _lerSolto(String caminho) =>
@@ -101,11 +106,12 @@ class _EstadoDaImportacao extends State<TelaImportar> with UmaDeCadaVez {
     if (!mounted) return;
     setState(() {
       _bytes = bytes;
+      _arquivos++;
       _resumo = null;
       _aplicar(lido);
       _mapeando = lido.planilha?.origem == OrigemDoMolde.palpite;
     });
-  }, aoFalhar: _falhou);
+  }, aoFalhar: _naoLeu);
 
   /// Le o mesmo arquivo de novo com o [molde] escolhido.
   Future<void> _lerCom(MoldeDaPlanilha molde) => umaVez(() async {
@@ -134,6 +140,16 @@ class _EstadoDaImportacao extends State<TelaImportar> with UmaDeCadaVez {
         _destinos[i] = lembrada;
       }
     }
+  }
+
+  /// O arquivo novo nao se leu: o de antes sai da tela, senao o "Importar" levaria ele no lugar do que se escolheu.
+  void _naoLeu(Object erro) {
+    _bytes = null;
+    _lido = null;
+    _resumo = null;
+    _mapeando = false;
+    _destinos.clear();
+    _falhou(erro);
   }
 
   void _falhou(Object erro) => setState(() => _erro = textoDaFalha(erro));
@@ -316,11 +332,14 @@ class _EstadoDaImportacao extends State<TelaImportar> with UmaDeCadaVez {
         ),
       if (planilha != null)
         _mapeando
-            ? _Mapear(
-                key: const Key('mapear'),
-                planilha: planilha,
-                ocupado: ocupado,
-                aoLer: _lerCom,
+            ? KeyedSubtree(
+                key: ValueKey(_arquivos),
+                child: _Mapear(
+                  key: const Key('mapear'),
+                  planilha: planilha,
+                  ocupado: ocupado,
+                  aoLer: _lerCom,
+                ),
               )
             : ListTile(
                 key: const Key('colunas'),

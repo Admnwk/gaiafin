@@ -290,6 +290,9 @@ bool Janela::Posicionar(const EncodableList& lugar) {
   // ainda escondida, quem a mostra e' o primeiro quadro
   novo.showCmd = IsWindowVisible(janela_) ? como : SW_HIDE;
   if (!SetWindowPlacement(janela_, &novo)) return false;
+  // indo para uma tela de outra escala, a primeira ida refaz o tamanho pela escala (WM_DPICHANGED), e o guardado ja' e' o de
+  // la': a segunda, com a janela na tela certa, poe o tamanho exato
+  if (!SetWindowPlacement(janela_, &novo)) return false;
   como_mostrar_ = como;
   return true;
 }
