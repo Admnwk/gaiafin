@@ -32,6 +32,13 @@ abstract class CofreDoAparelho {
 class CofreDoCanal implements CofreDoAparelho {
   const CofreDoCanal();
 
+  /// Quanto se espera a biometria. Sem resposta (a atividade que a mostrava morreu), a tela do bloqueio ficaria com o
+  /// teclado do PIN apagado para sempre. O sistema desiste sozinho antes disto (o leitor, em uns 30 s).
+  static const prazoDaBiometria = Duration(seconds: 90);
+
+  static Never _semResposta() =>
+      throw const Falha(codigo: 'cofre.falha', esperaS: 0);
+
   static const MethodChannel _canal = MethodChannel('gaiafin/cofre');
 
   Future<T> _chamar<T>(String metodo, T seFaltar, [Object? argumento]) async {
@@ -53,12 +60,18 @@ class CofreDoCanal implements CofreDoAparelho {
   Future<bool> temChave() => _chamar('temChave', false);
 
   @override
-  Future<void> guardar(Uint8List chave) =>
-      _chamar<void>('guardar', null, chave);
+  Future<void> guardar(Uint8List chave) => _chamar<void>(
+    'guardar',
+    null,
+    chave,
+  ).timeout(prazoDaBiometria, onTimeout: _semResposta);
 
   @override
   Future<Uint8List> ler() async {
-    final chave = await _chamar<Uint8List?>('ler', null);
+    final chave = await _chamar<Uint8List?>(
+      'ler',
+      null,
+    ).timeout(prazoDaBiometria, onTimeout: _semResposta);
     if (chave == null) throw const Falha(codigo: 'cofre.falha', esperaS: 0);
     return chave;
   }

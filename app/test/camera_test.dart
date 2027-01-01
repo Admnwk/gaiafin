@@ -181,6 +181,31 @@ void main() {
     expect(camera.ligadas, isEmpty);
   });
 
+  // o QR que se le na animacao da saida fechava tambem a tela de baixo, com o digitado
+  for (final (como, sair) in <(String, Future<void> Function(WidgetTester))>[
+    ('pelo X', (tester) => tester.tap(find.byTooltip('Fechar'))),
+    ('pelo Voltar', (tester) => tester.binding.handlePopRoute()),
+  ]) {
+    testWidgets('QR lido com a camera ja saindo $como nao fecha a de baixo', (
+      tester,
+    ) async {
+      final saida = await abrir(tester);
+      await andar(tester);
+      banca.nucleo
+        ..proximosQrs = const QrsDaImagem(textos: ['pix'], ilegiveis: 0)
+        ..qrs['pix'] = const QrLido(
+          pix: PixLido(recebedor: 'X', cidade: 'Y', valor: 1, dinamico: false),
+        );
+      await sair(tester);
+      camera.quadro();
+      await andar(tester);
+      expect(await saida, isNull);
+      expect(tester.takeException(), isNull);
+      expect(find.text('lancar'), findsOneWidget);
+      expect(camera.ligadas, isEmpty);
+    });
+  }
+
   testWidgets('no fundo ela desliga; na volta, abre outra', (tester) async {
     await abrir(tester);
     await andar(tester);

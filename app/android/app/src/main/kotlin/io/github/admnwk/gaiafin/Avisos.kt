@@ -26,7 +26,7 @@ import java.io.IOException
  * fonte; a tela repete a lista aqui a cada mudanca e ao destrancar), quais ja' avisaram (so' o nome) e quantos avisos
  * se perderam sem chegar a' fila. E o canal da tela: acesso, ajuste do sistema, ler e apagar a fila.
  */
-class Avisos private constructor(private val contexto: Context) {
+class Avisos internal constructor(private val contexto: Context) {
     private val gaveta: SharedPreferences =
         contexto.getSharedPreferences(GAVETA, Context.MODE_PRIVATE)
 

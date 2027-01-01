@@ -9,7 +9,9 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/services.dart';
 
+import 'arquivo.dart';
 import 'ponte/api.dart' show Falha;
+import 'sobras.dart';
 
 /// Quantos backups automaticos de cada aparelho ficam na pasta: os mais novos; os mais velhos que estes saem.
 const int backupsGuardados = 7;
@@ -203,14 +205,12 @@ DestinoDoBackup destinoDoSistema() =>
 class DestinoDoCanal implements DestinoDoBackup {
   const DestinoDoCanal();
 
-  static const MethodChannel _canal = MethodChannel('gaiafin/arquivos');
-
   Future<T?> _chamar<T>(
     String metodo, [
     Map<String, Object?>? argumentos,
   ]) async {
     try {
-      return await _canal.invokeMethod<T>(metodo, argumentos);
+      return await canalDosArquivos.invokeMethod<T>(metodo, argumentos);
     } on PlatformException catch (e) {
       // o canal devolve so' o codigo, como o nucleo
       throw Falha(codigo: e.code, esperaS: 0);
@@ -276,12 +276,11 @@ class DestinoDoCanal implements DestinoDoBackup {
       _sim('exportar', {'nome': nomeSugerido, 'bytes': bytes});
 
   @override
-  Future<Uint8List?> escolherBackup() async {
-    // sem filtro: o `.gfbak` nao tem tipo conhecido no Android e sairia apagado na lista; o nucleo reconhece o
-    // backup pelo conteudo
-    final arquivo = await openFile();
-    return arquivo?.readAsBytes();
-  }
+  Future<Uint8List?> escolherBackup() => lerPeloCanal(
+    'escolherArquivo',
+    teto: backupMaximo,
+    seGrande: 'backup.grande',
+  );
 }
 
 /// No computador, direto no disco: a pasta e' o caminho escolhido.
@@ -318,6 +317,7 @@ class DestinoEmDisco implements DestinoDoBackup {
   @override
   Future<String> gravar(String pasta, String nome, Uint8List bytes) =>
       _noDisco(pasta: pasta, () async {
+        await varrerParciais(Directory(pasta), DateTime.now());
         var livre = nome;
         for (var n = 1; await File(_caminho(pasta, livre)).exists(); n++) {
           livre = nome.replaceFirst(extensaoDoBackup, ' ($n)$extensaoDoBackup');
@@ -376,6 +376,7 @@ class DestinoEmDisco implements DestinoDoBackup {
   Future<void> gravarConferido(String caminho, Uint8List bytes) =>
       _noDisco(() async {
         final temporario = File('$caminho.parcial');
+        await varrerParciais(temporario.parent, DateTime.now());
         try {
           await temporario.writeAsBytes(bytes, flush: true);
           if (!listEquals(await temporario.readAsBytes(), bytes)) {
@@ -392,6 +393,6 @@ class DestinoEmDisco implements DestinoDoBackup {
   @override
   Future<Uint8List?> escolherBackup() async {
     final arquivo = await openFile(acceptedTypeGroups: const [_tipo]);
-    return arquivo?.readAsBytes();
+    return lerDoDisco(arquivo, teto: backupMaximo, seGrande: 'backup.grande');
   }
 }
